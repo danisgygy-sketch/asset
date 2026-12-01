@@ -107,7 +107,7 @@ namespace SF
                 case "cost": Pulse.Voice("Business Owner", "AI infrastructure costs are becoming a major concern. Our API bill doubled and electricity is up " + Pct(x - 1f) + "%.", -.4f); break;
                 case "outage": Pulse.Voice("Consumer", prod + " is down again. " + who + " clearly can't keep up with demand.", -.5f); break;
                 case "open": Pulse.Voice("AI Researcher", who + " released the weights of " + prod + ". A gift to the open community.", .6f); Pulse.Voice("Developer", "Running " + prod + " locally at last. Now everyone can build on it.", .5f); break;
-                case "wave": Pulse.Voice("Tech Journalist", "A new chapter: " + prod + " is emerging, led by " + who + ".", .4f); Pulse.Voice("Consumer", "Everything I use now has " + prod.ToLower() + " built in.", .3f); break;
+                case "wave": Pulse.Voice("Tech Journalist", "A new chapter: " + prod + " is emerging, led by " + who + ".", .4f); Pulse.Voice("Consumer", "Everything I use now has " + prod + " built in.", .3f); break;
                 case "sunset": Pulse.Voice("Investor", who + " is shutting down " + prod + " after months of losses. AI is not a free lunch.", -.4f); break;
             }
         }

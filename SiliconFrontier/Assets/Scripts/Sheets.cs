@@ -181,7 +181,7 @@ namespace SF
                         for (int i = 0; i < 8; i++) { var col = U.Obj("col", bars); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false; var im = U.Img(col, K.DomCol[i]); U.LE(im.rectTransform, Mathf.Clamp(cp.lvl[i] / 3f * 70f, 5, 70)); }
                     }
                 } },
-                new SheetPage { icon = "truck", label = "Contracts", build = c =>
+                new SheetPage { icon = "truck", label = "Orders", build = c =>
                 {
                     if (S.deals.Count == 0) Small(c, "No contract offers right now. New offers appear monthly.");
                     foreach (var dl in S.deals.ToList())
@@ -259,7 +259,7 @@ namespace SF
         {
             var S = Game.S; var w = S.aiw;
             Title(c, "Global AI race");
-            var cd = Card(c); W.Stat(cd, "Public interest", w.hype, Mathf.Round(w.hype * 100) + "%", W.Yellow); W.Stat(cd, "Compute supply vs demand", Mathf.Clamp01(w.shortage / 2f), w.demand.ToString("0") + " / " + w.supply.ToString("0") + (w.shortage > 1f ? "  SHORTAGE" : ""), w.shortage > 1f ? U.Bad : U.Good);
+            var cd = Card(c); W.Stat(cd, "Public interest", w.hype, Mathf.Round(w.hype * 100) + "%", W.Yellow); W.Stat(cd, "Compute use", Mathf.Clamp01(w.shortage / 2f), w.demand.ToString("0") + " / " + w.supply.ToString("0") + (w.shortage > 1f ? "  SHORTAGE" : ""), w.shortage > 1f ? U.Bad : U.Good);
             Small(cd, "GPU price pressure x" + w.gpuIdx.ToString("0.00") + " · chips and memory get dearer, AI labs order hardware, salaries rise with the boom.");
             Title(c, "Waves");
             for (int k = 0; k < 5; k++) { var r = HRow(c, 40); W.Label(r, (w.wave[k] ? "ON  " : "...  ") + Ai.Wave[k].ToUpper(), 24, w.wave[k] ? U.Good : U.Dim); }

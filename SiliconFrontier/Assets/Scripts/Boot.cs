@@ -67,12 +67,25 @@ namespace SF
             System.IO.Directory.CreateDirectory(dir); ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(dir, name + ".png")); yield return null; yield return null;
         }
 
+        IEnumerator AiBlock()
+        {
+            { var A = Game.S; A.cash += 5e7f; for (int dd = 0; dd < 8; dd++) { var tc = new Technology { id = A.nextId++, name = "t" + dd, domain = dd, fx = new[] { .9f, .9f, .9f, .9f, .9f, .9f } }; A.techs.Add(tc); if (dd == 7 || dd == 1) A.researchLog.Add(new ResearchLog { name = "r" + dd, outcome = "Success", techId = tc.id }); }
+              A.me.inv[0] = 1.3f; A.me.inv[1] = 1.2f; A.me.inv[3] = 1.1f; A.me.inv[4] = 1.1f; A.me.units = 5; A.me.servers = 10; foreach (var c in A.comps) c.ai.eff = 0;
+              UIM.MarketCat = 0; Sheets.Market(); UIM.SetPage(UIM.Top, 5); yield return Shot("13_ai_lab_ready"); UIM.Close();
+              Debug.Log("SMOKE train: " + (Ai.StartTraining(A, -1) ?? "ok")); for (int day = 0; day < 270; day++) { Game.AdvanceDay(); if (A.pendingEvent >= 0) { Events.Choose(A, A.pendingEvent, 0); UIM.eventOpen = false; } }
+              A.me.name = "Aurora"; A.me.strategy = 1; A.me.price = 20; A.me.avail = 2; A.me.limit = .6f; Designers.AiRelease(); yield return Shot("13_ai_release"); Designers.ClearOverlays(); Ai.Release(A, -1);
+              for (int day = 0; day < 540; day++) { Game.AdvanceDay(); if (A.pendingEvent >= 0) { Events.Choose(A, A.pendingEvent, 0); UIM.eventOpen = false; } }
+              Sheets.Market(); UIM.SetPage(UIM.Top, 5); yield return Shot("13_ai_lab_live"); UIM.SetPage(UIM.Top, 6); yield return Shot("13_ai_race"); UIM.SetPage(UIM.Top, 4); yield return Shot("13_pulse_ai"); UIM.Close();
+              if (Campus.I != null) Campus.I.Build(); yield return Shot("13_hub_after_ai"); }
+        }
+
         IEnumerator Smoke()
         {
             int errors = 0; Application.logMessageReceived += (c, s, t) => { if (t == LogType.Error || t == LogType.Exception) { errors++; Debug.Log("SMOKE-ERR " + c + "\n" + s); } };
             yield return null; Designers.TitleScreen(); yield return Shot("00_title");
             Designers.NewGame(); yield return Shot("00_newgame");
             Designers.ClearOverlays(); Game.NewGame("Smoke Co", 0, 0, 1); UIM.ResetFlags(); UIM.SetHud(true); UIM.UpdateHud(); yield return Shot("01_hub");
+            if (Environment.GetEnvironmentVariable("SF_AIONLY") != null) { yield return AiBlock(); Debug.Log("SMOKE done. errors=" + errors); Application.Quit(errors == 0 ? 0 : 3); yield break; }
             foreach (var k in new[] { "lab", "factory", "studio", "hq", "sign" }) { Campus.I.Select(k); yield return new WaitForSeconds(.7f); yield return Shot("01_sel_" + k); }
             Campus.I.Select(""); yield return new WaitForSeconds(1.2f); yield return Shot("01_hub_b");
             foreach (var lm in new[] { 2, 3, 4, 1 }) { Lighting.SetMode(lm); yield return new WaitForSeconds(.6f); yield return Shot("02_light_" + lm); }
@@ -105,15 +118,7 @@ namespace SF
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("08_research_late_p" + i); } UIM.Close();
             UIM.MarketCat = 0; Sheets.Market(); for (int i = 0; i < 7; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("09_market_p" + i); } UIM.MarketCat = 6; UIM.SetPage(UIM.Top, 0); UIM.RebuildTop(); yield return Shot("09_market_phone"); UIM.Close();
             Sheets.Company(0); for (int i = 0; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("10_company_p" + i); } UIM.Close();
-            // generative AI: force a ready player (test setup), release, and watch the world react
-            { var A = Game.S; A.cash += 5e7f; for (int dd = 0; dd < 8; dd++) { var tc = new Technology { id = A.nextId++, name = "t" + dd, domain = dd, fx = new[] { .9f, .9f, .9f, .9f, .9f, .9f } }; A.techs.Add(tc); if (dd == 7 || dd == 1) A.researchLog.Add(new ResearchLog { name = "r" + dd, outcome = "Success", techId = tc.id }); }
-              A.me.inv[0] = 1.3f; A.me.inv[1] = 1.2f; A.me.inv[3] = 1.1f; A.me.inv[4] = 1.1f; A.me.units = 5; A.me.servers = 10; foreach (var c in A.comps) c.ai.eff = 0;
-              UIM.MarketCat = 0; Sheets.Market(); UIM.SetPage(UIM.Top, 5); yield return Shot("13_ai_lab_ready"); UIM.Close();
-              Debug.Log("SMOKE train: " + (Ai.StartTraining(A, -1) ?? "ok")); for (int day = 0; day < 270; day++) { Game.AdvanceDay(); if (A.pendingEvent >= 0) { Events.Choose(A, A.pendingEvent, 0); UIM.eventOpen = false; } }
-              A.me.name = "Aurora"; A.me.strategy = 1; A.me.price = 20; A.me.avail = 2; A.me.limit = .6f; Designers.AiRelease(); yield return Shot("13_ai_release"); Designers.ClearOverlays(); Ai.Release(A, -1);
-              for (int day = 0; day < 540; day++) { Game.AdvanceDay(); if (A.pendingEvent >= 0) { Events.Choose(A, A.pendingEvent, 0); UIM.eventOpen = false; } }
-              Sheets.Market(); UIM.SetPage(UIM.Top, 5); yield return Shot("13_ai_lab_live"); UIM.SetPage(UIM.Top, 6); yield return Shot("13_ai_race"); UIM.SetPage(UIM.Top, 4); yield return Shot("13_pulse_ai"); UIM.Close();
-              if (Campus.I != null) Campus.I.Build(); yield return Shot("13_hub_after_ai"); }
+            yield return AiBlock();
             Game.S.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("11_event"); Designers.ClearOverlays(); Game.S.pendingEvent = -1;
             Designers.GameOver(); yield return Shot("12_gameover"); Designers.ClearOverlays();
             Game.Save(); Game.Load();

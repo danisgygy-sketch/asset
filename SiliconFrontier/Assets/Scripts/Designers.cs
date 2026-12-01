@@ -252,7 +252,7 @@ namespace SF
 
         public static void AiRelease()
         {
-            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o);
+            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
             Action again = () => { UnityEngine.Object.Destroy(o); AiRelease(); };
             U.Input(r, a.name, v => a.name = v, 32);
             U.Chooser(r, "Release strategy", Ai.Strat, a.strategy, i => { a.strategy = i; if (i == 0 || i == 5) a.price = 0; else if (a.price <= 0) a.price = 20; again(); }, Ai.StratHint[a.strategy]);
@@ -264,7 +264,7 @@ namespace SF
             W.TextBtn(tg, "API ACCESS: " + (a.api ? "ON" : "OFF"), a.api ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.api = !a.api; again(); }, 26);
             W.TextBtn(tg, "DEV TOOLS: " + (a.devTools ? "ON ($30k/mo)" : "OFF"), a.devTools ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.devTools = !a.devTools; again(); }, 26);
             var ap = Ai.Appeal(S, -1, a); float[] pool = { .6f, .3f, .1f }; float score = 0; for (int k = 0; k < 3; k++) score += pool[k] * ap[k] / (ap[k] + .6f);
-            W.Stat(r, "Consumer appeal", ap[0] / (ap[0] + .6f), Mathf.Round(ap[0] / (ap[0] + .6f) * 100) + "%", U.Accent); W.Stat(r, "Developer appeal", ap[1] / (ap[1] + .6f), Mathf.Round(ap[1] / (ap[1] + .6f) * 100) + "%", U.Accent); W.Stat(r, "Enterprise appeal", ap[2] / (ap[2] + .6f), Mathf.Round(ap[2] / (ap[2] + .6f) * 100) + "%", U.Accent);
+            U.T(r, "Consumers " + Mathf.Round(ap[0] / (ap[0] + .6f) * 100) + "%  ·  Developers " + Mathf.Round(ap[1] / (ap[1] + .6f) * 100) + "%  ·  Enterprises " + Mathf.Round(ap[2] / (ap[2] + .6f) * 100) + "%", 26, U.Accent, TextAnchor.MiddleLeft, FontStyle.Normal);
             W.Stat(r, "Market disruption score", score, Mathf.Round(score * 100) + "", W.Yellow);
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "LATER", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, "RELEASE", U.Good, 110, () => { var e = Ai.Release(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
