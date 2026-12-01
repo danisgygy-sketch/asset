@@ -12,7 +12,8 @@ namespace SF
     {
         public float[] inv = new float[6];                 // dedicated investment: 0 architecture, 1 data, 3 training methods, 4 alignment
         public float eff = 1f, valid, units, servers;      // research efficiency, validation progress, training clusters, inference servers
-        public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, moe, mMoe, tMoe, onDevice;
+        public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
+        public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
         public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
@@ -74,7 +75,7 @@ namespace SF
         }
         // ---------- scaling-law training economics ----------
         // Loss follows the Chinchilla fit L = E + A/N^a + B/D^b; compute is 6ND FLOPs; throughput comes from the company's real GPU products.
-        public struct Plan { public float logN, logD, C, months, rent, cost, L, Q, tokens, inferUser; public bool moe, tokOk, ok; }
+        public struct Plan { public float logN, logD, C, months, rent, cost, L, Q, tokens, inferUser; public int arch; public bool tokOk, ok; }
         const float SecMonth = 2.63e6f;
         public static float GpuPerf(GameState s, int id)
         {
@@ -92,29 +93,32 @@ namespace SF
         public static float RentPrice(GameState s) { return UnitMarket(s) * Mathf.Clamp(.05f * Mathf.Pow(Mathf.Max(.2f, s.aiw.shortage), 1.2f), .02f, .1f); }
         public static float DataCap(GameState s) { var w = s.aiw; return 1.5e13f * Mathf.Pow(1.1f, Calc.Yrs(s)) * (1f + (w.wave[2] ? .8f : 0) + (w.wave[3] ? .6f : 0)) * (1f - Mathf.Min(.7f, w.dataUsed / 6e13f)); }
         public static float Tokens(GameState s, int id) { return Mathf.Min(2e11f * Mathf.Pow(3f, Pillars(s, id)[1]), DataCap(s) * .5f); }
-        public static float QFromLoss(GameState s, int id, float L, int focus, bool dev) { float E = Mathf.Clamp01(Pillars(s, id)[4] / Th[4]); return Mathf.Exp(2.2f * (2f - L)) * (.6f + .4f * E) * (focus == 2 ? .92f : 1f) * (dev ? .85f : 1f); }
-        public static float Active(float logN, bool moe) { return Mathf.Pow(10f, logN) * (moe ? .25f : 1f) / 7e10f; }
+        public static float QFromLoss(GameState s, int id, float L, int focus, bool dev, float align = .5f) { float E = Mathf.Clamp01(Pillars(s, id)[4] / Th[4] + (align - .5f) * .6f); return Mathf.Exp(2.2f * (2f - L)) * (.6f + .4f * E) * (align > .85f ? .93f : 1f) * (focus == 2 ? .92f : 1f) * (dev ? .85f : 1f); }
+        public static readonly string[] ArchName = { "Dense transformer", "Mixture of experts", "State-space (linear)" }, PrecName = { "FP16", "FP8", "INT4 quantised" }, DataName = { "Web-scale crawl", "Licensed & curated", "Synthetic-heavy" }, Tier = { "No AI", "Cloud assistant", "On-device model", "NPU co-processor" };
+        static readonly float[] ArchAct = { 1f, .25f, .5f }, PrecInf = { 1f, .6f, .35f };
+        public static float Active(float logN, int arch, int prec) { return Mathf.Pow(10f, logN) * ArchAct[Mathf.Clamp(arch, 0, 2)] * PrecInf[Mathf.Clamp(prec, 0, 2)] / 7e10f; }
 
-        public static Plan Evaluate(GameState s, int id, float logN, float logD, bool moe, int focus)
+        public static Plan Evaluate(GameState s, int id, float logN, float logD, int arch, int focus)
         {
-            var a = Get(s, id); var p = Pillars(s, id); var w = s.aiw; var pl = new Plan { logN = logN, logD = logD, moe = moe };
+            var a = Get(s, id); var p = Pillars(s, id); var w = s.aiw; var pl = new Plan { logN = logN, logD = logD, arch = arch }; int pr = Mathf.Clamp(a.prec, 0, 2), ds = Mathf.Clamp(a.dstrat, 0, 2);
             float N = Mathf.Pow(10f, logN), D = Mathf.Pow(10f, logD), M = Mathf.Pow(1.9f, Calc.Yrs(s)) * (1f + .5f * p[0]);   // algorithmic progress: compute-equivalent multiplier
-            float Ne = N * Mathf.Sqrt(M) * (moe ? .45f : 1f), De = D * Mathf.Sqrt(M) * (.6f + .2f * Mathf.Min(p[1], 2f));
-            pl.L = 1.69f + 406.4f / Mathf.Pow(Ne, .34f) + 410.7f / Mathf.Pow(De, .28f); pl.C = 6f * N * D * (moe ? .3f : 1f);
+            float Ne = N * Mathf.Sqrt(M) * new[] { 1f, .45f, .85f }[arch], De = D * Mathf.Sqrt(M) * (.6f + .2f * Mathf.Min(p[1], 2f)) * new[] { 1f, 1.25f, .8f }[ds];
+            pl.L = 1.69f + 406.4f / Mathf.Pow(Ne, .34f) + 410.7f / Mathf.Pow(De, .28f) + new[] { 0f, .015f, .05f }[pr] + (pr == 1 && Lv(s, id, Domain.Fabrication, P.Perf) < .5f ? .04f : 0f) + (ds == 2 ? .03f : 0f);   // low precision needs fab know-how; synthetic data risks collapse
+            pl.C = 6f * N * D * new[] { 1f, .3f, .7f }[arch] * new[] { 1f, .6f, .45f }[pr];
             float rate = FlopsPerUnit(s, id) * SecMonth, need = pl.C / (rate * 6f), rentable = Mathf.Max(0, w.supply - w.demand) * .6f;
             pl.rent = Mathf.Clamp(need - a.units, 0, rentable); float use = Mathf.Max(.01f, a.units + pl.rent);
-            pl.months = pl.C / (rate * use); pl.cost = pl.rent * pl.months * RentPrice(s) + 200000f + pl.months * 120000f;   // run cost: rented compute + researchers
-            pl.tokens = Tokens(s, id); pl.tokOk = D <= pl.tokens * 1.001f; pl.Q = QFromLoss(s, id, pl.L, focus, false);
-            pl.inferUser = 1.8f * Mathf.Pow(Mathf.Max(.02f, Active(logN, moe)), .8f) / (1f + .6f * (p[3] + p[5]) / 2f);
+            pl.months = pl.C / (rate * use); pl.cost = pl.rent * pl.months * RentPrice(s) + 200000f + pl.months * 120000f + a.align * 1.2e6f + (ds == 1 ? D / 1e12f * 400000f : 0f);   // run cost: rented compute + researchers
+            pl.tokens = Tokens(s, id) * new[] { 1f, .4f, 2.5f }[ds]; pl.tokOk = D <= pl.tokens * 1.001f; pl.Q = QFromLoss(s, id, pl.L, focus, false, a.align);
+            pl.inferUser = 1.8f * Mathf.Pow(Mathf.Max(.02f, Active(logN, arch, pr)), .8f) / (1f + .6f * (p[3] + p[5]) / 2f);
             pl.ok = pl.tokOk && pl.months <= 18f; return pl;
         }
         // the best affordable plan for this company: Chinchilla-style D = 20N, limited by data, compute and cash
-        public static Plan Best(GameState s, int id, bool moe = false, int focus = 0)
+        public static Plan Best(GameState s, int id, int arch = 0, int focus = 0)
         {
             Plan best = default(Plan); bool have = false; float budget = Cash(s, id) * .45f, tok = Tokens(s, id);
             for (float ln = 9f; ln <= 11.75f; ln += .25f)
             {
-                float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, moe, focus);
+                float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, arch, focus);
                 if (!have || (pl.ok && pl.cost <= budget && (!best.ok || best.cost > budget || pl.Q > best.Q)) || (!best.ok && pl.months < best.months)) { best = pl; have = true; }
             }
             return best;
@@ -123,7 +127,7 @@ namespace SF
         public static Plan Viable(GameState s, int id)
         {
             float tok = Tokens(s, id);
-            for (float ln = 9f; ln <= 11.75f; ln += .25f) { float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, false, 0); if (pl.ok && pl.Q >= .95f) return pl; }
+            for (float ln = 9f; ln <= 11.75f; ln += .25f) { float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, 0, 0); if (pl.ok && pl.Q >= .95f) return pl; }
             return Best(s, id);
         }
         public static float TrainCost(GameState s, int id) { return Viable(s, id).cost; }
@@ -172,19 +176,19 @@ namespace SF
         public static string StartTraining(GameState s, int id)
         {
             var a = Get(s, id); if (a.trainLeft > 0) return "Training already running"; if (a.stage == 0 && !Ready(s, id)) return "Breakthrough conditions are not met";
-            var pl = Evaluate(s, id, a.logN, a.logD, a.moe, a.focus);
+            var pl = Evaluate(s, id, a.logN, a.logD, a.arch, a.focus);
             if (!pl.tokOk) return "Not enough training data: need " + (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.0") + "T tokens, you have " + (pl.tokens / 1e12f).ToString("0.0") + "T";
             if (pl.months > 18f) return "This run would take " + pl.months.ToString("0") + " months: add clusters or shrink the model";
             if (Cash(s, id) < pl.cost) return "Not enough cash for this run (" + Game.Money(pl.cost) + ")";
             if (id < 0) s.cash -= pl.cost; else s.comps[id].cash -= pl.cost;
-            a.tN = a.logN; a.tMoe = a.moe; a.tFocus = a.focus; a.tLoss = pl.L; a.trainLeft = Mathf.Max(1f, Mathf.Ceil(pl.months)); s.aiw.dataUsed += Mathf.Pow(10f, a.logD);
+            a.tN = a.logN; a.tArch = a.arch; a.tPrec = a.prec; a.tDstrat = a.dstrat; a.tAlign = a.align; a.tFocus = a.focus; a.tLoss = pl.L; a.trainLeft = Mathf.Max(1f, Mathf.Ceil(pl.months)); s.aiw.dataUsed += Mathf.Pow(10f, a.logD);
             if (a.stage == 0) a.stage = 1; a.lastTrain = Game.Month; Game.Notify(); return null;
         }
         static void RivalTrain(GameState s, Competitor c, System.Random r)
         {
-            var a = c.ai; int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; bool moe = ar == 0 || ar == 2;
+            var a = c.ai; int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; int arc = ar == 0 ? 1 : ar == 2 ? (r.NextDouble() < .5 ? 1 : 2) : 0;   // personalities pick different architectures, precision, data and alignment
             int f = 0; if (!w.wave[1] && (ar == 3 || ar == 1) && r.NextDouble() < .5) f = 2; else if (w.wave[1] && !w.wave[2] && (ar == 2 || ar == 0)) f = 1; else if (w.wave[2] && !w.wave[3] && (ar == 2 || ar == 3)) f = 3; else if (r.NextDouble() < .15) f = r.Next(4);
-            var b = Best(s, c.id, moe, f); a.logN = b.logN; a.logD = b.logD; a.moe = moe; a.focus = f; StartTraining(s, c.id);
+            a.prec = ar == 0 || ar == 2 ? 1 : 0; a.dstrat = ar == 1 ? 1 : ar == 2 && w.revolution ? 2 : 0; a.align = ar == 1 ? .75f : ar == 2 ? .35f : .55f; var b = Best(s, c.id, arc, f); a.logN = b.logN; a.logD = b.logD; a.arch = arc; a.focus = f; StartTraining(s, c.id);
         }
         public static string Release(GameState s, int id)
         {
@@ -195,8 +199,49 @@ namespace SF
         }
         public static void Sunset(GameState s, int id) { var a = Get(s, id); if (a.stage != 3) return; a.stage = 2; a.users = new float[3]; a.buzz = 0; Hist(s, Name(s, id) + " shut down " + a.name + "."); Chorus(s, null, "sunset", Name(s, id), a.name, 0); Game.Notify(); }
 
+
+        // ---------- AI inside your products (combine with phones, laptops, chips, OS) ----------
+        static readonly float[] CatAi = { .7f, .7f, .3f, .3f, .2f, .7f, 1f, 1f, .7f };
+        // the model behind your product features: your own live model, or one licensed from a rival
+        public static float ModelQ(GameState s, out bool onDev, out int src)
+        {
+            var a = s.me; onDev = false; src = -1;
+            if (a.stage == 3) { onDev = a.onDevice && a.distilled; return Qe(s, a); }
+            if (a.licensed >= 0 && a.licensed < s.comps.Count) { var c = s.comps[a.licensed]; if (Corp.Alive(c) && c.ai.stage == 3) { onDev = c.ai.onDevice; src = a.licensed; return Qe(s, c.ai) * .9f; } }
+            return 0f;
+        }
+        public static float Bonus(GameState s, Product p)
+        {
+            if (p.ai == 0) return 0f; bool od; int src; float q = ModelQ(s, out od, out src); float b = p.ai == 1 ? .22f * q : p.ai == 2 ? (od ? .29f * q : 0f) : .1f + (od ? .15f : q > 0 ? .05f : 0f);
+            return b * CatAi[p.cat] * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f);   // customers care once the world is talking about AI
+        }
+        public static float UnitExtra(Product p) { return p.owner < 0 ? (p.ai == 2 ? 2f : p.ai == 3 ? 6f : 0f) : 0f; }
+        public static string SetTier(GameState s, Product p, int tier)
+        {
+            bool od; int src; float q = ModelQ(s, out od, out src);
+            if (tier == 1 && q <= 0) return "Needs a live model: release your own or license one from a rival";
+            if (tier == 2 && !od) return "Needs an on-device model: distil your own edition or license a rival's";
+            p.ai = tier; if (tier > 0 && p.state == (int)PState.OnMarket) Announce(s, p); Game.Notify(); return null;
+        }
+        public static void Announce(GameState s, Product p)
+        {
+            if (p.ai == 0 || p.aiShown) return; p.aiShown = true; float buzz = s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f; s.brand = Mathf.Min(100, s.brand + 1.5f * buzz);
+            Pulse.Voice(p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop ? "Consumer" : "Tech Journalist", p.name + (p.ai == 1 ? " ships with a built-in cloud AI assistant." : p.ai == 2 ? " runs AI fully on the device: private, offline, no subscription." : " adds an NPU co-processor so AI features run efficiently on the chip."), .5f);
+            Game.Say(p.name + " launches with " + Tier[p.ai].ToLower());
+        }
+        public static float DistillCost(AiCo a) { return 150000f + Mathf.Pow(10f, a.mN) / 1e9f * 8000f; }
+        public static string Distill(GameState s)
+        {
+            var a = s.me; if (a.stage != 3) return "Release a model first"; if (a.distilled || a.distillLeft > 0) return "Already distilled or in progress"; if (Qe(s, a) < .9f) return "The teacher model is too weak to distil";
+            var e = Spend(s, DistillCost(a)); if (e == null) a.distillLeft = 2; return e;
+        }
+        public static string License(GameState s, int comp)
+        {
+            if (comp >= s.comps.Count) return "No such company"; if (comp >= 0 && (!Corp.Alive(s.comps[comp]) || s.comps[comp].ai.stage != 3)) return "That company has no live model"; s.me.licensed = comp; Game.Notify(); return null;
+        }
+
         // ---------- monthly simulation ----------
-        public static float Cap(GameState s, int id) { var a = Get(s, id); return Mathf.Max(5000f, (a.servers + .4f * a.units) * 80000f * (1f + .4f * Pillars(s, id)[5]) / Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mMoe)), .8f)); }
+        public static float Cap(GameState s, int id) { var a = Get(s, id); return Mathf.Max(5000f, (a.servers + .4f * a.units) * 80000f * (1f + .4f * Pillars(s, id)[5]) / Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mArch, a.mPrec)), .8f)); }
 
         public static void Month(GameState s, System.Random r, out float pRev, out float pCost)
         {
@@ -211,6 +256,13 @@ namespace SF
                 if (id < 0) { pRev += rent; pCost += opex; } else s.comps[id].cash += rent - opex;
                 if (a.trainLeft > 0 && --a.trainLeft <= 0) Finish(s, id, r);
             }
+            if (s.me.distillLeft > 0 && --s.me.distillLeft <= 0) { s.me.distilled = true; Game.Say("Distilled on-device edition ready"); Pulse.News(s.company + " distilled a compact on-device model."); }
+            { bool od; int src; ModelQ(s, out od, out src); float k = s.me.stage == 3 ? Mathf.Pow(Mathf.Max(.02f, Active(s.me.mN, s.me.mArch, s.me.mPrec)), .8f) : 1f;
+              foreach (var p in s.products) if (p.ai > 0 && p.state == (int)PState.OnMarket)
+              {
+                  if (p.ai == 1) pCost += p.lastSold * 18f * .5f * k;                       // cloud assistant: every active device keeps costing inference
+                  if (src >= 0 && p.ai <= 2) { float roy = p.lastSold * (p.ai == 2 ? 5f : 3f); pCost += roy; s.comps[src].cash += roy; }   // licensed model: royalty per device to the rival
+              } }
             foreach (var c in s.comps.ToList()) if (Corp.Alive(c)) Rival(s, c, r);
             Serve(s, r, ref pRev, ref pCost);
             World(s, r);
@@ -218,11 +270,11 @@ namespace SF
 
         static void Finish(GameState s, int id, System.Random r)
         {
-            var a = Get(s, id); a.trainLeft = 0; string who = Name(s, id); float L = a.tLoss + .02f * Research.Gauss(r), q = QFromLoss(s, id, L, a.tFocus, false);
-            Pulse.Voice("AI Researcher", who + " trained a " + (Mathf.Pow(10f, a.tN) / 1e9f).ToString("0") + "B-parameter " + (a.tMoe ? "mixture-of-experts " : "") + "model: final loss " + L.ToString("0.00") + ", quality " + q.ToString("0.00") + ".", q >= .9f ? .3f : -.3f);
+            var a = Get(s, id); a.trainLeft = 0; string who = Name(s, id); float L = a.tLoss + .02f * Research.Gauss(r), q = QFromLoss(s, id, L, a.tFocus, false, a.tAlign);
+            Pulse.Voice("AI Researcher", who + " trained a " + (Mathf.Pow(10f, a.tN) / 1e9f).ToString("0") + "B-parameter " + (a.tArch == 1 ? "mixture-of-experts " : a.tArch == 2 ? "state-space " : "") + "model: final loss " + L.ToString("0.00") + ", quality " + q.ToString("0.00") + ".", q >= .9f ? .3f : -.3f);
             if (q >= .9f)
             {
-                bool first = a.stage == 1; if (first) a.stage = 2; a.quality = q; a.mN = a.tN; a.mMoe = a.tMoe; a.mFocus = a.tFocus; a.gen++;
+                bool first = a.stage == 1; if (first) a.stage = 2; a.quality = q; a.mN = a.tN; a.mArch = a.tArch; a.mPrec = a.tPrec; a.mAlign = a.tAlign; a.mFocus = a.tFocus; a.gen++;
                 if (id < 0) { Game.Say(first ? "Training complete: loss " + L.ToString("0.00") + ", quality " + q.ToString("0.00") + ". Choose a release strategy in AI Lab." : "Next-gen model ready: quality " + q.ToString("0.00")); Pulse.News(who + " finished training a " + (q > 1.2f ? "remarkable" : "capable") + " model."); }
             }
             else { a.stage = a.stage == 1 ? 0 : a.stage; a.inv[0] += .1f; if (id < 0) { Game.Say("Training run underperformed (loss " + L.ToString("0.00") + ", quality " + q.ToString("0.00") + "). The lessons raised your architecture knowledge; try a bigger model or more data."); Pulse.News(who + " reported a failed training run."); } }
@@ -304,10 +356,11 @@ namespace SF
                 if (load > cap) { float f = cap / load; for (int k = 0; k < 3; k++) a.users[k] *= f; a.overload = Mathf.Lerp(a.overload, load / cap - 1f, .5f); } else a.overload *= .6f;
                 float arpuMul = w.wave[3] ? 1.6f : 1f, ent = a.users[2] * a.price * 75f * EntPay[a.strategy] * arpuMul;
                 a.rev = a.users[0] * ConsConv[a.strategy] * a.price + a.users[1] * a.price * 3f * DevPay[a.strategy] + ent;
-                var p = Pillars(s, id); a.cost = ((a.onDevice ? .1f : 1f) * a.users[0] + 6f * a.users[1] + 120f * a.users[2]) * 1.8f * Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mMoe)), .8f) / (1f + .6f * (p[3] + p[5]) / 2f) * (.4f + .6f * a.limit) * CostMul[a.strategy] * elec;
+                var p = Pillars(s, id); a.cost = ((a.onDevice ? .1f : 1f) * a.users[0] + 6f * a.users[1] + 120f * a.users[2]) * 1.8f * Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mArch, a.mPrec)), .8f) / (1f + .6f * (p[3] + p[5]) / 2f) * (.4f + .6f * a.limit) * CostMul[a.strategy] * elec;
                 float lu = a.users[0] + 3f * a.users[1] + 20f * a.users[2]; a.buzz = a.buzz * .9f + lu / 4e4f * Att[a.strategy] * Qe(s, a) * .1f;
                 if (id < 0) { pRev += a.rev; pCost += a.cost; } else s.comps[id].cash += a.rev - a.cost;
                 if (a.overload > .3f && (Game.Month + id + 1) % 6 == 0) Chorus(s, r, "outage", Name(s, id), a.name, 0);
+                if (a.mAlign < .3f && r.NextDouble() < .04) { a.buzz += 1f; if (id < 0) { s.brand = Mathf.Max(0, s.brand - 4f); s.sentiment = Mathf.Max(-1f, s.sentiment - .2f); } Pulse.Voice("Tech Journalist", Name(s, id) + "'s " + a.name + " produced harmful output and regulators are asking questions.", -.7f); }   // too little alignment effort bites
                 if (!w.revolution && a.buzz >= 10f && lu >= 150000f && Game.Month - a.releaseMonth >= 2) Trigger(s, r, id, lu);
             }
         }
@@ -355,6 +408,7 @@ namespace SF
         // on-device AI: once AI Everywhere emerges, efficient phones and laptops are more attractive
         public static float Device(GameState s, Product p, int seg)
         {
+            if (p.owner < 0) return Bonus(s, p);
             if (p.cat != (int)Cat.Phone && p.cat != (int)Cat.Laptop) return 0f; var a = Get(s, p.owner); float own = a.stage == 3 && a.onDevice ? 1f : (s.aiw.wave[4] ? .35f : 0f);   // your own on-device model sells your devices
             return own * Mathf.Clamp(.3f * Market.Q(p.st.eff, Calc.EffRef(seg, Calc.Yrs(s))) + .1f, -.2f, .5f);
         }

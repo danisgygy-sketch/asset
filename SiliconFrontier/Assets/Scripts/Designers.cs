@@ -256,17 +256,21 @@ namespace SF
         {
             var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog(a.stage == 0 ? "Design training run" : "Train next generation", 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
             Action again = () => { UnityEngine.Object.Destroy(o); AiTrain(); };
-            var pl = Ai.Evaluate(S, -1, a.logN, a.logD, a.moe, a.focus);
+            var pl = Ai.Evaluate(S, -1, a.logN, a.logD, a.arch, a.focus);
             W.Stepper(r, "Model size", () => (Mathf.Pow(10f, a.logN) / 1e9f).ToString("0") + "B parameters", () => (a.logN - 9f) / 3f, () => { a.logN = Mathf.Max(9f, a.logN - .25f); again(); }, () => { a.logN = Mathf.Min(12f, a.logN + .25f); again(); });
             W.Stepper(r, "Training tokens", () => (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T", () => (a.logD - 10f) / 3.5f, () => { a.logD = Mathf.Max(10f, a.logD - .1f); again(); }, () => { a.logD = Mathf.Min(13.5f, a.logD + .1f); again(); }, null, U.Accent);
-            U.Chooser(r, "Capability focus", Ai.Focus, a.focus, i => { a.focus = i; again(); });
-            var tg = U.Row(r, 16); U.LE(tg, 80);
-            W.TextBtn(tg, a.moe ? "MIXTURE OF EXPERTS: ON" : "DENSE MODEL", a.moe ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.moe = !a.moe; again(); }, 24);
-            W.TextBtn(tg, "AUTO (CHINCHILLA)", U.Accent, 76, () => { var b = Ai.Best(S, -1, a.moe, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 24, true, U.Hex("0B1220"));
+            W.Stepper(r, "Alignment effort", () => Mathf.Round(a.align * 100) + "%", () => a.align, () => { a.align = Mathf.Max(0, a.align - .1f); again(); }, () => { a.align = Mathf.Min(1, a.align + .1f); again(); }, null, U.Good);
+            var r1 = U.Row(r, 12); U.LE(r1, 76);
+            W.TextBtn(r1, Ai.ArchName[a.arch].ToUpper(), U.Accent, 72, () => { a.arch = (a.arch + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
+            W.TextBtn(r1, Ai.PrecName[a.prec].ToUpper(), U.Accent, 72, () => { a.prec = (a.prec + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
+            W.TextBtn(r1, Ai.DataName[a.dstrat].ToUpper(), U.Accent, 72, () => { a.dstrat = (a.dstrat + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
+            var r2 = U.Row(r, 12); U.LE(r2, 76);
+            W.TextBtn(r2, ("FOCUS: " + Ai.Focus[a.focus]).ToUpper(), new Color(1, 1, 1, .25f), 72, () => { a.focus = (a.focus + 1) % 4; again(); }, 22);
+            W.TextBtn(r2, "AUTO (CHINCHILLA)", U.Good, 72, () => { var b = Ai.Best(S, -1, a.arch, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 22);
             Func<float, string> sci = v => v.ToString("0.0e+0");
             U.T(r, "Compute " + sci(pl.C) + " FLOPs · " + pl.months.ToString("0.0") + " months · " + (a.units).ToString("0") + " own clusters" + (pl.rent > .05f ? " + " + pl.rent.ToString("0.0") + " rented" : "") + " · run cost " + Game.Money(pl.cost), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             U.T(r, "Data needed " + (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T of " + (pl.tokens / 1e12f).ToString("0.00") + "T tokens you can use" + (pl.tokOk ? "" : "  (NOT ENOUGH DATA)"), 26, pl.tokOk ? U.Good : U.Bad, TextAnchor.MiddleLeft, FontStyle.Normal);
-            float q = Ai.QFromLoss(S, -1, pl.L, a.focus, false);
+            float q = Ai.QFromLoss(S, -1, pl.L, a.focus, false, a.align);
             W.Stat(r, "Predicted loss", Mathf.Clamp01((3.2f - pl.L) / 1.5f), pl.L.ToString("0.00") + " (floor 1.69)", U.Accent); W.Stat(r, "Predicted quality", Mathf.Clamp01(q / 2f), q.ToString("0.00") + (q < .9f ? "  TOO WEAK" : ""), q >= .9f ? U.Good : U.Bad);
             W.Stat(r, "Inference cost / user", Mathf.Clamp01(pl.inferUser / 4f), "$" + pl.inferUser.ToString("0.00") + "/mo", W.Yellow);
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);

@@ -175,7 +175,7 @@ namespace SF
             p.price = price; p.target = target; p.state = (int)PState.OnMarket; p.launchMonth = Month; p.hype = .15f + .4f * campaign / (campaign + 200000f);
             S.cash -= campaign; S.brand = Mathf.Min(100, S.brand + 8f * campaign / (campaign + 400000f));
             foreach (int id in p.techIds) { var t = Tech(id); if (t != null) t.uses++; }
-            Say("Launched " + p.name); Notify();
+            Say("Launched " + p.name); Ai.Announce(S, p); Notify();
         }
 
         public static void Retire(Product p) { p.state = (int)PState.Retired; p.target = 0; Say("Retired " + p.name + (p.inventory > 0 ? " (" + p.inventory.ToString("0") + " units written off)" : "")); p.inventory = 0; Notify(); }
@@ -284,7 +284,7 @@ namespace SF
                 if (p.state != (int)PState.OnMarket || p.cat == (int)Cat.OS) continue;
                 p.shortfall = 0;
                 float want = p.auto ? Mathf.Max(0, Market.Forecast(S, p) * 1.1f - p.inventory) : p.target; if (want <= 0) continue;
-                float unit = p.st.cost * (p.outsource ? 1.3f : 1f); float cc = Defs.C[p.cat].capCost;
+                float unit = (p.st.cost + Ai.UnitExtra(p)) * (p.outsource ? 1.3f : 1f); float cc = Defs.C[p.cat].capCost;
                 float units = want; if (!p.outsource) units = Mathf.Min(units, capLeft / Mathf.Max(.01f, cc));
                 units = Mathf.Min(units, Mathf.Max(0, S.cash) / unit); units = Mathf.Floor(units); p.shortfall = Mathf.Max(0, want - units);
                 if (!p.outsource) capLeft -= units * cc;

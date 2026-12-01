@@ -21,7 +21,7 @@ namespace SF.Tools
             var a = Ai.Get(S, id); a.inv[0] = 1.3f; a.inv[1] = 1.2f; a.inv[3] = 1.1f; a.inv[4] = 1.1f; a.units = 5; a.servers = 10; a.valid = 3;
             if (id < 0) { for (int d = 0; d < 8; d++) { var tc = new Technology { id = S.nextId++, name = "t" + d, domain = d, fx = new[] { .9f, .9f, .9f, .9f, .9f, .9f } }; S.techs.Add(tc); if (d == 7 || d == 1) S.researchLog.Add(new ResearchLog { name = "r" + d, outcome = "Success", techId = tc.id }); } }
         }
-        static void Draft(GameState S, int id) { var b = Ai.Best(S, id); var a = Ai.Get(S, id); a.logN = b.logN; a.logD = b.logD; a.moe = false; a.focus = 0; Debug.Log("PLAN " + Ai.Name(S, id) + " N=1e" + b.logN.ToString("0.00") + " D=1e" + b.logD.ToString("0.00") + " L=" + b.L.ToString("0.00") + " Q=" + b.Q.ToString("0.00") + " months=" + b.months.ToString("0.0") + " cost=" + b.cost.ToString("0") + " ok=" + b.ok); }
+        static void Draft(GameState S, int id) { var b = Ai.Best(S, id); var a = Ai.Get(S, id); a.logN = b.logN; a.logD = b.logD; a.arch = 0; a.focus = 0; Debug.Log("PLAN " + Ai.Name(S, id) + " N=1e" + b.logN.ToString("0.00") + " D=1e" + b.logD.ToString("0.00") + " L=" + b.L.ToString("0.00") + " Q=" + b.Q.ToString("0.00") + " months=" + b.months.ToString("0.0") + " cost=" + b.cost.ToString("0") + " ok=" + b.ok); }
         static void Check(bool ok, string msg) { if (!ok) throw new Exception("AI scenario failed: " + msg); }
         static void Sane(GameState S) { foreach (var c in S.comps) if (float.IsNaN(c.cash) || float.IsNaN(c.ai.users[0]) || float.IsNaN(c.ai.quality)) throw new Exception("NaN in " + c.name); Check(!float.IsNaN(S.cash) && !float.IsNaN(S.aiw.shortage) && !float.IsNaN(S.me.users[0]), "NaN in player/world"); }
         static void Dump(string tag, GameState S)
@@ -61,6 +61,16 @@ namespace SF.Tools
             // 6. technical success, commercial failure
             S = New(10); Muzzle(S); MakeReady(S, -1); Draft(S, -1); Check(Ai.StartTraining(S, -1) == null, "S6 train"); Step(12); S.me.name = "Ledger"; S.me.strategy = 3; S.me.audience = 2; S.me.price = 60; S.me.avail = 0; S.me.limit = .3f; Ai.Release(S, -1); Step(36); Dump("S6 flop", S);
             Check(S.me.stage == 3 && !S.aiw.revolution, "pricey enterprise-only product should not start a revolution"); Sane(S);
+            // 7. free design choices change the physics: precision, architecture, data strategy
+            S = New(12); MakeReady(S, -1); var me = S.me; var dense = Ai.Evaluate(S, -1, 10.5f, 11.8f, 0, 0); var moe = Ai.Evaluate(S, -1, 10.5f, 11.8f, 1, 0);
+            Check(moe.inferUser < dense.inferUser && moe.C < dense.C && moe.L > dense.L, "MoE trades loss for cost");
+            me.prec = 2; var q4 = Ai.Evaluate(S, -1, 10.5f, 11.8f, 0, 0); Check(q4.inferUser < dense.inferUser * .6f && q4.C < dense.C && q4.L > dense.L, "INT4 is cheaper but lossier"); me.prec = 0;
+            me.dstrat = 2; var syn = Ai.Evaluate(S, -1, 10.5f, 11.8f, 0, 0); Check(syn.tokens > dense.tokens * 2f && syn.L > dense.L, "synthetic data lifts the data wall at a loss cost"); me.dstrat = 0;
+            // 8. AI inside products: own model, licensed model, and failure when nothing backs the feature
+            S = New(13); S.cash = 1e10f; var phone = new Product { id = S.nextId++, name = "Test Phone", cat = (int)Cat.Phone, state = (int)PState.OnMarket, price = 400, lastSold = 10000 }; phone.st.cost = 150; phone.st.perf = 100; phone.st.feat = 100; phone.st.eff = 100; S.products.Add(phone);
+            Check(Ai.SetTier(S, phone, 1) != null && Ai.SetTier(S, phone, 2) != null, "no model: cloud and on-device tiers are refused"); Check(Ai.SetTier(S, phone, 3) == null && Ai.Bonus(S, phone) > 0, "NPU needs no model");
+            var lab = S.comps.First(c => c.arch == 3); MakeReady(S, lab.id); lab.cash = 1e9f; Muzzle(S); lab.ai.eff = 1f; for (int i = 0; i < 60 && lab.ai.stage != 3; i++) Step(1); Check(lab.ai.stage == 3, "rival shipped a model"); float labCash = lab.cash;
+            Check(Ai.License(S, lab.id) == null && Ai.SetTier(S, phone, 1) == null && Ai.Bonus(S, phone) > 0, "licensed model powers the phone"); lab.ai.onDevice = true; Check(Ai.SetTier(S, phone, 2) == null, "licensed on-device edition"); float c0 = lab.cash; Step(2); Check(lab.cash != c0 && !float.IsNaN(S.cash), "royalties flow to the licensor"); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

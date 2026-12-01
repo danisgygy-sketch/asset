@@ -45,7 +45,7 @@ namespace SF
         public int state; public float progress, devCost, devMonths, defects; public int qaRounds;
         public Stats st = new Stats(); public float price; public float target; public bool outsource;
         public bool auto = true; public float shortfall; public float prevSold; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
-        public int bornMonth, launchMonth, seeded; public float hype; public bool reviewed;
+        public int bornMonth, launchMonth, seeded, ai; public float hype; public bool reviewed, aiShown;   // ai: 0 none, 1 cloud assistant, 2 on-device model, 3 NPU
     }
 
     [Serializable] public class Competitor

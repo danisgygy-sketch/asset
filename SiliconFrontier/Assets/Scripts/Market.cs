@@ -97,7 +97,7 @@ namespace SF
                             float u = (cat == (int)Cat.OS) ? units : Mathf.Min(units, p.inventory);
                             if (cat != (int)Cat.OS) p.inventory -= u;
                             p.lastSold += u; p.lastRevenue += u * p.price; p.totalSold += u;
-                            float unit = p.st.cost * (p.outsource ? 1.3f : 1f); float cg = u * unit;
+                            float unit = (p.st.cost + Ai.UnitExtra(p)) * (p.outsource ? 1.3f : 1f); float cg = u * unit;
                             revenue += u * p.price; cogs += cg; p.totalProfit += u * p.price - cg;
                             if (cat == (int)Cat.OS) s.osBase[0] += u;
                             else if (cat == (int)Cat.Phone || cat == (int)Cat.Laptop) foreach (var pr in p.parts) if (pr.pid >= 0) { var o = s.products.Find(x => x.id == pr.pid); if (o != null && o.cat == (int)Cat.OS) s.osBase[0] += u; }

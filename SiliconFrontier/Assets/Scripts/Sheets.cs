@@ -244,7 +244,7 @@ namespace SF
             else if (a.stage == 2) { Small(cd, "Model trained. Quality " + a.quality.ToString("0.00") + (a.quality >= 1.2f ? " (excellent)" : " (usable)") + ". Choose how to bring it to the world.", U.Good); W.TextBtn(cd, "RELEASE " + (a.name == "" ? "MODEL" : a.name.ToUpper()), U.Good, 70, Designers.AiRelease, 28); }
             else
             {
-                Small(cd, a.name.ToUpper() + " · " + Ai.Strat[a.strategy] + " · " + Ai.Focus[a.mFocus] + " · " + (Mathf.Pow(10f, a.mN) / 1e9f).ToString("0") + "B" + (a.mMoe ? " MoE" : "") + " · quality " + a.quality.ToString("0.00") + " · gen " + a.gen + (a.onDevice ? " · ON-DEVICE" : ""), W.Yellow);
+                Small(cd, a.name.ToUpper() + " · " + Ai.Strat[a.strategy] + " · " + Ai.Focus[a.mFocus] + " · " + (Mathf.Pow(10f, a.mN) / 1e9f).ToString("0") + "B" + " " + Ai.ArchName[a.mArch] + " " + new[] { "FP16", "FP8", "INT4" }[a.mPrec] + " · quality " + a.quality.ToString("0.00") + " · gen " + a.gen + (a.onDevice ? " · ON-DEVICE" : ""), W.Yellow);
                 W.Stat(cd, "Consumers", Mathf.Clamp01(a.users[0] / 1.5e6f), a.users[0].ToString("N0"), U.Accent); W.Stat(cd, "Developers", Mathf.Clamp01(a.users[1] / 1.5e5f), a.users[1].ToString("N0"), U.Accent); W.Stat(cd, "Enterprises", Mathf.Clamp01(a.users[2] / 4.5e3f), a.users[2].ToString("N0"), U.Accent);
                 W.Stat(cd, "Buzz", Mathf.Clamp01(a.buzz / 10f), a.buzz.ToString("0.0") + " / 10", W.Yellow); W.Stat(cd, "Server load", Mathf.Clamp01(a.overload * 2f), a.overload > .02f ? "OVERLOADED +" + Mathf.Round(a.overload * 100) + "%" : "OK", a.overload > .1f ? U.Bad : U.Good);
                 Small(cd, "Revenue " + Game.Money(a.rev) + "/mo · inference cost " + Game.Money(a.cost) + "/mo · profit " + Game.Money(a.rev - a.cost) + "/mo", a.rev >= a.cost ? U.Good : U.Bad);
@@ -255,6 +255,19 @@ namespace SF
                 bool hasDev = S.products.Any(x => (x.cat == (int)Cat.Phone || x.cat == (int)Cat.Laptop) && x.state == (int)PState.OnMarket);
                 W.TextBtn(r2, a.onDevice ? "ON-DEVICE: ON" : "ON-DEVICE EDITION", a.onDevice ? U.Good : U.Accent, 66, () => { a.onDevice = !a.onDevice; UIM.RebuildTop(); }, 22, hasDev, U.Hex("0B1220"));
                 W.TextBtn(r2, "SHUT DOWN", U.Bad, 66, () => Designers.Confirm("Shut down " + a.name + "? Users leave immediately.", () => { Ai.Sunset(S, -1); UIM.RebuildTop(); }), 22);
+            }
+
+            Title(c, "AI inside your products");
+            bool odm; int srcm; float mq = Ai.ModelQ(S, out odm, out srcm); cd = Card(c);
+            Small(cd, mq > 0 ? "Model behind your features: " + (srcm >= 0 ? "licensed from " + S.comps[srcm].name : "your own " + a.name) + " · quality " + mq.ToString("0.00") + (odm ? " · on-device ready" : "") : "No model yet. Release your own or license one from a rival to power product features.", mq > 0 ? U.Good : U.Warn);
+            var lr = HRow(cd, 66); var lic = S.comps.Where(x => Corp.Alive(x) && x.ai.stage == 3).ToList();
+            W.TextBtn(lr, a.licensed >= 0 && a.licensed < S.comps.Count ? "LICENSED: " + S.comps[a.licensed].name.ToUpper() : "LICENSE A RIVAL'S MODEL", U.Accent, 62, () => { int n = lic.FindIndex(x => x.id == a.licensed) + 1; Err(Ai.License(S, n >= lic.Count ? -1 : lic[n].id)); UIM.RebuildTop(); }, 20, lic.Count > 0 || a.licensed >= 0, U.Hex("0B1220"));
+            W.TextBtn(lr, a.distilled ? "ON-DEVICE EDITION READY" : a.distillLeft > 0 ? "DISTILLING " + a.distillLeft + " MO" : "DISTIL ON-DEVICE " + Game.Money(Ai.DistillCost(a)), U.Good, 62, () => { Err(Ai.Distill(S)); UIM.RebuildTop(); }, 20, a.stage == 3 && !a.distilled && a.distillLeft <= 0);
+            foreach (var pp in S.products.Where(x => x.state != (int)PState.Developing && x.state != (int)PState.Retired).ToList())
+            {
+                var prod = pp; var pc = Card(c, -1, .12f); var pr = HRow(pc, 44); W.Label(pr, prod.name.ToUpper(), 24, W.White); W.Chip(pr, "+" + Mathf.Round(Ai.Bonus(S, prod) * 100) + " APPEAL", U.Good, 18);
+                var tr = HRow(pc, 60); for (int tt = 0; tt < 4; tt++) { int tier = tt; W.TextBtn(tr, Ai.Tier[tt].ToUpper(), prod.ai == tt ? U.Good : new Color(1, 1, 1, .2f), 56, () => { Err(Ai.SetTier(S, prod, tier)); UIM.RebuildTop(); }, 17); }
+                if (prod.ai > 0) Small(pc, prod.ai == 1 ? "Every active device costs inference each month." : prod.ai == 2 ? "+$2 per unit for weights and memory; works offline." : "+$6 per unit for the NPU die; best with an on-device model.", W.Yellow);
             }
         }
 
