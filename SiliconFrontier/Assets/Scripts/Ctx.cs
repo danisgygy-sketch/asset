@@ -41,7 +41,7 @@ namespace SF
         {
             var r = U.Row(body, 14, TextAnchor.MiddleLeft); U.LE(r, 74); var ic = U.Img(r, new Color(c.r, c.g, c.b, .2f)); U.LE(ic.rectTransform, 66, 66, 0); var i2 = W.Icon(ic.transform, icon, c, 42); i2.rectTransform.anchorMin = i2.rectTransform.anchorMax = new Vector2(.5f, .5f); i2.rectTransform.sizeDelta = new Vector2(42, 42); i2.rectTransform.anchoredPosition = Vector2.zero;
             var col = U.Obj("c", r); var cv = col.gameObject.AddComponent<VerticalLayoutGroup>(); cv.childControlWidth = cv.childControlHeight = true; cv.childForceExpandHeight = false; U.LE(col, -1, -1, 1);
-            var t = W.Label(col, title.ToUpper(), 32, W.White); t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var t = W.Label(col, title.ToUpper(), title.Length > 18 ? 27 : 32, W.White); t.horizontalOverflow = HorizontalWrapMode.Overflow;
             if (stars >= 0) { var sr = U.Row(col, 2, TextAnchor.MiddleLeft); U.LE(sr, 28); for (int i = 0; i < 5; i++) W.Icon(sr, "star", i < stars ? c : new Color(1, 1, 1, .18f), 24); }
             W.RoundBtn(r, "close", new Color(1, 1, 1, .12f), 56, () => Campus.Deselect());
         }

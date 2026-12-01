@@ -15,7 +15,7 @@ namespace SF
         public static Vector3 P(double px, double py, double h = 0) { return new Vector3((float)-px, (float)h, (float)-py); }   // plan (east, north) -> Unity (Blender->Unity maps x,y to -x,-z)
 
         Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
-        float size = 21f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(0, 0, 3f); bool auto; Vector3 tFocus; float tSize = 21f; const float OverviewSize = 21f; int builtStage = -1; float builtStaff = -1;
+        float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1; float builtStaff = -1;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
         class Agent { public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
         readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
@@ -135,7 +135,7 @@ namespace SF
             Selected = key ?? ""; Bounds b;
             if (ring != null) { bool ok = !string.IsNullOrEmpty(Selected) && bounds.TryGetValue(Selected, out b); ring.gameObject.SetActive(ok); if (ok) { b = bounds[Selected]; ring.position = new Vector3(b.center.x, .42f, b.center.z); ring.localScale = new Vector3(b.size.x + 1.2f, b.size.z + 1.2f, 1); ring.rotation = Quaternion.Euler(90, 0, 0); } }
             if (ok2(Selected)) { var bb = bounds[Selected]; var right = Quaternion.Euler(0, yaw, 0) * Vector3.right; tSize = 13.5f; tFocus = new Vector3(bb.center.x, 0, bb.center.z) + right * (tSize * Cam.aspect * .30f); auto = true; }
-            else { tSize = OverviewSize; tFocus = new Vector3(0, 0, 3f); auto = true; }
+            else { tSize = OverviewSize; tFocus = new Vector3(2f, 0, .5f); auto = true; }
             if (notify && OnSelect != null) OnSelect(Selected);
         }
         bool ok2(string k) { return !string.IsNullOrEmpty(k) && bounds.ContainsKey(k); }
