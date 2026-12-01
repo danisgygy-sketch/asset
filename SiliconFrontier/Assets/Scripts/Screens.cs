@@ -43,7 +43,7 @@ namespace SF
             AddMarker("factory", "factory", "PRODUCTS", () => Sheets.Products()); AddMarker("market", "chart", "MARKET", () => Sheets.Market());
             AddMarker("stand", "chip", "DESIGN", () => Designers.ProductDesigner(Game.NewProduct(0), true));
             newsPill = U.Img(hud, new Color(.03f, .06f, .12f, .78f)).rectTransform; Anchor(newsPill, 0, 0, 24, 24, 1100, 60); txtNews = U.T(newsPill, "", 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal); U.Fill(txtNews.rectTransform); txtNews.rectTransform.offsetMin = new Vector2(22, 0); txtNews.rectTransform.offsetMax = new Vector2(-22, 0); txtNews.horizontalOverflow = HorizontalWrapMode.Overflow;
-            toastBox = U.Img(Root, new Color(.02f, .05f, .1f, .96f)).rectTransform; toastBox.anchorMin = toastBox.anchorMax = new Vector2(.5f, 1); toastBox.pivot = new Vector2(.5f, 1); toastBox.sizeDelta = new Vector2(1100, 84); toastBox.anchoredPosition = new Vector2(0, -116);
+            toastBox = U.Img(Root, new Color(.02f, .05f, .1f, .96f)).rectTransform; toastBox.anchorMin = toastBox.anchorMax = new Vector2(.5f, 0); toastBox.pivot = new Vector2(.5f, 0); toastBox.sizeDelta = new Vector2(1300, 84); toastBox.anchoredPosition = new Vector2(0, 108);
             toastText = U.T(toastBox, "", 30, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(toastText.rectTransform); toastBox.gameObject.SetActive(false);
             Game.Changed += OnChanged; Game.Toast += Toast; SetSpeed(1); SetHud(false);
         }

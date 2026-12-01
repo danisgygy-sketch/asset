@@ -21,7 +21,7 @@ namespace SF
         public static RectTransform Grid(Transform p, int cols, float cellH)
         {
             var r = U.Obj("Grid", p); var g = r.gameObject.AddComponent<GridLayoutGroup>(); g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = cols;
-            g.cellSize = new Vector2((1180f - 32 - (cols - 1) * 16) / cols, cellH); g.spacing = new Vector2(16, 16); return r;
+            g.cellSize = new Vector2((1100f - (cols - 1) * 16) / cols, cellH); g.spacing = new Vector2(16, 16); return r;
         }
         static RectTransform HRow(Transform p, float h, float sp = 12) { var r = U.Row(p, sp, TextAnchor.MiddleLeft); U.LE(r, h); return r; }
         static void Title(Transform p, string t) { var x = W.Label(p, t.ToUpper(), 30, W.Yellow); U.LE(x, 46); }
@@ -190,7 +190,7 @@ namespace SF
             for (int s = 0; s < 4; s++)
             {
                 float dem = SF.Market.Demand(S, cat, s); var col = U.Obj("col", row); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
-                U.T(col, N(dem) + "/mo", 24, W.Yellow, TextAnchor.MiddleCenter, FontStyle.Bold); var bar = U.Img(col, W.White * .85f); U.LE(bar.rectTransform, Mathf.Max(10, dem / mx * 130));
+                U.T(col, N(dem) + "/mo", 24, W.Yellow, TextAnchor.MiddleCenter, FontStyle.Bold); var brow = U.Row(col, 0, TextAnchor.LowerCenter); U.LE(brow, Mathf.Max(10, dem / mx * 130)); var bar = U.Img(brow, new Color(.55f + .1f * s, .85f - .1f * s, 1f)); U.LE(bar.rectTransform, -1, 150, 0);
                 U.T(col, K.SegName[s].ToUpper(), 22, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.T(col, "perf " + Calc.PerfRef(s, y).ToString("0") + " · $" + Calc.PriceRef(cat, s).ToString("0"), 20, new Color(.8f, .9f, 1f, .8f), TextAnchor.MiddleCenter, FontStyle.Normal);
             }
             Title(c, "Who is winning");

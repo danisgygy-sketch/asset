@@ -14,7 +14,7 @@ namespace SF
         Transform dio, homeStand, prevStand; Camera modelCam; GameObject homeModel, prevModel; int builtStage = -1, builtCap = -1; float t;
         readonly List<Transform> vans = new List<Transform>(); readonly List<Transform> spinners = new List<Transform>(); Transform radar;
 
-        static readonly Color Navy = new Color(.05f, .09f, .16f), Slate = new Color(.12f, .17f, .27f), Cyan = new Color(.21f, .82f, .91f), Steel = new Color(.7f, .75f, .82f), Green = new Color(.1f, .35f, .3f);
+        static readonly Color Navy = new Color(.09f, .16f, .28f), Slate = new Color(.2f, .3f, .46f), Cyan = new Color(.21f, .82f, .91f), Steel = new Color(.7f, .75f, .82f), Green = new Color(.1f, .35f, .3f);
 
         public static void Init()
         {
@@ -45,10 +45,10 @@ namespace SF
         void Setup()
         {
             var lg = new GameObject("Sun"); lg.transform.SetParent(transform, false); lg.transform.rotation = Quaternion.Euler(48, -32, 0);
-            var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.35f; l.color = new Color(1f, .96f, .9f); l.shadows = LightShadows.None;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.ambientLight = new Color(.38f, .44f, .58f);
+            var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.7f; l.color = new Color(1f, .96f, .9f); l.shadows = LightShadows.None;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat; RenderSettings.ambientLight = new Color(.55f, .62f, .78f);
             ModelRT = new RenderTexture(768, 560, 16);
-            MainCam = MakeCam("MainCam", null, 32); MainCam.gameObject.tag = "MainCamera"; MainCam.transform.localPosition = new Vector3(7.6f, 7.4f, -10.2f); MainCam.transform.LookAt(transform.position + new Vector3(.2f, 1.2f, .3f));
+            MainCam = MakeCam("MainCam", null, 36); MainCam.gameObject.tag = "MainCamera"; MainCam.transform.localPosition = new Vector3(9.2f, 9.2f, -12.4f); MainCam.transform.LookAt(transform.position + new Vector3(.1f, .9f, .2f));
             modelCam = MakeCam("ModelCam", ModelRT, 30); modelCam.transform.localPosition = new Vector3(500, 1.3f, -5.4f); modelCam.transform.LookAt(transform.position + new Vector3(500, .55f, 0));
             prevStand = Grp("PrevStand", transform, new Vector3(500, 0, 0)); P(PrimitiveType.Cylinder, prevStand, new Vector3(0, -.05f, 0), new Vector3(3.2f, .1f, 3.2f), Mat(Slate, .3f, .6f));
             P(PrimitiveType.Cylinder, prevStand, new Vector3(0, .01f, 0), new Vector3(3.3f, .02f, 3.3f), Mat(Cyan, 0, .5f, 1.2f));
@@ -80,7 +80,7 @@ namespace SF
             if (dio != null) Destroy(dio.gameObject); vans.Clear(); spinners.Clear(); anchors.Clear();
             dio = Grp("Diorama", transform, Vector3.zero);
             P(PrimitiveType.Cylinder, dio, new Vector3(0, -.12f, 0), new Vector3(15.5f, .24f, 15.5f), Mat(Slate, 0, .5f));
-            P(PrimitiveType.Cylinder, dio, new Vector3(0, .01f, 0), new Vector3(12.6f, .02f, 12.6f), Mat(new Color(.07f, .1f, .17f), 0, .2f));
+            P(PrimitiveType.Cylinder, dio, new Vector3(0, .01f, 0), new Vector3(12.6f, .02f, 12.6f), Mat(new Color(.13f, .2f, .33f), 0, .2f));
             P(PrimitiveType.Cylinder, dio, new Vector3(0, .02f, 0), new Vector3(12.2f, .02f, 12.2f), Mat(Slate, 0, .5f));
             if (winTex == null) MakeWindowTex();
             int floors = 4 + stage * 2;
@@ -205,7 +205,7 @@ namespace SF
             if (Game.S != null && Time.frameCount % 30 == 0) BuildDiorama(false);
             if (homeModel != null) { homeModel.transform.localEulerAngles = new Vector3(0, t * 35f, 0); homeModel.transform.localPosition = new Vector3(0, 1.05f + Mathf.Sin(t * 1.6f) * .06f, 0); }
             if (prevModel != null) { prevYaw += 22f * Time.deltaTime; prevModel.transform.localEulerAngles = new Vector3(16, prevYaw, 0); prevModel.transform.localPosition = new Vector3(0, 1.0f, 0); }
-            sway = Mathf.Sin(t * .25f) * 1.6f; if (MainCam != null) { MainCam.transform.localPosition = new Vector3(7.6f + sway * .25f, 7.4f, -10.2f); MainCam.transform.LookAt(transform.position + new Vector3(.2f, 1.2f, .3f)); }
+            sway = Mathf.Sin(t * .25f) * 1.6f; if (MainCam != null) { MainCam.transform.localPosition = new Vector3(9.2f + sway * .25f, 9.2f, -12.4f); MainCam.transform.LookAt(transform.position + new Vector3(.1f, .9f, .2f)); }
             foreach (var s in spinners) if (s != null) s.localEulerAngles = new Vector3(0, t * 40f, 0);
             for (int i = 0; i < vans.Count; i++) { if (vans[i] == null) continue; float a = t * .35f + i * 2.1f; float r = 5.9f; vans[i].localPosition = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r); vans[i].localEulerAngles = new Vector3(0, -a * Mathf.Rad2Deg, 0); }
         }

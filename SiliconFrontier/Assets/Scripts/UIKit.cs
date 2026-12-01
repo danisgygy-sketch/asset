@@ -50,7 +50,7 @@ namespace SF
         public static RectTransform Row(Transform p, float spacing = 12, TextAnchor al = TextAnchor.MiddleLeft)
         {
             var r = Obj("Row", p); var h = r.gameObject.AddComponent<HorizontalLayoutGroup>(); h.spacing = spacing; h.childAlignment = al;
-            h.childControlWidth = h.childControlHeight = true; h.childForceExpandWidth = true; h.childForceExpandHeight = false; return r;
+            h.childControlWidth = h.childControlHeight = true; h.childForceExpandWidth = false; h.childForceExpandHeight = false; return r;
         }
         public static void Clear(Transform t) { for (int i = t.childCount - 1; i >= 0; i--) { var g = t.GetChild(i).gameObject; g.SetActive(false); UnityEngine.Object.Destroy(g); } }
         public static void Space(Transform p, float h) { var r = Obj("Space", p); LE(r, h); }
@@ -60,7 +60,7 @@ namespace SF
 
         public static Button Btn(Transform p, string label, UnityAction on, Color? col = null, int size = 32, float h = 92, bool enabled = true)
         {
-            Color c = col ?? Accent; var i = Img(p, enabled ? c : Panel2); var r = i.rectTransform; LE(r, h);
+            Color c = col ?? Accent; var i = Img(p, enabled ? c : Panel2); var r = i.rectTransform; LE(r, h, -1, 1);
             var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.interactable = enabled; if (on != null) b.onClick.AddListener(on);
             var cb = b.colors; cb.pressedColor = new Color(.7f, .7f, .7f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white; b.colors = cb;
             float lum = c.r * .3f + c.g * .6f + c.b * .1f;

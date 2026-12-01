@@ -23,13 +23,15 @@ namespace SF
             float px = x - ax, py = y - ay, bxx = bx - ax, byy = by - ay; float h = Mathf.Clamp01((px * bxx + py * byy) / (bxx * bxx + byy * byy));
             float dx = px - bxx * h, dy = py - byy * h; return Mathf.Sqrt(dx * dx + dy * dy) - th / 2f;
         }
-        static float Poly(float x, float y, params float[] p)   // convex polygon, vertices in order (counter-clockwise)
+        static float Poly(float x, float y, params float[] p)   // convex polygon, any winding
         {
-            float d = -1e9f; int n = p.Length / 2;
+            int n = p.Length / 2; float area = 0;
+            for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += p[i * 2] * p[j * 2 + 1] - p[j * 2] * p[i * 2 + 1]; }
+            float sg = area >= 0 ? 1f : -1f, d = -1e9f;
             for (int i = 0; i < n; i++)
             {
                 float ax = p[i * 2], ay = p[i * 2 + 1], bx = p[((i + 1) % n) * 2], by = p[((i + 1) % n) * 2 + 1];
-                float ex = bx - ax, ey = by - ay, len = Mathf.Sqrt(ex * ex + ey * ey); float nx = ey / len, ny = -ex / len;
+                float ex = bx - ax, ey = by - ay, len = Mathf.Sqrt(ex * ex + ey * ey); float nx = ey / len * sg, ny = -ex / len * sg;
                 d = Mathf.Max(d, (x - ax) * nx + (y - ay) * ny);
             }
             return d;
@@ -49,7 +51,7 @@ namespace SF
             {
                 float a0 = Mathf.PI / 2 + i * 2 * Mathf.PI / 5, a1 = a0 + Mathf.PI / 5, a2 = a0 - Mathf.PI / 5;
                 float ox = cx + Mathf.Cos(a0) * .46f, oy = cy + Mathf.Sin(a0) * .46f, i1x = cx + Mathf.Cos(a1) * .2f, i1y = cy + Mathf.Sin(a1) * .2f, i2x = cx + Mathf.Cos(a2) * .2f, i2y = cy + Mathf.Sin(a2) * .2f;
-                d = U(d, Poly(x, y, ox, oy, i2x, i2y, cx, cy, i1x, i1y));
+                d = U(d, Poly(x, y, ox, oy, i2x, i2y, i1x, i1y)); d = U(d, Poly(x, y, cx, cy, i2x, i2y, i1x, i1y));
             }
             return d;
         }
