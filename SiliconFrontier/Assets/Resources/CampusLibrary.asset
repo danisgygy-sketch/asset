@@ -13,15 +13,24 @@ MonoBehaviour:
   m_Name: CampusLibrary
   m_EditorClassIdentifier: Assembly-CSharp::SF.CampusLibrary
   names:
+  - datacenter
+  - expo_hall
   - factory
   - hq_l1
   - hq_l2
   - hq_l3
   - lab
+  - rival_tower_0
+  - rival_tower_1
+  - rival_tower_2
+  - rival_tower_3
+  - rival_tower_4
   - studio
   - worker_blue
   - worker_cyan
   - worker_green
+  - worker_hardhat
+  - worker_lab
   - worker_orange
   - worker_purple
   - base_island
@@ -49,6 +58,7 @@ MonoBehaviour:
   - tree_c
   - umbrella_table
   - van
+  - ai_accelerator
   - battery
   - board
   - cpu
@@ -74,15 +84,24 @@ MonoBehaviour:
   - storage_shelf
   - workstation
   models:
+  - {fileID: 919132149155446097, guid: ed1b070331ed352c5bc1d87c012b7a4e, type: 3}
+  - {fileID: 919132149155446097, guid: b111ce1537ef31d009324d2a8a23a3b7, type: 3}
   - {fileID: 919132149155446097, guid: c0310af2fc29357439eba0b187d5daa9, type: 3}
   - {fileID: 919132149155446097, guid: 2550ab5b0cc34ae61ade01026c236a0d, type: 3}
   - {fileID: 919132149155446097, guid: 51d2355b3454e5afc86c08d58bff15cb, type: 3}
   - {fileID: 919132149155446097, guid: 2a6564094bd6a38999e67d3c425e840f, type: 3}
   - {fileID: 919132149155446097, guid: 9ce491253fed5091caadcd166727a06d, type: 3}
+  - {fileID: 919132149155446097, guid: d109f6a454f1d18d5bd64dbd59ba1d17, type: 3}
+  - {fileID: 919132149155446097, guid: ac23807495aefd7729c9a1f07231b63f, type: 3}
+  - {fileID: 919132149155446097, guid: 2e1f3f5f72046fd778bb5d6a1167c8d0, type: 3}
+  - {fileID: 919132149155446097, guid: 3aaea976f0962a8af94f2a3a4c220fdc, type: 3}
+  - {fileID: 919132149155446097, guid: b260f8d7482fed6cc86ea62778c00ce3, type: 3}
   - {fileID: 919132149155446097, guid: 8710dfe421cb83973a006bef1444aab7, type: 3}
   - {fileID: 919132149155446097, guid: d8c7afddc039e916480376f25e1f6c60, type: 3}
   - {fileID: 919132149155446097, guid: 4abf6d8014f054d9dbbe4bb87ba6ccab, type: 3}
   - {fileID: 919132149155446097, guid: 19da875087592f0b89b653c9b7335754, type: 3}
+  - {fileID: 919132149155446097, guid: a2beb7b3314700a0999af7f258c35e11, type: 3}
+  - {fileID: 919132149155446097, guid: 827a325f375fa8cfa9ab96e260aa0561, type: 3}
   - {fileID: 919132149155446097, guid: 16a01a588f61cd1a0b0c28690b7d08a7, type: 3}
   - {fileID: 919132149155446097, guid: 3882ff7f25b85d6b8b850d63504319a4, type: 3}
   - {fileID: 919132149155446097, guid: ac44505207529d0eeb7896eeb3db66b1, type: 3}
@@ -110,6 +129,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 30c06e857632507bf9d2b0eea58a82fb, type: 3}
   - {fileID: 919132149155446097, guid: 8ad26c7dc2236494e8f809efe7280040, type: 3}
   - {fileID: 919132149155446097, guid: 48bd5fa0541b6314eac8344a39338c19, type: 3}
+  - {fileID: 919132149155446097, guid: 30552aef9c608255c9dd0f63e114365a, type: 3}
   - {fileID: 919132149155446097, guid: b344d42ec0dd2ea91add470e320a760e, type: 3}
   - {fileID: 919132149155446097, guid: 88c43886926f504ed92aed2ad98656f7, type: 3}
   - {fileID: 919132149155446097, guid: 2c74d2531cfc1eea79eea307e088e143, type: 3}

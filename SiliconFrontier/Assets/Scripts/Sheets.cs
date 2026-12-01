@@ -170,7 +170,7 @@ namespace SF
                     var g = Grid(c, 2, 520);
                     foreach (var cp in list)
                     {
-                        bool live = Corp.Alive(cp); var cd = Card(g, -1, live ? .14f : .07f); var r = HRow(cd, 56); var n = W.Label(r, cp.name.ToUpper(), 28, live ? W.White : U.Dim); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow;
+                        bool live = Corp.Alive(cp); var cd = Card(g, -1, live ? .14f : .07f); var r = HRow(cd, 56); var n = W.Label(r, cp.name.ToUpper(), 24, live ? W.White : U.Dim); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Wrap; n.resizeTextForBestFit = true; n.resizeTextMinSize = 16; n.resizeTextMaxSize = 24;
                         W.Chip(r, live ? K.Arch[cp.arch].ToUpper() : (cp.status == 1 ? "BANKRUPT" : "ACQUIRED"), live ? new Color(1, 1, 1, .22f) : (cp.status == 1 ? U.Bad : U.Warn), 20);
                         if (!live) { Small(cd, "Exited " + Game.MonthStr(cp.endMonth) + ". Last known revenue " + Game.Money(cp.rev) + "/mo."); continue; }
                         W.Stat(cd, "Cash", cp.cash / maxCash, Game.Money(cp.cash), U.Accent); W.Stat(cd, "Revenue/mo", Mathf.Clamp01(cp.rev / Mathf.Max(1f, list.Max(x => x.rev))), Game.Money(cp.rev), W.Yellow);
