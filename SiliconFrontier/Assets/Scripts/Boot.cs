@@ -67,11 +67,11 @@ namespace SF
             // advance 3 years with UI rebuilds each month
             for (int day = 0; day < 1080; day++)
             {
-                Game.AdvanceDay(); if (Game.S.pendingEvent >= 0) { Dialogs.EventDialog(Game.S.pendingEvent); yield return null; Events.Choose(Game.S, Game.S.pendingEvent, 0); UIM.eventOpen = false; }
+                Game.AdvanceDay(); if (Game.S.pendingEvent >= 0) { Dialogs.EventDialog(Game.S.pendingEvent); yield return null; Events.Choose(Game.S, Game.S.pendingEvent, 0); UIM.eventOpen = false; Dialogs.ClearOverlays(); }
                 foreach (var p in Game.S.products.ToArray()) if (p.state == (int)PState.Testing) { Dialogs.LaunchDialog(p); yield return Shot("04_launch_" + p.id); UIM.CloseAll(); Game.Launch(p, Mathf.Round(Mathf.Max(p.st.cost * 1.3f, Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, Calc.Yrs(Game.S)), .8f) * .95f)), 1000, 50000); }
                 if (day % 30 == 0) { UIM.ShowTab((day / 30) % 5); Showcase.Rebuild(); if (day == 360 || day == 720) yield return Shot("05_day" + day + "_tab" + ((day / 30) % 5)); else yield return null; }
             }
-            for (int t = 0; t < 5; t++) { UIM.ShowTab(t); yield return Shot("07_late_tab" + t); }
+            Dialogs.ClearOverlays(); for (int t = 0; t < 5; t++) { UIM.ShowTab(t); yield return Shot("07_late_tab" + t); }
             for (int sub = 1; sub < 4; sub++) { UIM.CompanySub = sub; UIM.ShowTab(4); yield return Shot("08_company_sub" + sub); }
             UIM.MarketCat = 6; UIM.ShowTab(3); yield return Shot("09_market_phone");
             Dialogs.GameOver(); yield return Shot("06_gameover"); Game.Save(); Game.Load(); UIM.ShowTab(4); yield return null;

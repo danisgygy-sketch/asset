@@ -19,7 +19,7 @@ namespace SF
         }
         public static void Rebuild() { if (I != null) { I.BuildDiorama(true); } }
         public static void Show(int cat) { CatIdx = cat; if (I != null) I.SetModel(ref I.homeModel, I.homeStand, cat, 1.7f); }
-        public static void Preview(int cat) { if (I != null) I.SetModel(ref I.prevModel, I.prevStand, cat, 2.3f); }
+        public static void Preview(int cat) { if (I != null) I.SetModel(ref I.prevModel, I.prevStand, cat, 2.0f); }
 
         static Material Mat(Color c, float metal = 0f, float smooth = .35f, float emit = 0f)
         {
@@ -60,9 +60,13 @@ namespace SF
         void SetModel(ref GameObject slot, Transform stand, int cat, float size)
         {
             if (slot != null) Destroy(slot);
-            slot = Model(cat, stand); slot.transform.localPosition = new Vector3(0, 1.0f, 0);
-            var rs = slot.GetComponentsInChildren<Renderer>(); var b = new Bounds(rs[0].bounds.center, Vector3.zero); foreach (var r in rs) b.Encapsulate(r.bounds);
-            float ext = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)); slot.transform.localScale = Vector3.one * size / Mathf.Max(.1f, ext);
+            var holder = new GameObject("Holder").transform; holder.SetParent(stand, false); holder.localPosition = new Vector3(0, 1.0f, 0);
+            var model = Model(cat, holder); var rs = model.GetComponentsInChildren<Renderer>();
+            var b = new Bounds(rs[0].bounds.center, Vector3.zero); foreach (var r in rs) b.Encapsulate(r.bounds);
+            float ext = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)); model.transform.localScale = Vector3.one * size / Mathf.Max(.1f, ext);
+            b = new Bounds(rs[0].bounds.center, Vector3.zero); foreach (var r in rs) b.Encapsulate(r.bounds);
+            model.transform.position += holder.position - b.center;   // pivot the spin around the visual centre
+            slot = holder.gameObject;
         }
 
         // ---------- diorama ----------
@@ -188,7 +192,7 @@ namespace SF
         {
             t += Time.deltaTime;
             if (Game.S != null && Time.frameCount % 30 == 0) BuildDiorama(false);
-            if (homeModel != null) { homeModel.transform.localEulerAngles = new Vector3(0, t * 35f, 0); homeModel.transform.localPosition = new Vector3(0, 1.0f + Mathf.Sin(t * 1.6f) * .06f, 0); }
+            if (homeModel != null) { homeModel.transform.localEulerAngles = new Vector3(0, t * 35f, 0); homeModel.transform.localPosition = new Vector3(0, 1.05f + Mathf.Sin(t * 1.6f) * .06f, 0); }
             if (prevModel != null) { prevModel.transform.localEulerAngles = new Vector3(18, t * 40f, 0); prevModel.transform.localPosition = new Vector3(0, 1.0f, 0); }
             foreach (var s in spinners) if (s != null) s.localEulerAngles = new Vector3(0, t * 40f, 0);
             for (int i = 0; i < vans.Count; i++) { if (vans[i] == null) continue; float a = t * .35f + i * 2.1f; float r = 5.9f; vans[i].localPosition = new Vector3(Mathf.Cos(a) * r, 0, Mathf.Sin(a) * r); vans[i].localEulerAngles = new Vector3(0, -a * Mathf.Rad2Deg, 0); }

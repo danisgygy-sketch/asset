@@ -11,9 +11,12 @@ namespace SF
         static void Err(string e) { if (e != null) UIM.Toast(e); }
 
         // ---------- overlays ----------
+        static readonly List<GameObject> overlays = new List<GameObject>();
+        public static void ClearOverlays() { foreach (var g in overlays) if (g != null) UnityEngine.Object.Destroy(g); overlays.Clear(); }
         static RectTransform Overlay(out RectTransform card)
         {
-            var o = U.Img(UIM.Root, new Color(0, 0, 0, .78f), false).rectTransform; U.Fill(o); o.SetAsLastSibling();
+            overlays.RemoveAll(x => x == null);
+            var o = U.Img(UIM.Root, new Color(0, 0, 0, .78f), false).rectTransform; U.Fill(o); o.SetAsLastSibling(); overlays.Add(o.gameObject);
             card = U.Card(o, U.Panel, 32, 16); card.anchorMin = new Vector2(.06f, .5f); card.anchorMax = new Vector2(.94f, .5f); card.pivot = new Vector2(.5f, .5f);
             card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize; return o;
         }
@@ -27,7 +30,7 @@ namespace SF
 
         public static void EventDialog(int idx)
         {
-            var S = Game.S; var ev = Events.All[idx]; RectTransform card; var o = Overlay(out card);
+            ClearOverlays(); var S = Game.S; var ev = Events.All[idx]; RectTransform card; var o = Overlay(out card);
             U.T(card, ev.Title, 44, U.Accent, TextAnchor.UpperLeft, FontStyle.Bold); U.T(card, Events.TextFor(S, idx), 32);
             for (int i = 0; i < ev.Choices.Length; i++)
             {
@@ -39,7 +42,7 @@ namespace SF
 
         public static void GameOver()
         {
-            RectTransform card; var o = Overlay(out card);
+            ClearOverlays(); RectTransform card; var o = Overlay(out card);
             U.T(card, "Bankruptcy", 50, U.Bad, TextAnchor.UpperCenter, FontStyle.Bold);
             U.T(card, "Your company ran out of money. Valuation peaked as a " + K.Stage[Game.S.stage] + ".", 32, U.Txt, TextAnchor.UpperCenter);
             if (Game.HasSave()) U.Btn(card, "Load last save", () => { if (Game.Load()) { UnityEngine.Object.Destroy(o.gameObject); Resume(); } }, U.Accent, 30, 90);
