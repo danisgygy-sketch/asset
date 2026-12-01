@@ -87,7 +87,7 @@ namespace SF
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
             var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(360, label.Length * 20 + 14), 0);
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
-            float f = Mathf.Clamp01(v01); Color cc = c ?? Color.HSVToRGB(Mathf.Lerp(0f, .36f, Mathf.Clamp01(f * 1.4f)), .72f, .95f);
+            float f = Mathf.Clamp01(v01); Color cc = c ?? Grade(f);
             var fl = U.Img(bg.transform, cc); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(f, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             var vt = Label(row, val, 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, Mathf.Max(60, val.Length * 15 + 14), 0);
         }
@@ -100,13 +100,15 @@ namespace SF
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
             var fl = U.Img(bg.transform, c ?? Yellow); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(0, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             var vt = Label(row, "", 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
-            return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Color.HSVToRGB(Mathf.Lerp(0f, .36f, Mathf.Clamp01(v * 1.4f)), .72f, .95f); };
+            return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Grade(v); };
         }
+
+        public static Color Grade(float v) { v = Mathf.Clamp01(v * 1.6f); return v < .5f ? Color.Lerp(U.Bad, U.Warn, v * 2f) : Color.Lerp(U.Warn, U.Good, (v - .5f) * 2f); }
 
         public static Image Chip(Transform p, string text, Color c, int size = 24)
         {
             var i = U.Img(p, c); var t = U.T(i.transform, text, size, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(14, 0); t.rectTransform.offsetMax = new Vector2(-14, 0);
-            U.LE(i.rectTransform, size + 22, Mathf.Max(80, text.Length * size * .62f + 28), 0); return i;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow; U.LE(i.rectTransform, size + 22, Mathf.Max(80, text.Length * size * .74f + 34), 0); return i;
         }
 
         public static Button Tile(Transform p, string icon, string label, bool on, Action cb, float w = 190, float h = 150, Color? tint = null, Color? acc = null)

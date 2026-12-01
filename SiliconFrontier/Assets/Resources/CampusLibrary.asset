@@ -24,6 +24,7 @@ MonoBehaviour:
   - worker_green
   - worker_orange
   - worker_purple
+  - base_island
   - bench
   - bush
   - lamp
@@ -54,6 +55,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 19da875087592f0b89b653c9b7335754, type: 3}
   - {fileID: 919132149155446097, guid: 16a01a588f61cd1a0b0c28690b7d08a7, type: 3}
   - {fileID: 919132149155446097, guid: 3882ff7f25b85d6b8b850d63504319a4, type: 3}
+  - {fileID: 919132149155446097, guid: ac44505207529d0eeb7896eeb3db66b1, type: 3}
   - {fileID: 919132149155446097, guid: 4e6b424492a21be5f98a41ae40896e92, type: 3}
   - {fileID: 919132149155446097, guid: a4894184303132f98a60a30d352810dc, type: 3}
   - {fileID: 919132149155446097, guid: 1758b312e513706a0be6a06a8b378d76, type: 3}

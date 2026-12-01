@@ -74,7 +74,7 @@ namespace SF
             Designers.NewGame(); yield return Shot("00_newgame");
             Designers.ClearOverlays(); Game.NewGame("Smoke Co", 0, 0, 1); UIM.ResetFlags(); UIM.SetHud(true); UIM.UpdateHud(); yield return Shot("01_hub");
             foreach (var k in new[] { "lab", "factory", "studio", "hq", "sign" }) { Campus.I.Select(k); yield return new WaitForSeconds(.7f); yield return Shot("01_sel_" + k); }
-            Campus.I.Select(""); yield return new WaitForSeconds(.4f);
+            Campus.I.Select(""); yield return new WaitForSeconds(1.2f); yield return Shot("01_hub_b");
             // lists
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("02_research_p" + i); } UIM.Close();
             Sheets.Products(); yield return Shot("03_products_empty"); UIM.Close();

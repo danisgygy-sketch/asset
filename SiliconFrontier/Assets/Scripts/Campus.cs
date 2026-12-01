@@ -15,7 +15,7 @@ namespace SF
         public static Vector3 P(double px, double py, double h = 0) { return new Vector3((float)-px, (float)h, (float)-py); }   // plan (east, north) -> Unity (Blender->Unity maps x,y to -x,-z)
 
         Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
-        float size = 16f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(0, 0, 1f); int builtStage = -1; float builtStaff = -1;
+        float size = 21f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(0, 0, 3f); bool auto; Vector3 tFocus; float tSize = 21f; const float OverviewSize = 21f; int builtStage = -1; float builtStaff = -1;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
         class Agent { public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
         readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
@@ -133,14 +133,17 @@ namespace SF
         public void Select(string key, bool notify = true)
         {
             Selected = key ?? ""; Bounds b;
-            if (ring != null) { bool ok = !string.IsNullOrEmpty(Selected) && bounds.TryGetValue(Selected, out b); ring.gameObject.SetActive(ok); if (ok) { b = bounds[Selected]; ring.position = new Vector3(b.center.x, .3f, b.center.z); ring.localScale = new Vector3(b.size.x + 1.2f, b.size.z + 1.2f, 1); ring.rotation = Quaternion.Euler(90, 0, 0); } }
+            if (ring != null) { bool ok = !string.IsNullOrEmpty(Selected) && bounds.TryGetValue(Selected, out b); ring.gameObject.SetActive(ok); if (ok) { b = bounds[Selected]; ring.position = new Vector3(b.center.x, .42f, b.center.z); ring.localScale = new Vector3(b.size.x + 1.2f, b.size.z + 1.2f, 1); ring.rotation = Quaternion.Euler(90, 0, 0); } }
+            if (ok2(Selected)) { var bb = bounds[Selected]; var right = Quaternion.Euler(0, yaw, 0) * Vector3.right; tSize = 13.5f; tFocus = new Vector3(bb.center.x, 0, bb.center.z) + right * (tSize * Cam.aspect * .30f); auto = true; }
+            else { tSize = OverviewSize; tFocus = new Vector3(0, 0, 3f); auto = true; }
             if (notify && OnSelect != null) OnSelect(Selected);
         }
+        bool ok2(string k) { return !string.IsNullOrEmpty(k) && bounds.ContainsKey(k); }
         public static void Deselect() { if (I != null) I.Select("", true); }
         public void FocusOn(string key) { Bounds b; if (bounds.TryGetValue(key, out b)) focus = new Vector3(b.center.x, 0, b.center.z); ClampFocus(); ApplyCam(); }
 
         // ---------------- camera ----------------
-        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -26f, 26f); focus.z = Mathf.Clamp(focus.z, -18f, 18f); size = Mathf.Clamp(size, 7f, 19f); }
+        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -28f, 28f); focus.z = Mathf.Clamp(focus.z, -20f, 20f); size = Mathf.Clamp(size, 7f, 24f); }
         void ApplyCam()
         {
             ClampFocus(); var rot = Quaternion.Euler(pitch, yaw, 0); Cam.orthographicSize = size; Cam.transform.rotation = rot; Cam.transform.position = focus - rot * Vector3.forward * 70f;
@@ -157,6 +160,7 @@ namespace SF
                 if (anims.TryGetValue("studio", out a) && a) a.run = Mathf.Lerp(a.run, S.products.Exists(p => p.state == (int)PState.Developing) ? 1f : .3f, Time.deltaTime * 2);
                 if (anims.TryGetValue("hq", out a) && a) a.run = 1f;
             }
+            if (auto) { float k = 1f - Mathf.Exp(-Time.deltaTime * 5f); focus = Vector3.Lerp(focus, tFocus, k); size = Mathf.Lerp(size, tSize, k); ApplyCam(); if ((focus - tFocus).sqrMagnitude < .01f && Mathf.Abs(size - tSize) < .05f) auto = false; }
             foreach (var s in spinners) if (s != null) s.Rotate(Vector3.up, 24f * Time.deltaTime, Space.World);
             UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime);
             if (ring != null && ring.gameObject.activeSelf) { ringT += Time.deltaTime; float k = .5f + .5f * Mathf.Sin(ringT * 3f); ringMat.SetColor("_BaseColor", new Color(1, 1, 1, .55f + .45f * k)); }
@@ -195,18 +199,18 @@ namespace SF
             if (ts != null && ts.touches.Count > 0)
             {
                 int n = 0; var active = new List<UnityEngine.InputSystem.Controls.TouchControl>(); foreach (var t in ts.touches) if (t.press.isPressed) { n++; active.Add(t); }
-                if (n >= 2) { float d = Vector2.Distance(active[0].position.ReadValue(), active[1].position.ReadValue()); if (pinchLast > 0) { size *= pinchLast / Mathf.Max(1f, d); ApplyCam(); } pinchLast = d; dragging = false; return; }
+                if (n >= 2) { auto = false; float d = Vector2.Distance(active[0].position.ReadValue(), active[1].position.ReadValue()); if (pinchLast > 0) { size *= pinchLast / Mathf.Max(1f, d); ApplyCam(); } pinchLast = d; dragging = false; return; }
                 pinchLast = 0;
                 if (n == 1) { var t = active[0]; Vector2 pos = t.position.ReadValue(); if (t.press.wasPressedThisFrame) { Begin(pos, OverUI(t.touchId.ReadValue())); } else Move(pos, upp); }
                 else if (dragging || pressT > 0) End();
                 return;
             }
             var ms = Mouse.current; if (ms == null) return; Vector2 mp = ms.position.ReadValue();
-            float sc = ms.scroll.ReadValue().y; if (Mathf.Abs(sc) > .1f && !OverUI(-1)) { size *= sc > 0 ? .92f : 1.08f; ApplyCam(); }
+            float sc = ms.scroll.ReadValue().y; if (Mathf.Abs(sc) > .1f && !OverUI(-1)) { auto = false; size *= sc > 0 ? .92f : 1.08f; ApplyCam(); }
             if (ms.leftButton.wasPressedThisFrame) Begin(mp, OverUI(-1)); else if (ms.leftButton.isPressed) Move(mp, upp); else if (ms.leftButton.wasReleasedThisFrame) End();
         }
 
-        void Begin(Vector2 pos, bool ui) { startedOnUI = ui; dragging = !ui; dragLast = pos; pressPos = pos; pressT = Time.unscaledTime; }
+        void Begin(Vector2 pos, bool ui) { if (!ui) auto = false; startedOnUI = ui; dragging = !ui; dragLast = pos; pressPos = pos; pressT = Time.unscaledTime; }
         void Move(Vector2 pos, float upp)
         {
             if (!dragging) return; var d = pos - dragLast; dragLast = pos; if (d.sqrMagnitude < .01f) return;

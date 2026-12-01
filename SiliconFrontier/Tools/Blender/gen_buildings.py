@@ -64,8 +64,6 @@ def lab():
 
 def factory():
     m = Model("factory"); w, d, h = 14.0, 9.8, 3.1; pr.shell(m, w, d, h, "dept_orange", "floor_orange", trim_every=2.8); g = m.g()
-    for i in range(5): g.box(-w / 2 + 1.0 + i * 3.0, 0, h - .2, .14, d - .3, .2, "metal_dark", bevel=.02) if i > 1 else None            # roof trusses, back half only
-    for i in range(2, 5): g.cyl(-w / 2 + 1.0 + i * 3.0, 1.4, h - .75, .13, .22, "window_warm", seg=8); g.box(-w / 2 + 1.0 + i * 3.0, 1.4, h - .5, .03, .03, .3, "metal_dark", bevel=0)
     pr.conveyor(m, "a", -.8, 0.2, 11.0)
     for i, ax in enumerate((-4.2, -.8, 2.6)): pr.robot_arm(m, "r%d" % (i + 1), ax, 1.9)
     for i, tx in enumerate((-4.2, -.8, 2.6)): g.box(tx, -.9, 0, 1.3, .7, .58, "warm_white", bevel=.03); g.box(tx, -.9, .58, 1.36, .76, .06, "metal_dark", bevel=.02); g.box(tx, -.9, .64, .5, .4, .14, "dept_orange", bevel=.02)
