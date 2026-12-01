@@ -25,7 +25,7 @@ namespace SF
             cv.AddComponent<GraphicRaycaster>();
             var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
             Showcase.Init(); UIM.Build(canvas);
-            smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0;
+            smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0; if (smoke) { Application.runInBackground = true; Debug.Log("SMOKE boot ok"); }
             if (smoke) StartCoroutine(Smoke()); else Dialogs.TitleScreen();
         }
 
@@ -53,7 +53,7 @@ namespace SF
         IEnumerator Smoke()
         {
             int errors = 0; Application.logMessageReceived += (c, s, t) => { if (t == LogType.Error || t == LogType.Exception) { errors++; Debug.Log("SMOKE-ERR " + c + "\n" + s); } };
-            yield return null;
+            yield return null; Debug.Log("SMOKE coroutine running");
             Dialogs.NewGame(); yield return null; UIM.CloseAll_NoRefresh(); Game.NewGame("Smoke Co", 0, 0, 1); UIM.UpdateHud(); UIM.ShowTab(0); yield return null;
             for (int t = 0; t < 5; t++) { UIM.ShowTab(t); yield return Shot("01_tab" + t); }
             // research designer: tweak + start
