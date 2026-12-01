@@ -67,14 +67,14 @@ namespace SF
         }
 
         // [LABEL] ......... < value >   with a slim progress bar underneath
-        public static void Stepper(Transform p, string label, Func<string> val, Func<float> frac, Action dec, Action inc, Action changed = null, Color? col = null)
+        public static void Stepper(Transform p, string label, Func<string> val, Func<float> frac, Action dec, Action inc, Action changed = null, Color? col = null, float valW = 300)
         {
             Color c = col ?? Yellow;
             var box = U.Obj("Stepper", p); var v = box.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false;
             var row = U.Row(box, 10, TextAnchor.MiddleCenter); U.LE(row, 76);
             var lt = Label(row, label.ToUpper(), 28, White, TextAnchor.MiddleLeft); U.LE(lt, -1, -1, 1);
             var lb = RoundBtn(row, "left", new Color(1, 1, 1, .16f), 72, null);
-            var vt = Label(row, val(), 34, c, TextAnchor.MiddleCenter); U.LE(vt, -1, 300, 0);
+            var vt = Label(row, val(), 34, c, TextAnchor.MiddleCenter); U.LE(vt, -1, valW, 0);
             var rb = RoundBtn(row, "right", new Color(1, 1, 1, .16f), 72, null);
             var bar = U.Img(box, new Color(0, 0, 0, .35f)); U.LE(bar.rectTransform, 8); var fill = U.Img(bar.transform, c); var fr = fill.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(Mathf.Clamp01(frac()), 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             Action refresh = () => { vt.text = val(); fr.anchorMax = new Vector2(Mathf.Clamp01(frac()), 1); if (changed != null) changed(); };
@@ -85,21 +85,21 @@ namespace SF
         public static void Stat(Transform p, string label, float v01, string val, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, 330, 0);
+            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(330, label.Length * 16 + 12), 0);
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
             float f = Mathf.Clamp01(v01); Color cc = c ?? Color.Lerp(U.Bad, U.Good, Mathf.Clamp01(f * 1.2f));
             var fl = U.Img(bg.transform, cc); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(f, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
-            var vt = Label(row, val, 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
+            var vt = Label(row, val, 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, Mathf.Max(60, val.Length * 15 + 14), 0);
         }
 
         // live-updatable stat bar: returns setter(value01, text)
         public static Action<float, string> StatLive(Transform p, string label, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, 330, 0);
+            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(330, label.Length * 16 + 12), 0);
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
             var fl = U.Img(bg.transform, c ?? Yellow); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(0, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
-            var vt = Label(row, "", 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 190, 0);
+            var vt = Label(row, "", 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
             return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Color.Lerp(U.Bad, U.Good, Mathf.Clamp01(v * 1.2f)); };
         }
 

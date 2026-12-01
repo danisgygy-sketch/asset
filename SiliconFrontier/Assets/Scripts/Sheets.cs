@@ -112,7 +112,7 @@ namespace SF
                 case PState.OnMarket:
                     Small(cd, N(p.lastSold) + " sold · " + Game.Money(p.lastRevenue) + " · stock " + N(p.inventory));
                     if (p.shortfall > 1) U.T(cd, "FACTORY FULL: sales are being lost", 24, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    W.Stepper(cd, "Price", () => "$" + pp.price.ToString("0"), () => pp.price / Mathf.Max(1, Calc.PriceRef(pp.cat, 3)), () => pp.price = Mathf.Max(1, Mathf.Round(pp.price * .97f)), () => pp.price = Mathf.Round(pp.price * 1.03f + 1), null, W.Yellow);
+                    W.Stepper(cd, "Price", () => "$" + pp.price.ToString("0"), () => pp.price / Mathf.Max(1, Calc.PriceRef(pp.cat, 3)), () => pp.price = Mathf.Max(1, Mathf.Round(pp.price * .97f)), () => pp.price = Mathf.Round(pp.price * 1.03f + 1), null, W.Yellow, 170);
                     var ac = HRow(cd, 76, 10);
                     W.RoundBtn(ac, "gear", p.auto ? U.Hex("22C55E") : new Color(1, 1, 1, .2f), 72, () => { pp.auto = !pp.auto; if (!pp.auto && pp.target <= 0) pp.target = Mathf.Max(500, pp.lastSold); Game.Notify(); });
                     W.RoundBtn(ac, "truck", p.outsource ? W.Yellow : new Color(1, 1, 1, .2f), 72, () => { pp.outsource = !pp.outsource; Game.Notify(); }, p.outsource ? U.Hex("0B1220") : Color.white);
@@ -214,7 +214,7 @@ namespace SF
             {
                 var r = U.Row(left, 6, TextAnchor.MiddleLeft); U.LE(r, 60); for (int i = 0; i < 5; i++) W.Icon(r, "star", i <= S.stage ? W.Yellow : new Color(1, 1, 1, .2f), 54);
                 W.Label(left, K.Stage[S.stage].ToUpper(), 30, W.Yellow);
-                if (S.stage + 1 < K.StageVal.Length) W.Stat(left, "Next stage", (S.valuation - K.StageVal[S.stage]) / (K.StageVal[S.stage + 1] - K.StageVal[S.stage]), Game.Money(S.valuation) + "/" + Game.Money(K.StageVal[S.stage + 1]), W.Yellow);
+                if (S.stage + 1 < K.StageVal.Length) { float pr = (S.valuation - K.StageVal[S.stage]) / (K.StageVal[S.stage + 1] - K.StageVal[S.stage]); W.Stat(left, "Next stage", pr, (Mathf.Clamp01(pr) * 100).ToString("0") + "%", W.Yellow); }
                 W.Stat(left, "Brand", S.brand / 100f, S.brand.ToString("0"), U.Accent); W.Stat(left, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
                 W.Stat(left, "Team", S.staff.Count / (float)Game.StaffCap, S.staff.Count + "/" + Game.StaffCap, U.Accent);
             }, new List<SheetPage> {

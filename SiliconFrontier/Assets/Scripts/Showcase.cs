@@ -186,7 +186,7 @@ namespace SF
                     for (int i = 0; i < 4; i++) P(PrimitiveType.Cube, root, new Vector3(.55f + i * .1f, .07f, .1f), new Vector3(.05f, .1f, 1.3f), Mat(new Color(.12f, .12f, .15f)));
                     P(PrimitiveType.Cube, root, new Vector3(-.2f, .07f, -.7f), new Vector3(1.5f, .06f, .1f), blk); P(PrimitiveType.Cube, root, new Vector3(-.85f, .12f, .1f), new Vector3(.2f, .16f, 1.0f), sil); P(PrimitiveType.Cube, root, new Vector3(.2f, .07f, .78f), new Vector3(1.4f, .04f, .08f), gold); break;
                 case SF.Cat.Phone:
-                    root.localEulerAngles = new Vector3(-12, 0, 0); P(PrimitiveType.Cube, root, Vector3.zero, new Vector3(.85f, 1.75f, .09f), Mat(new Color(.12f, .14f, .2f), .8f, .85f)); P(PrimitiveType.Cube, root, new Vector3(0, 0, -.05f), new Vector3(.78f, 1.66f, .01f), Mat(new Color(.2f, .55f, .95f), 0, .9f, 1.1f));
+                    root.localEulerAngles = new Vector3(-12, 0, 0); P(PrimitiveType.Cube, root, Vector3.zero, new Vector3(.85f, 1.75f, .09f), Mat(new Color(.12f, .14f, .2f), .8f, .85f)); P(PrimitiveType.Cube, root, new Vector3(0, 0, -.05f), new Vector3(.78f, 1.66f, .01f), Mat(new Color(.2f, .55f, .95f), 0, .9f, .55f));
                     P(PrimitiveType.Cube, root, new Vector3(0, .5f, -.04f), new Vector3(.5f, .1f, .02f), Mat(Color.white, 0, .5f, .9f)); P(PrimitiveType.Cube, root, new Vector3(-.22f, .72f, .07f), new Vector3(.36f, .36f, .04f), blk);
                     for (int i = 0; i < 3; i++) P(PrimitiveType.Cylinder, root, new Vector3(-.3f + (i % 2) * .16f, .8f - (i / 2) * .16f - (i == 2 ? 0 : 0), .1f), new Vector3(.12f, .02f, .12f), Mat(new Color(.1f, .1f, .25f), 1, .95f), new Vector3(90, 0, 0)); break;
                 case SF.Cat.Laptop:

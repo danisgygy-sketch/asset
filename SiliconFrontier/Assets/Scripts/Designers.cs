@@ -66,8 +66,9 @@ namespace SF
         {
             string name = "Nova Silicon"; int focus = 0, spec = 0, diff = 1; ClearOverlays(); GameObject o; var r = Dialog("Found your company", 1300, out o);
             U.Input(r, name, v => name = v, 36);
-            var fh = U.T(r, "", 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Normal);
-            W.Stepper(r, "Strategy", () => K.Focus[focus].ToUpper(), () => focus / 4f, () => focus = (focus + 4) % 5, () => focus = (focus + 1) % 5, () => fh.text = K.FocusHint[focus]); fh.text = K.FocusHint[focus];
+            Text fh = null;
+            W.Stepper(r, "Strategy", () => K.Focus[focus].ToUpper(), () => focus / 4f, () => focus = (focus + 4) % 5, () => focus = (focus + 1) % 5, () => { if (fh != null) fh.text = K.FocusHint[focus]; });
+            fh = U.T(r, K.FocusHint[focus], 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Normal);
             W.Stepper(r, "Specialty (+30 knowledge)", () => K.Dom[spec].ToUpper(), () => spec / 7f, () => spec = (spec + 7) % 8, () => spec = (spec + 1) % 8);
             string[] dn = { "COMFORTABLE  $4M", "STANDARD  $3M", "HARD  $2M" };
             W.Stepper(r, "Difficulty", () => dn[diff], () => diff / 2f, () => diff = (diff + 2) % 3, () => diff = (diff + 1) % 3);
