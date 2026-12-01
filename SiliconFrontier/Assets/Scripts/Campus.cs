@@ -15,9 +15,9 @@ namespace SF
         public static Vector3 P(double px, double py, double h = 0) { return new Vector3((float)-px, (float)h, (float)-py); }   // plan (east, north) -> Unity (Blender->Unity maps x,y to -x,-z)
 
         Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
-        float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1; float builtStaff = -1;
+        float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1, builtProducts = -1; float builtStaff = -1; readonly List<Transform> items = new List<Transform>(); float itemT;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
-        class Agent { public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
+        class Agent { public int mode = -1; public float yaw; public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
         readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
 
         // input
@@ -33,9 +33,8 @@ namespace SF
             var cg = new GameObject("MainCamera"); cg.tag = "MainCamera"; Cam = cg.AddComponent<Camera>(); Cam.orthographic = true; Cam.orthographicSize = size; Cam.nearClipPlane = .5f; Cam.farClipPlane = 220f;
             Cam.clearFlags = CameraClearFlags.SolidColor; Cam.backgroundColor = U.Hex("CFDDEA"); cg.transform.SetParent(transform, false);
             var lg = new GameObject("Sun"); lg.transform.SetParent(transform, false); lg.transform.rotation = Quaternion.Euler(52, 80, 0);
-            var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.25f; l.color = new Color(1f, .96f, .9f); l.shadows = LightShadows.Soft; l.shadowStrength = .72f; l.shadowBias = .04f; l.shadowNormalBias = .4f;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight; RenderSettings.ambientSkyColor = U.Hex("F2F4F6"); RenderSettings.ambientEquatorColor = U.Hex("C5D2E0"); RenderSettings.ambientGroundColor = U.Hex("8C9BAD");
-            RenderSettings.fog = false; Build(); ApplyCam();
+            var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.25f; l.color = new Color(1f, .96f, .9f); l.shadows = LightShadows.Soft; l.shadowStrength = .86f; l.shadowBias = .04f; l.shadowNormalBias = .4f;
+            RenderSettings.fog = false; Lighting.Init(l, Cam); Build(); ApplyCam();
         }
 
         // ---------------- layout ----------------
@@ -54,7 +53,7 @@ namespace SF
         public void Build()
         {
             if (root != null) Destroy(root.gameObject); bounds.Clear(); anims.Clear(); spinners.Clear(); agents.Clear(); vans.Clear();
-            root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0;
+            if (Lighting.I != null) Lighting.I.ClearPools(); root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0; builtProducts = S != null ? S.products.Count : 0;
             // island base + plots
             Put("base_island", 0, 0, 0);
             string[] pk = { "lab", "hq", "studio", "park", "sign", "factory" }; float[,] pp = { { -20, 10 }, { 0, 10 }, { 20, 10 }, { -20, -10 }, { 0, -10 }, { 20, -10 } };
@@ -66,7 +65,7 @@ namespace SF
             var lab = Put("lab", -20, 10); Pickable("lab", lab, .5); anims["lab"] = lab.GetComponent<PartAnim>();
             var studio = Put("studio", 20, 10); Pickable("studio", studio, .5); anims["studio"] = studio.GetComponent<PartAnim>();
             var fac = Put("factory", 20, -10); Pickable("factory", fac, .5); anims["factory"] = fac.GetComponent<PartAnim>();
-            foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) { var pm = CampusLibrary.Make(t.name.Substring(5), root); if (pm != null) { pm.transform.position = t.position; pm.transform.localScale = pm.transform.localScale * .42f; spinners.Add(pm.transform); } }
+            FillPedestals(studio);
             var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
             // park
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
@@ -75,13 +74,19 @@ namespace SF
             Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); Put("planter", -3.4, -6.4, 0, 0); Put("planter", 3.4, -6.4, 0, 0); Put("tree_a", -7, -16.5); Put("tree_a", 7, -16.5); Put("tree_b", -7, -4); Put("tree_b", 7, -4);
             Put("planter", -3.6, 4.2); Put("planter", 3.6, 4.2); Put("tree_a", -7, 16.5); Put("tree_a", 7, 16.5); Put("tree_b", -7.2, 4); Put("tree_b", 7.2, 4);
             Put("tree_a", -27, 16.5); Put("tree_b", -27, 3.5); Put("tree_a", 27, 16.5); Put("tree_b", 12.8, 4); Put("tree_b", 27, -16.5); Put("tree_a", 12.8, -16.5);
-            for (int x = -24; x <= 24; x += 8) { Put("lamp", x, 2.6, 0, 180); Put("lamp", x + 4, -2.6, 0, 0); }
-            Put("lamp", -9.4, 7); Put("lamp", 9.4, 7); Put("lamp", -9.4, -7, 0, 180); Put("lamp", 9.4, -7, 0, 180);
-            // life: agents + vans
-            SpawnAgents(); SpawnVans();
+            for (int x = -24; x <= 24; x += 8) { Lamp(x, 2.6, 180); Lamp(x + 4, -2.6, 0); }
+            Lamp(-9.4, 7, 0); Lamp(9.4, 7, 0); Lamp(-9.4, -7, 180); Lamp(9.4, -7, 180);
+            // outdoor life: fountain, cafe, bus stop, flower beds, parked cars
+            Put("fountain", 0, -12.4); Put("flower_bed", -4.2, -9.4); Put("flower_bed", 4.2, -9.4); Put("kiosk", -2.6, -16.3); Put("umbrella_table", 1.8, -16.0); Put("umbrella_table", -6.0, -13.6); Put("bike_rack", 6.4, -15.8, 0, 90);
+            Put("bus_stop", -4.5, 3.4); Put("flower_bed", -24, 3.7); Put("flower_bed", -16, 3.7); Put("flower_bed", 14.5, 3.7); Put("flower_bed", 25.5, 3.7); Put("tree_c", -27.2, 3.8); Put("tree_c", 27.2, -3.8); Put("tree_c", -13.2, -16.8);
+            Put("car_blue", -6.8, -3.4); Put("car_red", 5.0, -3.4); Put("car_white", 7.4, 3.4); Put("car_blue", 18.5, 3.4, 0, 180);
+            // life: staff at their desks, walkers, traffic, conveyor goods
+            SpawnSeats(); SpawnAgents(); SpawnVans(); SpawnItems();
             // selection ring
             if (ring == null) MakeRing(); if (ring != null) ring.gameObject.SetActive(false); if (!string.IsNullOrEmpty(Selected)) Select(Selected, false);
         }
+
+        void Lamp(double x, double y, double yawDeg) { Put("lamp", x, y, 0, yawDeg); if (Lighting.I != null) Lighting.I.AddPool(P(x + (yawDeg == 180 ? -.5 : .5), y), 2.8f); }
 
         void MakeRing()
         {
@@ -100,7 +105,7 @@ namespace SF
         // ---------------- agents and traffic ----------------
         void SpawnAgents()
         {
-            var S = Game.S; int count = Mathf.Clamp(S != null ? 4 + S.staff.Count / 2 : 6, 6, 18); string[] models = { "worker_blue", "worker_purple", "worker_orange", "worker_cyan", "worker_green" };
+            var S = Game.S; int count = Mathf.Clamp(S != null ? 3 + Game.Count(Dept.Marketing) * 2 + S.staff.Count / 6 : 5, 5, 12); string[] models = { "worker_cyan", "worker_green", "worker_cyan", "worker_green", "worker_blue" };
             Vector2[][] routes = {
                 new[] { new Vector2(-6.5f, 3.6f), new Vector2(6.5f, 3.6f), new Vector2(6.5f, 4.4f), new Vector2(-6.5f, 4.4f) },
                 new[] { new Vector2(-27f, 2.9f), new Vector2(27f, 2.9f), new Vector2(27f, -2.9f), new Vector2(-27f, -2.9f) },
@@ -124,9 +129,50 @@ namespace SF
         {
             for (int i = 0; i < 3; i++)
             {
-                var go = CampusLibrary.Make(i == 1 ? "van" : "van", root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
+                var go = CampusLibrary.Make(new[] { "van", "car_blue", "car_red" }[i], root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
                 vans.Add(new Van { t = go.transform, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 20, speed = 3.0f + i * .4f });
             }
+        }
+
+        void FillPedestals(GameObject studio)
+        {
+            var S = Game.S; var slots = new List<Transform>(); foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) slots.Add(t);
+            slots.Sort((a, b) => a.position.x.CompareTo(b.position.x)); string[] cm = { "cpu", "gpu", "ram", "ssd", "battery", "board", "phone", "laptop", "os_panel" }; var picks = new List<string>();
+            if (S != null) for (int i = S.products.Count - 1; i >= 0 && picks.Count < 4; i--) { var p = S.products[i]; if (p.state == (int)PState.Retired) continue; if (!picks.Contains(cm[p.cat])) picks.Add(cm[p.cat]); }
+            foreach (var d in new[] { "cpu", "gpu", "laptop", "phone" }) if (picks.Count < 4 && !picks.Contains(d)) picks.Add(d);
+            for (int i = 0; i < slots.Count && i < picks.Count; i++)
+            {
+                var pm = CampusLibrary.Make(picks[i], root); if (pm == null) continue; var rs = pm.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                pm.transform.localScale = pm.transform.localScale * (1.05f / Mathf.Max(.1f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)))); pm.transform.position = slots[i].position; spinners.Add(pm.transform);
+            }
+        }
+
+        void SpawnSeats()
+        {
+            var S = Game.S; if (S == null) return;
+            // x, y (building-local plan), mode (1 sit, 0 stand), yaw (180 = face +Y plan)
+            var lab = new[] { new Vector4(3.4f, .15f, 1, 180), new Vector4(3.4f, -2.05f, 1, 180), new Vector4(-1.4f, -.85f, 0, 180), new Vector4(.9f, -1.1f, 0, 0), new Vector4(-.4f, -3.25f, 0, 180) };
+            var studio = new[] { new Vector4(-2.9f, 1.85f, 1, 180), new Vector4(0, 1.85f, 1, 180), new Vector4(2.9f, 1.85f, 1, 180), new Vector4(.9f, -1.75f, 0, 180) };
+            var factory = new[] { new Vector4(-4.9f, -4.05f, 1, 180), new Vector4(-4.2f, -1.75f, 0, 180), new Vector4(-.8f, -1.75f, 0, 180), new Vector4(2.6f, -1.75f, 0, 180), new Vector4(4.0f, -3.75f, 0, 180) };
+            Seats(lab, -20, 10, Game.Count(Dept.RnD), "worker_purple"); Seats(studio, 20, 10, Game.Engineers, "worker_blue"); Seats(factory, 20, -10, Game.Count(Dept.Production), "worker_orange");
+        }
+
+        void Seats(Vector4[] seats, double ox, double oy, int count, string model)
+        {
+            for (int i = 0; i < Mathf.Min(count, seats.Length); i++)
+            {
+                var s = seats[i]; var go = new GameObject("Worker"); go.transform.SetParent(root, false); var m = CampusLibrary.Make(model, go.transform); if (m == null) { Destroy(go); continue; }
+                m.GetComponent<PartAnim>().enabled = false; Func<string, Transform> F = n => { foreach (var t in m.GetComponentsInChildren<Transform>()) if (t.name == n) return t; return null; };
+                var a = new Agent { t = go.transform, aL = F("arm_l"), aR = F("arm_r"), lL = F("leg_l"), lR = F("leg_r"), mode = (int)s.z, yaw = s.w, ph = i * 1.7f };
+                go.transform.position = P(ox + s.x, oy + s.y, s.z > .5f ? .2f : .28f); go.transform.rotation = Quaternion.Euler(0, s.w, 0); a.pos = go.transform.position;
+                if (a.aL) a.iaL = Quaternion.Inverse(go.transform.rotation) * a.aL.rotation; if (a.aR) a.iaR = Quaternion.Inverse(go.transform.rotation) * a.aR.rotation; if (a.lL) a.ilL = Quaternion.Inverse(go.transform.rotation) * a.lL.rotation; if (a.lR) a.ilR = Quaternion.Inverse(go.transform.rotation) * a.lR.rotation;
+                agents.Add(a);
+            }
+        }
+
+        void SpawnItems()
+        {
+            for (int i = 0; i < 7; i++) { var go = CampusLibrary.Make(i % 3 == 2 ? "item_chip" : "item_box", root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false; items.Add(go.transform); }
         }
 
         // ---------------- selection ----------------
@@ -151,7 +197,7 @@ namespace SF
 
         void Update()
         {
-            if (Game.S != null && (Game.S.stage != builtStage || Mathf.Abs(Game.S.staff.Count - builtStaff) >= 4)) Build();
+            if (Game.S != null && (Game.S.stage != builtStage || Mathf.Abs(Game.S.staff.Count - builtStaff) >= 2 || Game.S.products.Count != builtProducts)) Build();
             var S = Game.S; if (S != null)
             {
                 float prod = 0; foreach (var p in S.products) if (p.state == (int)PState.OnMarket && p.lastSold > 0) prod = 1; PartAnim a;
@@ -162,7 +208,7 @@ namespace SF
             }
             if (auto) { float k = 1f - Mathf.Exp(-Time.deltaTime * 5f); focus = Vector3.Lerp(focus, tFocus, k); size = Mathf.Lerp(size, tSize, k); ApplyCam(); if ((focus - tFocus).sqrMagnitude < .01f && Mathf.Abs(size - tSize) < .05f) auto = false; }
             foreach (var s in spinners) if (s != null) s.Rotate(Vector3.up, 24f * Time.deltaTime, Space.World);
-            UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime);
+            UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime); UpdateItems(Time.deltaTime);
             if (ring != null && ring.gameObject.activeSelf) { ringT += Time.deltaTime; float k = .5f + .5f * Mathf.Sin(ringT * 3f); ringMat.SetColor("_BaseColor", new Color(1, 1, 1, .55f + .45f * k)); }
             HandleInput();
         }
@@ -171,13 +217,27 @@ namespace SF
         {
             foreach (var a in agents)
             {
-                if (a.t == null) continue; var tgt = a.pts[a.next]; var d = tgt - a.pos; d.y = 0;
+                if (a.t == null) continue;
+                if (a.mode >= 0)
+                {
+                    var rq = a.t.rotation; float typ = Mathf.Sin(Time.time * 7f + a.ph) * 7f;
+                    if (a.mode == 1) { if (a.lL) a.lL.rotation = rq * Quaternion.AngleAxis(-84, Vector3.right) * a.ilL; if (a.lR) a.lR.rotation = rq * Quaternion.AngleAxis(-84, Vector3.right) * a.ilR; if (a.aL) a.aL.rotation = rq * Quaternion.AngleAxis(-62 + typ, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = rq * Quaternion.AngleAxis(-62 - typ, Vector3.right) * a.iaR; }
+                    else { if (a.aL) a.aL.rotation = rq * Quaternion.AngleAxis(-35 + typ * 1.4f, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = rq * Quaternion.AngleAxis(-30 - typ, Vector3.right) * a.iaR; }
+                    continue;
+                }
+                var tgt = a.pts[a.next]; var d = tgt - a.pos; d.y = 0;
                 if (d.magnitude < .15f) { a.next = (a.next + 1) % a.pts.Count; continue; }
                 var dir = d.normalized; a.pos += dir * a.speed * dt; a.t.position = a.pos; a.t.rotation = Quaternion.Slerp(a.t.rotation, Quaternion.LookRotation(dir), dt * 8f);
                 float sw = Mathf.Sin(Time.time * a.speed * 4.2f + a.ph) * 38f; var rt = a.t.rotation; var inv = Quaternion.Inverse(Quaternion.identity);
                 if (a.lL) a.lL.rotation = rt * Quaternion.AngleAxis(sw, Vector3.right) * a.ilL; if (a.lR) a.lR.rotation = rt * Quaternion.AngleAxis(-sw, Vector3.right) * a.ilR;
                 if (a.aL) a.aL.rotation = rt * Quaternion.AngleAxis(-sw * .8f, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = rt * Quaternion.AngleAxis(sw * .8f, Vector3.right) * a.iaR;
             }
+        }
+
+        void UpdateItems(float dt)
+        {
+            if (items.Count == 0) return; PartAnim f; float run = anims.TryGetValue("factory", out f) && f ? f.run : 0; itemT += dt * .9f * run;
+            for (int i = 0; i < items.Count; i++) { if (items[i] == null) continue; float u = Mathf.Repeat(itemT + i / (float)items.Count * 1f, 1f); items[i].position = P(20 + Mathf.Lerp(-6.0f, 4.4f, u), -9.8, .59); items[i].gameObject.SetActive(run > .05f); }
         }
 
         void UpdateVans(float dt)

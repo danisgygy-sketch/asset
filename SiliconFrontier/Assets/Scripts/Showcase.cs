@@ -6,7 +6,7 @@ namespace SF
     public class Showcase : MonoBehaviour
     {
         public static RenderTexture ModelRT; public static int CatIdx; static Showcase I; Camera cam; Transform stand; GameObject model; float yaw = 20;
-        static readonly string[] Names = { "cpu", "gpu", null, null, null, null, "phone", "laptop", null };
+        static readonly string[] Names = { "cpu", "gpu", "ram", "ssd", "battery", "board", "phone", "laptop", "os_panel" };
 
         public static void Init() { if (I != null) return; var g = new GameObject("ProductStage"); g.transform.position = new Vector3(1500, 0, 0); I = g.AddComponent<Showcase>(); I.Setup(); }
         public static void Spin(float dx) { if (I != null) I.yaw += dx * .5f; }

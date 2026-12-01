@@ -75,6 +75,9 @@ namespace SF
             Designers.ClearOverlays(); Game.NewGame("Smoke Co", 0, 0, 1); UIM.ResetFlags(); UIM.SetHud(true); UIM.UpdateHud(); yield return Shot("01_hub");
             foreach (var k in new[] { "lab", "factory", "studio", "hq", "sign" }) { Campus.I.Select(k); yield return new WaitForSeconds(.7f); yield return Shot("01_sel_" + k); }
             Campus.I.Select(""); yield return new WaitForSeconds(1.2f); yield return Shot("01_hub_b");
+            foreach (var lm in new[] { 2, 3, 4, 1 }) { Lighting.SetMode(lm); yield return new WaitForSeconds(.6f); yield return Shot("02_light_" + lm); }
+            Lighting.SetMode(4); Campus.I.Select("lab"); yield return new WaitForSeconds(1.0f); yield return Shot("02_night_lab"); Campus.I.Select("factory"); yield return new WaitForSeconds(1.0f); yield return Shot("02_night_factory");
+            Lighting.SetMode(1); Campus.I.Select("studio"); yield return new WaitForSeconds(1.0f); Campus.I.Select(""); yield return new WaitForSeconds(.6f);
             // lists
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("02_research_p" + i); } UIM.Close();
             Sheets.Products(); yield return Shot("03_products_empty"); UIM.Close();

@@ -314,7 +314,10 @@ namespace SF
             W.TextBtn(g, "SAVE NOW", U.Accent, 100, () => { Game.Save(); UIM.Toast("Saved"); }, 32, true, U.Hex("0B1220"));
             W.TextBtn(g, "LOAD LAST SAVE", new Color(1, 1, 1, .2f), 100, () => { if (Game.Load()) { UIM.CloseAll_NoRefresh(); UIM.ResetFlags(); if (Campus.I != null) Campus.I.Build(); UIM.SetHud(true); UIM.UpdateHud(); UIM.Toast("Loaded"); } else UIM.Toast("No save found"); }, 32);
             W.TextBtn(g, "NEW COMPANY", U.Warn, 100, () => Designers.Confirm("Start a new company? Unsaved progress is lost.", () => Designers.NewGame()), 32, true, U.Hex("0B1220"));
-            Small(c, "The game autosaves every month.");
+            Title(c, "Display"); var g2 = Grid(c, 2, 100);
+            W.TextBtn(g2, "LIGHTING: " + Lighting.ModeName[Lighting.Mode], new Color(1, 1, 1, .2f), 90, () => { Lighting.SetMode(Lighting.Mode + 1); UIM.RebuildTop(); }, 26);
+            W.TextBtn(g2, "QUALITY: " + Lighting.QualityName[Lighting.Quality], new Color(1, 1, 1, .2f), 90, () => { Lighting.SetQuality((Lighting.Quality + 1) % 3); UIM.RebuildTop(); }, 26);
+            Small(c, "AUTO cycles morning, golden hour, dusk and night. LOW quality disables post-processing for older phones. The game autosaves every month.");
             var cd = Card(c, -1, .1f); Small(cd, "Silicon Frontier: Tech Empire"); U.T(cd, "\"Technology should be created by the player's decisions, not merely unlocked from a predefined list.\"", 24, W.White, TextAnchor.UpperLeft, FontStyle.Italic);
         }
     }

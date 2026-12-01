@@ -26,7 +26,15 @@ MonoBehaviour:
   - worker_purple
   - base_island
   - bench
+  - bike_rack
+  - bus_stop
   - bush
+  - car_blue
+  - car_red
+  - car_white
+  - flower_bed
+  - fountain
+  - kiosk
   - lamp
   - pedestal
   - planter
@@ -38,11 +46,33 @@ MonoBehaviour:
   - sign_company
   - tree_a
   - tree_b
+  - tree_c
+  - umbrella_table
   - van
+  - battery
+  - board
   - cpu
   - gpu
   - laptop
+  - os_panel
   - phone
+  - ram
+  - ssd
+  - assembly_robot
+  - conveyor_segment
+  - item_box
+  - item_chip
+  - lab_bench
+  - monitor
+  - office_desk
+  - packing_station
+  - pallet_crates
+  - plant
+  - press_machine
+  - printer3d
+  - server_rack
+  - storage_shelf
+  - workstation
   models:
   - {fileID: 919132149155446097, guid: c0310af2fc29357439eba0b187d5daa9, type: 3}
   - {fileID: 919132149155446097, guid: 2550ab5b0cc34ae61ade01026c236a0d, type: 3}
@@ -57,7 +87,15 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 3882ff7f25b85d6b8b850d63504319a4, type: 3}
   - {fileID: 919132149155446097, guid: ac44505207529d0eeb7896eeb3db66b1, type: 3}
   - {fileID: 919132149155446097, guid: 4e6b424492a21be5f98a41ae40896e92, type: 3}
+  - {fileID: 919132149155446097, guid: f8cf9babf837f2aa9838551a0c544a59, type: 3}
+  - {fileID: 919132149155446097, guid: f7e8c80eaea2ee13598acac3540619b8, type: 3}
   - {fileID: 919132149155446097, guid: a4894184303132f98a60a30d352810dc, type: 3}
+  - {fileID: 919132149155446097, guid: e38faef035a331f44add4a61d3407361, type: 3}
+  - {fileID: 919132149155446097, guid: dc5244e44ff435897aae828a33500960, type: 3}
+  - {fileID: 919132149155446097, guid: 1622599684cebbb6a8c4b24812874120, type: 3}
+  - {fileID: 919132149155446097, guid: 824d252c689bf367790eaa8a3105ed90, type: 3}
+  - {fileID: 919132149155446097, guid: 496397d54374106dbbda6592a0e33f2d, type: 3}
+  - {fileID: 919132149155446097, guid: 65f7aa64058ae4a9797fbe60e2a93ad4, type: 3}
   - {fileID: 919132149155446097, guid: 1758b312e513706a0be6a06a8b378d76, type: 3}
   - {fileID: 919132149155446097, guid: 9a119730e2d114b16ad242e9eddf3252, type: 3}
   - {fileID: 919132149155446097, guid: f32653a96ed37250c98a9a0f28048445, type: 3}
@@ -69,11 +107,33 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 465bf0e5b9d7a06ec8297b07889c4d8f, type: 3}
   - {fileID: 919132149155446097, guid: 367e35bd73fb00e69876be2a5526d2cf, type: 3}
   - {fileID: 919132149155446097, guid: c4ae108bc730393d8a5e9ba20e5111db, type: 3}
+  - {fileID: 919132149155446097, guid: 30c06e857632507bf9d2b0eea58a82fb, type: 3}
+  - {fileID: 919132149155446097, guid: 8ad26c7dc2236494e8f809efe7280040, type: 3}
   - {fileID: 919132149155446097, guid: 48bd5fa0541b6314eac8344a39338c19, type: 3}
+  - {fileID: 919132149155446097, guid: b344d42ec0dd2ea91add470e320a760e, type: 3}
+  - {fileID: 919132149155446097, guid: 88c43886926f504ed92aed2ad98656f7, type: 3}
   - {fileID: 919132149155446097, guid: 2c74d2531cfc1eea79eea307e088e143, type: 3}
   - {fileID: 919132149155446097, guid: 81ac25b647f9d6bc89c968c6ef7381ca, type: 3}
   - {fileID: 919132149155446097, guid: f6a27e1581986d6f689aceea2ecd623c, type: 3}
+  - {fileID: 919132149155446097, guid: 5fc80fd0cd78f86ca991411952aa165c, type: 3}
   - {fileID: 919132149155446097, guid: bb22afba590e629eea0c9422949cd77d, type: 3}
+  - {fileID: 919132149155446097, guid: 8510f7c4c6ed476f1b5d997c52f716f0, type: 3}
+  - {fileID: 919132149155446097, guid: 05ac0abb6f4e77be4b69c42ef8540d6e, type: 3}
+  - {fileID: 919132149155446097, guid: f41ef9b5e9eeb9f0fa024e98160fc7de, type: 3}
+  - {fileID: 919132149155446097, guid: 811ed4941b9127998a1b9313690bccb3, type: 3}
+  - {fileID: 919132149155446097, guid: 6d3dfad134ef914199db558e588e346b, type: 3}
+  - {fileID: 919132149155446097, guid: 8fca115dffbb12e079279db496cb772e, type: 3}
+  - {fileID: 919132149155446097, guid: 3bab95ab44014a9bda68f693d51e4a66, type: 3}
+  - {fileID: 919132149155446097, guid: 8134f51174750e88890fdfdc3be421c8, type: 3}
+  - {fileID: 919132149155446097, guid: aab9eb76572ae6de0b0f33fc3385a41d, type: 3}
+  - {fileID: 919132149155446097, guid: b7aeab243559f5ad89849ba8c7211b90, type: 3}
+  - {fileID: 919132149155446097, guid: 308cdcc94c32e1ab79341aafd0c820b7, type: 3}
+  - {fileID: 919132149155446097, guid: ebedd79865cc632ccb099723a90147d5, type: 3}
+  - {fileID: 919132149155446097, guid: 4adbb9a3dd29bbe46831db0bb0530bd4, type: 3}
+  - {fileID: 919132149155446097, guid: 487d12aa7659e98319691e06b6fe53ca, type: 3}
+  - {fileID: 919132149155446097, guid: e909c08055905f4c48e58c8a102b58ba, type: 3}
+  - {fileID: 919132149155446097, guid: f8f4167c79942bbab9c16614ccbb5f7c, type: 3}
+  - {fileID: 919132149155446097, guid: a89852a08a782e33b81c7124e1936582, type: 3}
   atlas: {fileID: 2100000, guid: 80385e6c409f3500daaa0cdf72118bc0, type: 2}
   led: {fileID: 2100000, guid: 29db67e9d2085e01bb62c83931ba3f94, type: 2}
   screen: {fileID: 2100000, guid: b5d70be26db9911dda53a78c51cc1f38, type: 2}

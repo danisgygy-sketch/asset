@@ -3,7 +3,7 @@
 PAL = [
     # environment (brief)
     ("warm_white", "#F2F4F6", 0.0, 0.35, 0), ("slate_blue", "#DCE5EE", 0.0, 0.35, 0), ("deep_navy", "#25364B", 0.0, 0.40, 0), ("steel_gray", "#AAB7C6", 0.6, 0.55, 0),
-    ("glass_cyan", "#75C8D5", 0.1, 0.88, 0), ("natural_green", "#76AD88", 0.0, 0.20, 0), ("concrete", "#C9D1D9", 0.0, 0.25, 0), ("concrete_dark", "#98A5B3", 0.0, 0.25, 0),
+    ("glass_cyan", "#75C8D5", 0.1, 0.88, 0.35), ("natural_green", "#76AD88", 0.0, 0.20, 0), ("concrete", "#C9D1D9", 0.0, 0.25, 0), ("concrete_dark", "#98A5B3", 0.0, 0.25, 0),
     # metals / dark
     ("metal_dark", "#3B4A5E", 0.7, 0.50, 0), ("metal_light", "#C9D3DE", 0.8, 0.60, 0), ("chrome", "#E6ECF2", 0.95, 0.80, 0), ("black", "#1B2432", 0.1, 0.45, 0),
     ("rubber", "#2B3340", 0.0, 0.20, 0), ("gold", "#D9B45A", 0.9, 0.70, 0), ("copper", "#C98A5A", 0.9, 0.55, 0), ("pcb_green", "#2F7D6B", 0.2, 0.55, 0),
