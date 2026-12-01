@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace SF
+{
+    public class DragRotate : MonoBehaviour, IDragHandler { public void OnDrag(PointerEventData e) { Showcase.Spin(-e.delta.x); } }
+
+    public static class Designers
+    {
+        static void Err(string e) { if (e != null) UIM.Toast(e); }
+        static string N(float v) { return v >= 1e6f ? (v / 1e6f).ToString("0.0") + "M" : v >= 1000 ? (v / 1000f).ToString("0.0") + "k" : v.ToString("0"); }
+        static readonly List<GameObject> overlays = new List<GameObject>();
+        public static void ClearOverlays() { foreach (var g in overlays) if (g != null) UnityEngine.Object.Destroy(g); overlays.Clear(); }
+
+        static RectTransform Dialog(string title, float width, out GameObject overlay)
+        {
+            overlays.RemoveAll(x => x == null);
+            var o = U.Img(UIM.Root, new Color(0, 0, 0, .7f), false); U.Fill(o.rectTransform); o.rectTransform.SetAsLastSibling(); overlay = o.gameObject; overlays.Add(o.gameObject);
+            var bp = W.Blueprint(o.rectTransform); var r = bp.rectTransform; r.anchorMin = r.anchorMax = new Vector2(.5f, .5f); r.pivot = new Vector2(.5f, .5f); r.sizeDelta = new Vector2(width, 100);
+            var v = r.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(40, 40, 30, 36); v.spacing = 16; v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false;
+            r.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var t = W.Label(r, title.ToUpper(), 42, W.Yellow); U.LE(t, 60); return r;
+        }
+
+        public static void Confirm(string msg, Action yes)
+        {
+            GameObject o; var r = Dialog("Are you sure?", 1000, out o); U.T(r, msg, 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            var row = U.Row(r, 16); U.LE(row, 96); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 96, () => UnityEngine.Object.Destroy(o), 34); W.TextBtn(row, "CONFIRM", U.Hex("22C55E"), 96, () => { UnityEngine.Object.Destroy(o); yes(); }, 34);
+        }
+
+        public static void EventDialog(int idx)
+        {
+            var S = Game.S; var ev = Events.All[idx]; GameObject o; ClearOverlays(); var r = Dialog(ev.Title, 1200, out o);
+            U.T(r, Events.TextFor(S, idx), 34, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            for (int i = 0; i < ev.Choices.Length; i++)
+            {
+                int k = i; var ch = ev.Choices[i]; var row = U.Row(r, 16, TextAnchor.MiddleLeft); U.LE(row, 110);
+                var b = W.TextBtn(row, ch.Label.ToUpper(), i == 0 ? U.Accent : new Color(1, 1, 1, .22f), 100, () => { UnityEngine.Object.Destroy(o); UIM.eventOpen = false; Events.Choose(S, idx, k); UIM.CheckPending(); }, 30, true, i == 0 ? U.Hex("0B1220") : (Color?)null);
+                U.LE(b.transform, -1, 520, 0); var d = U.T(row, ch.Desc, 26, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(d, -1, -1, 1);
+            }
+        }
+
+        public static void GameOver()
+        {
+            ClearOverlays(); GameObject o; var r = Dialog("Bankruptcy", 1000, out o);
+            U.T(r, "Your company ran out of money. It peaked as a " + Game.S.stage + "-star " + K.Stage[Game.S.stage] + ".", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            if (Game.HasSave()) W.TextBtn(r, "LOAD LAST SAVE", U.Accent, 96, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } }, 34, true, U.Hex("0B1220"));
+            W.TextBtn(r, "NEW COMPANY", U.Hex("22C55E"), 96, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 34);
+        }
+
+        static void Resume() { UIM.ResetFlags(); Showcase.Rebuild(); UIM.SetHud(true); UIM.UpdateHud(); UIM.CheckPending(); }
+
+        public static void TitleScreen()
+        {
+            ClearOverlays(); UIM.SetHud(false); GameObject o; var r = Dialog("Silicon Frontier", 1000, out o);
+            W.Label(r, "TECH EMPIRE", 56, W.White, TextAnchor.MiddleLeft); U.T(r, "Technology should be created by your decisions, not unlocked from a list.", 28, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Italic);
+            if (Game.HasSave()) W.TextBtn(r, "CONTINUE", U.Accent, 110, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } else UIM.Toast("Save could not be loaded"); }, 40, true, U.Hex("0B1220"));
+            W.TextBtn(r, "NEW COMPANY", U.Hex("22C55E"), 110, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 40);
+        }
+
+        public static void NewGame()
+        {
+            string name = "Nova Silicon"; int focus = 0, spec = 0, diff = 1; ClearOverlays(); GameObject o; var r = Dialog("Found your company", 1300, out o);
+            U.Input(r, name, v => name = v, 36);
+            var fh = U.T(r, "", 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Normal);
+            W.Stepper(r, "Strategy", () => K.Focus[focus].ToUpper(), () => focus / 4f, () => focus = (focus + 4) % 5, () => focus = (focus + 1) % 5, () => fh.text = K.FocusHint[focus]); fh.text = K.FocusHint[focus];
+            W.Stepper(r, "Specialty (+30 knowledge)", () => K.Dom[spec].ToUpper(), () => spec / 7f, () => spec = (spec + 7) % 8, () => spec = (spec + 1) % 8);
+            string[] dn = { "COMFORTABLE  $4M", "STANDARD  $3M", "HARD  $2M" };
+            W.Stepper(r, "Difficulty", () => dn[diff], () => diff / 2f, () => diff = (diff + 2) % 3, () => diff = (diff + 1) % 3);
+            W.TextBtn(r, "START COMPANY", U.Hex("22C55E"), 110, () => { Game.NewGame(string.IsNullOrWhiteSpace(name) ? "Nova Silicon" : name.Trim(), focus, spec, diff); UnityEngine.Object.Destroy(o); Resume(); }, 40);
+        }
+
+        // ================= RESEARCH DESIGNER =================
+        static readonly string[] AppIcon = { "bulb", "flask", "gear", "building", "plus", "os" };
+
+        public static void ResearchDesigner(ResearchProject d)
+        {
+            var S = Game.S; Action assess = null; Action<float, string> sCap = null, sDif = null, sFun = null, sTim = null; Text oddsTxt = null; LayoutElement[] seg = new LayoutElement[4]; Text errTxt = null;
+            Action changed = () => { if (assess != null) assess(); };
+            Action<RectTransform> left = l =>
+            {
+                var top = U.Row(l, 14, TextAnchor.MiddleLeft); U.LE(top, 120); W.Icon(top, Ico.Dom[d.domain], K.DomCol[d.domain], 110);
+                var col = U.Obj("c", top); var cv = col.gameObject.AddComponent<VerticalLayoutGroup>(); cv.childControlWidth = cv.childControlHeight = true; cv.childForceExpandHeight = false; U.LE(col, -1, -1, 1);
+                U.Input(col, d.name, v => d.name = v, 32); W.Label(col, K.Dom[d.domain].ToUpper(), 24, K.DomCol[d.domain]);
+                U.T(l, "GOAL", 22, new Color(.8f, .9f, 1f, .7f), TextAnchor.MiddleLeft, FontStyle.Bold); U.Input(l, d.goal, v => d.goal = v, 28);
+                U.Space(l, 6); W.Label(l, "FORECAST", 28, W.Yellow);
+                sCap = W.StatLive(l, "Capability", U.Accent); sDif = W.StatLive(l, "Difficulty", U.Warn); sFun = W.StatLive(l, "Funding", W.Yellow); sTim = W.StatLive(l, "Schedule", W.Yellow);
+                var bar = U.Row(l, 0); U.LE(bar, 40); var cols = new[] { U.Good, U.Accent, U.Warn, U.Bad };
+                for (int i = 0; i < 4; i++) { var im = U.Img(bar, cols[i], false); seg[i] = U.LE(im.rectTransform, 40, -1, 1); }
+                oddsTxt = U.T(l, "", 24, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); errTxt = U.T(l, "", 24, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold); assess();
+            };
+            assess = () =>
+            {
+                if (sCap == null) return; var e = Research.Evaluate(S, d); var o = Research.Odds(S, d, e);
+                sCap(e.cap / 3f, e.cap.ToString("0.00")); sDif(e.diff / 3f, e.diff.ToString("0.00")); sFun(Mathf.Min(e.fund, 2f) / 2f, (e.fund * 100).ToString("0") + "%"); sTim(Mathf.Min(e.time, 2f) / 2f, (e.time * 100).ToString("0") + "%");
+                for (int i = 0; i < 4; i++) seg[i].flexibleWidth = Mathf.Max(.001f, o[i] * 100f);
+                oddsTxt.text = "<color=#4ADE80>BREAKTHROUGH " + (o[0] * 100).ToString("0") + "%</color>  <color=#35D0E8>SUCCESS " + (o[1] * 100).ToString("0") + "%</color>\n<color=#FBBF24>PARTIAL " + (o[2] * 100).ToString("0") + "%</color>  <color=#F87171>FAIL " + (o[3] * 100).ToString("0") + "%</color>";
+                errTxt.text = e.error ?? "";
+            };
+            var pages = new List<SheetPage>
+            {
+                new SheetPage { icon = "atom", label = "Field", build = c =>
+                {
+                    var g = U.Obj("g", c); var gl = g.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(250, 150); gl.spacing = new Vector2(12, 12); gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = 4;
+                    for (int i = 0; i < 8; i++) { int k = i; W.Tile(g, Ico.Dom[i], K.Dom[i].Split(' ')[0].ToUpper(), d.domain == i, () => { d.domain = k; d.baseTech = -1; d.comboTech = -1; UIM.RebuildTop(); }, 250, 150, K.DomCol[i]); }
+                    var inDom = S.techs.Where(t => t.domain == d.domain).ToList(); var fxT = U.T(c, "", 24, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+                    Func<int> bi = () => d.baseTech < 0 ? 0 : Mathf.Max(0, inDom.FindIndex(t => t.id == d.baseTech) + 1);
+                    Action<int> setBase = i => { i = (i + inDom.Count + 1) % (inDom.Count + 1); d.baseTech = i == 0 ? -1 : inDom[i - 1].id; fxT.text = i == 0 ? "A fresh branch starts at 60% of your best known values and can take a new direction." : U.Fx(inDom[i - 1].fx); };
+                    W.Stepper(c, "Build on", () => bi() == 0 ? "FRESH BRANCH" : inDom[bi() - 1].name.ToUpper(), () => bi() / (float)Mathf.Max(1, inDom.Count), () => setBase(bi() - 1), () => setBase(bi() + 1), changed); setBase(bi());
+                    var all = S.techs.Where(t => t.id != d.baseTech).ToList();
+                    Func<int> ci = () => d.comboTech < 0 ? 0 : Mathf.Max(0, all.FindIndex(t => t.id == d.comboTech) + 1);
+                    Action<int> setCombo = i => { i = (i + all.Count + 1) % (all.Count + 1); d.comboTech = i == 0 ? -1 : all[i - 1].id; };
+                    W.Stepper(c, "Combine with", () => ci() == 0 ? "NONE" : all[ci() - 1].name.ToUpper(), () => ci() / (float)Mathf.Max(1, all.Count), () => setCombo(ci() - 1), () => setCombo(ci() + 1), changed);
+                    U.T(c, "Combining blends two technologies, with synergy where both are strong. Even from different fields.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } },
+                new SheetPage { icon = "chart", label = "Targets", build = c =>
+                {
+                    for (int i = 0; i < 6; i++)
+                    {
+                        int k = i; float fr = Research.Frontier(S, d.domain, i); U.T(c, K.ParHint[i].ToUpper() + "   ·   NOW " + fr.ToString("0.00"), 20, new Color(.8f, .9f, 1f, .7f), TextAnchor.MiddleLeft, FontStyle.Bold);
+                        W.Stepper(c, K.Par[i], () => d.w[k] > .001f ? "+" + d.w[k].ToString("0.0") : d.w[k] < -.001f ? d.w[k].ToString("0.0") : "OFF", () => (d.w[k] + 1f) / 2f, () => d.w[k] = Mathf.Round(Mathf.Max(-1f, d.w[k] - .1f) * 10f) / 10f, () => d.w[k] = Mathf.Round(Mathf.Min(1f, d.w[k] + .1f) * 10f) / 10f, changed, d.w[i] < 0 ? U.Bad : W.Yellow);
+                    }
+                    U.T(c, "+ improve a parameter.  - sacrifice it on purpose to make the others easier.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } },
+                new SheetPage { icon = "bulb", label = "Approach", build = c =>
+                {
+                    var g = U.Obj("g", c); var gl = g.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(330, 170); gl.spacing = new Vector2(14, 14); gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = 3;
+                    for (int i = 0; i < 6; i++) { int k = i; W.Tile(g, AppIcon[i], K.AppName[i].ToUpper(), Research.Has(d.approaches, (Approach)i), () => { d.approaches ^= 1 << k; UIM.RebuildTop(); }, 330, 170); }
+                    for (int i = 0; i < 6; i++) if (Research.Has(d.approaches, (Approach)i)) U.T(c, "• " + K.AppName[i] + ": " + K.AppHint[i], 24, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+                    if (Research.Has(d.approaches, Approach.Reverse))
+                    {
+                        if (d.reverseComp < 0) d.reverseComp = 0;
+                        W.Stepper(c, "Reverse engineer", () => S.comps[d.reverseComp].name.ToUpper(), () => d.reverseComp / (float)Mathf.Max(1, S.comps.Count - 1), () => d.reverseComp = (d.reverseComp + S.comps.Count - 1) % S.comps.Count, () => d.reverseComp = (d.reverseComp + 1) % S.comps.Count, changed);
+                        U.T(c, "Results are capped at their current level. 12% chance of a patent lawsuit.", 22, U.Warn, TextAnchor.MiddleLeft, FontStyle.Normal);
+                    }
+                    changed();
+                } },
+                new SheetPage { icon = "people", label = "Team", build = c =>
+                {
+                    var rs = S.staff.Where(e => e.dept == (int)Dept.RnD).ToList();
+                    if (rs.Count == 0) U.T(c, "Hire researchers in Company > Team.", 28, U.Warn, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    var g = U.Obj("g", c); var gl = g.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(330, 170); gl.spacing = new Vector2(14, 14); gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = 3;
+                    foreach (var e in rs) { var ee = e; bool sel = d.team.Contains(e.id); W.Tile(g, "people", e.name.ToUpper() + "\nSKILL " + (e.dom[d.domain] * .7f + e.skill * .3f).ToString("0") + (e.busy >= 0 ? " · BUSY" : ""), sel, () => { if (ee.busy >= 0) return; if (sel) d.team.Remove(ee.id); else d.team.Add(ee.id); UIM.RebuildTop(); }, 330, 170); }
+                    float maxB = Mathf.Max(60000f, Mathf.Min(S.cash * .9f, 4000000f)); maxB = Mathf.Floor(maxB / 10000f) * 10000f; d.budget = Mathf.Clamp(d.budget, 20000f, maxB);
+                    W.Stepper(c, "Budget", () => Game.Money(d.budget), () => (d.budget - 20000f) / Mathf.Max(1f, maxB - 20000f), () => d.budget = Mathf.Max(20000f, d.budget - 10000f), () => d.budget = Mathf.Min(maxB, d.budget + 10000f), changed);
+                    W.Stepper(c, "Duration", () => d.months + " MONTHS", () => (d.months - 2f) / 22f, () => d.months = Mathf.Max(2, d.months - 1), () => d.months = Mathf.Min(24, d.months + 1), changed);
+                    W.Stepper(c, "Risk", () => d.risk < .25f ? "CONSERVATIVE" : d.risk < .6f ? "BALANCED" : "RADICAL", () => d.risk, () => d.risk = Mathf.Max(0, Mathf.Round((d.risk - .05f) * 100f) / 100f), () => d.risk = Mathf.Min(1, Mathf.Round((d.risk + .05f) * 100f) / 100f), changed);
+                    U.T(c, "Radical: higher gains and variance, more side effects. Conservative: steadier.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } },
+                new SheetPage { icon = "chart", label = "Result", build = c =>
+                {
+                    var e = Research.Evaluate(S, d); float gm = e.gainMul * (S.focus == 0 ? 1.1f : 1f) * (.85f + .5f * d.risk);
+                    W.Label(c, "TYPICAL SUCCESS", 28, W.Yellow);
+                    for (int i = 0; i < 6; i++) if (d.w[i] > .001f) W.Stat(c, K.Par[i], .35f * d.w[i] * gm * 2f, "+" + (.35f * d.w[i] * gm).ToString("0.00"), U.Good); else if (d.w[i] < -.001f) W.Stat(c, K.Par[i], .175f * -d.w[i] * gm * 2f, (-.175f * -d.w[i] * gm).ToString("0.00"), U.Bad);
+                    var o = Research.Odds(S, d, e); W.Label(c, "OUTCOME ODDS", 28, W.Yellow);
+                    string[] on = { "Breakthrough", "Success", "Partial", "Failure" }; var cols = new[] { U.Good, U.Accent, U.Warn, U.Bad };
+                    for (int i = 0; i < 4; i++) W.Stat(c, on[i], o[i], (o[i] * 100).ToString("0") + "%", cols[i]);
+                    foreach (var n in e.notes) U.T(c, "• " + n, 24, U.Warn, TextAnchor.MiddleLeft, FontStyle.Normal);
+                    if (e.error != null) U.T(c, e.error, 28, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    U.T(c, "Press the green check to start. Money is spent monthly over the duration.", 24, new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } } };
+            UIM.OpenSheet("Custom research", "flask", left, pages, () => { var err = Game.StartResearch(d); if (err != null) UIM.Toast(err); else UIM.Close(); });
+        }
+
+        // ================= PRODUCT DESIGNER =================
+        public static Product Clone(Product p)
+        {
+            var n = Game.NewProduct(p.cat); n.name = p.name + " II"; Array.Copy(p.spec, n.spec, p.spec.Length);
+            for (int i = 0; i < p.parts.Length; i++) n.parts[i] = new PartRef { pid = p.parts[i].pid, tier = p.parts[i].tier };
+            Game.Refresh(n); n.price = Mathf.Round(p.price); return n;
+        }
+
+        class Box { public Product p; }
+        static string FmtSpec(Field f, float v) { return (f.step < 1 ? v.ToString("0.0#") : v.ToString("0")) + (f.unit != "" ? " " + f.unit : ""); }
+
+        public static void ProductDesigner(Product p0, bool isNew)
+        {
+            var b = new Box { p = p0 }; Text info = null; Sheet sh = null;
+            Action refreshInfo = () => { if (info != null && b.p != null) { Game.Refresh(b.p); info.text = "UNIT COST $" + b.p.st.cost.ToString("0.00") + "   ·   DEV " + Game.Money(b.p.devCost) + " / " + b.p.devMonths.ToString("0") + " MO"; } };
+            Action<RectTransform> left = l =>
+            {
+                if (isNew)
+                {
+                    var row = U.Row(l, 6, TextAnchor.MiddleCenter); U.LE(row, 70);
+                    for (int i = 0; i < 9; i++) { int k = i; W.RoundBtn(row, Ico.Cat[i], b.p.cat == i ? W.Yellow : new Color(1, 1, 1, .16f), 62, () => { var n = Game.NewProduct(k); b.p = n; Showcase.Preview(k); UIM.Rebuild(sh, false); }, b.p.cat == i ? U.Hex("0B1220") : Color.white); }
+                }
+                var raw = U.Obj("3D", l).gameObject.AddComponent<RawImage>(); raw.texture = Showcase.ModelRT; U.LE(raw, 420); raw.gameObject.AddComponent<DragRotate>(); Showcase.Preview(b.p.cat);
+                U.Input(l, b.p.name, v => b.p.name = v, 34); info = U.T(l, "", 24, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold); refreshInfo();
+                W.Label(l, Defs.C[b.p.cat].name.ToUpper() + (isNew ? "   ·   DRAG TO ROTATE" : ""), 24, new Color(.8f, .9f, 1f, .8f));
+            };
+            var pages = new List<SheetPage>
+            {
+                new SheetPage { icon = "gear", label = "Spec", build = c =>
+                {
+                    var p = b.p; var def = Defs.C[p.cat];
+                    for (int i = 0; i < def.fields.Length; i++)
+                    {
+                        var f = def.fields[i]; int k = i; float m = f.step * Mathf.Max(1f, Mathf.Round((f.max - f.min) / f.step / 40f));
+                        W.Stepper(c, f.name, () => FmtSpec(f, p.spec[k]), () => (p.spec[k] - f.min) / (f.max - f.min), () => p.spec[k] = Mathf.Max(f.min, Mathf.Round((p.spec[k] - m) / f.step) * f.step), () => p.spec[k] = Mathf.Min(f.max, Mathf.Round((p.spec[k] + m) / f.step) * f.step), refreshInfo);
+                    }
+                } },
+                new SheetPage { icon = "atom", label = "Tech", build = c =>
+                {
+                    var p = b.p; var def = Defs.C[p.cat]; if (def.domains.Length == 0) return;
+                    for (int i = 0; i < def.domains.Length; i++)
+                    {
+                        int k = i; int dom = (int)def.domains[i]; var list = S().techs.Where(t => t.domain == dom).ToList(); var fxT = U.T(c, "", 24, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+                        Func<int> idx = () => Mathf.Max(0, list.FindIndex(t => t.id == p.techIds[k]));
+                        Action<int> set = j => { j = (j + list.Count) % list.Count; p.techIds[k] = list[j].id; var tt = list[j]; p.fx = Calc.SlotFx(S(), p.cat, p.techIds); fxT.text = U.Fx(tt.fx) + (tt.baseline || tt.uses >= 2 ? "" : "  <color=#FBBF24>UNPROVEN: LESS RELIABLE</color>"); };
+                        W.Stepper(c, K.Dom[dom], () => list[idx()].name.ToUpper() + (list[idx()].gen > 1 ? " G" + list[idx()].gen : ""), () => idx() / (float)Mathf.Max(1, list.Count - 1), () => set(idx() - 1), () => set(idx() + 1), refreshInfo, K.DomCol[dom]); set(idx());
+                    }
+                    U.T(c, "Technologies come from your own research. Better ones raise performance, efficiency and reliability.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } },
+                new SheetPage { icon = "board", label = "Parts", build = c =>
+                {
+                    var p = b.p; var def = Defs.C[p.cat]; if (def.parts.Length == 0) { U.T(c, "This product has no sub-components.", 28, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); return; }
+                    for (int i = 0; i < def.parts.Length; i++)
+                    {
+                        int k = i; var pc = def.parts[i]; var part = p.parts[i]; bool opt = p.cat == (int)Cat.Laptop && pc == Cat.GPU;
+                        var own = S().products.Where(x => x.cat == (int)pc && (x.state == (int)PState.OnMarket || x.state == (int)PState.Testing)).ToList();
+                        int nm = 5, n = nm + own.Count + (opt ? 1 : 0);
+                        Func<int> idx = () => part.pid == -2 ? n - 1 : part.pid >= 0 ? nm + Mathf.Max(0, own.FindIndex(x => x.id == part.pid)) : Mathf.Clamp(Mathf.RoundToInt(part.tier * 4), 0, 4);
+                        Action<int> set = j => { j = (j + n) % n; if (opt && j == n - 1) part.pid = -2; else if (j < nm) { part.pid = -1; part.tier = j / 4f; } else part.pid = own[j - nm].id; };
+                        W.Stepper(c, Defs.C[(int)pc].name, () => { int j = idx(); return opt && j == n - 1 ? "NONE (INTEGRATED)" : j < nm ? "MARKET " + (j * 25) + "%" : "OWN: " + own[j - nm].name.ToUpper(); }, () => idx() / (float)Mathf.Max(1, n - 1), () => set(idx() - 1), () => set(idx() + 1), refreshInfo, pc == Cat.OS ? U.Accent : W.Yellow);
+                    }
+                    U.T(c, "Buy market parts at a quality tier, or use your own products (built at your cost). Own OS builds your ecosystem.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                } },
+                new SheetPage { icon = "chart", label = "Stats", build = c =>
+                {
+                    var p = b.p; Game.Refresh(p); var st = p.st; float y = Calc.Yrs(S());
+                    W.Stat(c, "Performance", st.perf / Calc.PerfRef(1, y) / 2f, st.perf.ToString("0"), null); W.Stat(c, "Features", st.feat / Calc.FeatRef(1, y) / 2f, st.feat.ToString("0"), null);
+                    W.Stat(c, "Efficiency", st.eff / Calc.EffRef(1, y) / 2f, st.eff.ToString("0"), null); W.Stat(c, "Reliability", Calc.Rel(p) / 100f, Calc.Rel(p).ToString("0"), null);
+                    var r = U.Row(c, 10, TextAnchor.MiddleLeft); U.LE(r, 60); W.Chip(r, "COST $" + st.cost.ToString("0.00"), new Color(1, 1, 1, .25f), 26); W.Chip(r, "POWER " + st.power.ToString("0.0") + "W", new Color(1, 1, 1, .25f), 26);
+                    U.T(c, st.info, 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    W.Label(c, "FIT PER SEGMENT (vs expected performance)", 24, W.White);
+                    var g = U.Row(c, 10); U.LE(g, 70);
+                    for (int s = 0; s < 4; s++) { float rr = st.perf / Calc.PerfRef(s, y); W.Chip(g, K.SegName[s].ToUpper() + " " + (rr * 100).ToString("0") + "%", rr >= 1 ? U.Hex("16A34A") : rr >= .55f ? U.Hex("B45309") : U.Hex("B91C1C"), 22); }
+                    U.T(c, "Development " + Game.Money(p.devCost) + " over " + p.devMonths.ToString("0.0") + " months with " + Game.Engineers + " engineers. Initial defect risk " + (p.defects * 100).ToString("0") + "% (reduce with QA).", 24, new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    if (Game.Engineers < 1) U.T(c, "You need at least one engineer.", 26, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
+                } } };
+            pages[0].icon = "gear";
+            sh = UIM.OpenSheet("Design", Ico.Cat[p0.cat], left, pages, () => { Game.Refresh(b.p); var e = Game.StartDev(b.p); if (e != null) UIM.Toast(e); else { UIM.CloseAll_NoRefresh(); Sheets.Products(); } });
+        }
+        static GameState S() { return Game.S; }
+
+        // ================= LAUNCH =================
+        public static void LaunchDialog(Product p)
+        {
+            var S = Game.S; float y = Calc.Yrs(S); GameObject o; var r = Dialog("Launch " + p.name, 1300, out o);
+            float sug = Mathf.Round(Mathf.Max(p.st.cost * 1.25f, Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, y), .8f) * .95f)); float price = sug, camp = Mathf.Min(100000f, Mathf.Max(0, S.cash * .1f));
+            float step = sug < 100 ? 1 : sug < 1000 ? 5 : 10; float max = Mathf.Max(sug * 2.2f, p.st.cost * 3f), min = Mathf.Max(1, Mathf.Ceil(p.st.cost / step) * step); p.launchMonth = Game.Month;
+            var sU = W.StatLive(r, "Units / month", U.Accent); var sR = W.StatLive(r, "Revenue", W.Yellow); var sP = W.StatLive(r, "Gross profit", U.Good); var warn = U.T(r, "", 26, U.Warn, TextAnchor.MiddleLeft, FontStyle.Bold); var segT = U.T(r, "", 24, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            Action upd = () =>
+            {
+                p.price = price; p.hype = .15f + .4f * camp / (camp + 200000f); float tot = Market.Forecast(S, p); string seg = "";
+                for (int s = 0; s < 4; s++) { var d = Market.Split(S, p.cat, s, p); float v; if (d.TryGetValue(p, out v)) seg += K.SegName[s].ToUpper() + " " + N(v) + "   "; }
+                sU(tot / 30000f, N(tot)); sR(tot * price / 3e6f, Game.Money(tot * price)); sP(Mathf.Max(0, tot * (price - p.st.cost)) / 2e6f, Game.Money(tot * (price - p.st.cost))); segT.text = seg;
+                warn.text = p.cat != (int)Cat.OS && tot * Defs.C[p.cat].capCost > Game.Capacity ? "DEMAND EXCEEDS FACTORY CAPACITY: EXPAND OR OUTSOURCE" : "";
+            };
+            float pm = Mathf.Max(step, (max - min) / 40f); pm = Mathf.Max(step, Mathf.Round(pm / step) * step);
+            W.Stepper(r, "Price", () => "$" + price.ToString("0"), () => (price - min) / (max - min), () => price = Mathf.Max(min, price - pm), () => price = Mathf.Min(max, price + pm), upd);
+            W.Stepper(r, "Launch campaign", () => Game.Money(camp), () => camp / 1500000f, () => camp = Mathf.Max(0, camp - 50000), () => camp = Mathf.Min(1500000, camp + 50000), upd, U.Accent);
+            upd();
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            W.TextBtn(row, "LAUNCH", U.Hex("22C55E"), 110, () => { if (S.cash < camp) { UIM.Toast("Not enough cash for the campaign"); return; } Game.Launch(p, price, Mathf.Max(500, Market.Forecast(S, p)), camp); UnityEngine.Object.Destroy(o); }, 40);
+        }
+    }
+}

@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SF
+{
+    // Visual list screens: icon cards, bars and tiles instead of paragraphs.
+    public static class Sheets
+    {
+        static string N(float v) { return v >= 1e6f ? (v / 1e6f).ToString("0.0") + "M" : v >= 1000 ? (v / 1000f).ToString("0.0") + "k" : v.ToString("0"); }
+        static void Err(string e) { if (e != null) UIM.Toast(e); }
+        static string Hx(Color c) { return "#" + ColorUtility.ToHtmlStringRGB(c); }
+
+        public static RectTransform Card(Transform p, float h = -1, float a = .14f)
+        {
+            var img = U.Img(p, new Color(1, 1, 1, a)); var r = img.rectTransform; var v = r.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(20, 20, 16, 16); v.spacing = 8;
+            v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false; if (h > 0) U.LE(r, h); return r;
+        }
+        public static RectTransform Grid(Transform p, int cols, float cellH)
+        {
+            var r = U.Obj("Grid", p); var g = r.gameObject.AddComponent<GridLayoutGroup>(); g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = cols;
+            g.cellSize = new Vector2((1180f - 32 - (cols - 1) * 16) / cols, cellH); g.spacing = new Vector2(16, 16); return r;
+        }
+        static RectTransform HRow(Transform p, float h, float sp = 12) { var r = U.Row(p, sp, TextAnchor.MiddleLeft); U.LE(r, h); return r; }
+        static void Title(Transform p, string t) { var x = W.Label(p, t.ToUpper(), 30, W.Yellow); U.LE(x, 46); }
+        static Text Small(Transform p, string t, Color? c = null) { return U.T(p, t, 24, c ?? new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal); }
+
+        // ================= RESEARCH =================
+        public static void Research()
+        {
+            var S = Game.S;
+            UIM.OpenSheet("Research", "flask", left =>
+            {
+                Title(left, "Knowledge");
+                for (int d = 0; d < 8; d++) W.Stat(left, K.Dom[d].Split(' ')[0], Mathf.Clamp01(S.knowledge[d] / 300f), S.knowledge[d].ToString("0"), K.DomCol[d]);
+                U.Space(left, 6);
+                W.TextBtn(left, "+ NEW RESEARCH", U.Hex("22C55E"), 96, () => Designers.ResearchDesigner(Game.NewDraft(0)), 36);
+            }, new List<SheetPage> {
+                new SheetPage { icon = "flask", label = "Lab", build = c =>
+                {
+                    if (S.projects.Count > 0) Title(c, "In progress");
+                    foreach (var p in S.projects)
+                    {
+                        var pp = p; var cd = Card(c, 170); var r = HRow(cd, 74); W.Icon(r, Ico.Dom[p.domain], K.DomCol[p.domain], 60); var t = W.Label(r, p.name.ToUpper(), 34); U.LE(t, -1, -1, 1);
+                        var xb = W.RoundBtn(r, "trash", new Color(1, 1, 1, .15f), 64, () => Designers.Confirm("Cancel " + pp.name + "? Spent money is lost.", () => Game.CancelResearch(pp)));
+                        W.Stat(cd, "PROGRESS", p.progress, (p.progress * 100).ToString("0") + "% · " + ((1 - p.progress) * p.months).ToString("0.0") + " mo", W.Yellow);
+                    }
+                    Title(c, "Technologies");
+                    var g = Grid(c, 2, 250);
+                    foreach (var t in S.techs.OrderBy(x => x.baseline).ThenByDescending(x => x.month))
+                    {
+                        var tt = t; var cd = Card(g, -1, t.baseline ? .08f : .16f); var r = HRow(cd, 60); W.Icon(r, Ico.Dom[t.domain], K.DomCol[t.domain], 50);
+                        var n = W.Label(r, t.name.ToUpper() + (t.gen > 1 ? "  G" + t.gen : ""), 26); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow;
+                        int shown = 0; for (int i = 0; i < 6; i++) if (Mathf.Abs(t.fx[i]) > .005f && shown++ < 3) W.Stat(cd, K.Par[i], Mathf.Clamp01(Mathf.Abs(t.fx[i]) / 2f), (t.fx[i] > 0 ? "+" : "") + t.fx[i].ToString("0.00"), t.fx[i] > 0 ? U.Good : U.Bad);
+                        if (shown == 0) Small(cd, "Starting technology");
+                        if (!t.baseline) W.TextBtn(cd, "BUILD ON THIS", new Color(1, 1, 1, .2f), 56, () => { var d = Game.NewDraft(tt.domain); d.baseTech = tt.id; d.approaches = 1 << (int)Approach.Refine; Designers.ResearchDesigner(d); }, 24);
+                    }
+                } },
+                new SheetPage { icon = "bulb", label = "History", build = c =>
+                {
+                    if (S.researchLog.Count == 0) Small(c, "No finished research yet.");
+                    foreach (var l in S.researchLog)
+                    {
+                        var col = l.outcome == "Breakthrough" ? U.Good : l.outcome == "Success" ? U.Accent : l.outcome == "Failure" ? U.Bad : U.Warn;
+                        var cd = Card(c, -1, .12f); var r = HRow(cd, 56); W.Chip(r, l.outcome.ToUpper(), col, 22); var t = W.Label(r, l.name.ToUpper(), 28); U.LE(t, -1, -1, 1); Small(r, Game.MonthStr(l.month));
+                        if (l.note != "") Small(cd, l.note);
+                    }
+                } } }, null, true);
+        }
+
+        // ================= PRODUCTS =================
+        static Color StateCol(PState s) { return s == PState.OnMarket ? U.Good : s == PState.Testing ? U.Warn : U.Accent; }
+
+        public static void Products()
+        {
+            var S = Game.S;
+            UIM.OpenSheet("Products", "chip", left =>
+            {
+                float rev = S.products.Sum(p => p.lastRevenue), sold = S.products.Sum(p => p.lastSold);
+                Title(left, "Last month"); W.Stat(left, "Revenue", Mathf.Clamp01(rev / 2e6f), Game.Money(rev), W.Yellow); W.Stat(left, "Units sold", Mathf.Clamp01(sold / 30000f), N(sold), U.Accent);
+                float used = S.products.Where(p => p.state == (int)PState.OnMarket && p.cat != (int)Cat.OS && !p.outsource).Sum(p => (p.auto ? Mathf.Max(p.lastSold, 0) : p.target) * Defs.C[p.cat].capCost);
+                Title(left, "Factory"); W.Stat(left, "Capacity", Mathf.Clamp01(used / Mathf.Max(1, Game.Capacity)), N(used) + "/" + N(Game.Capacity), used > Game.Capacity ? U.Bad : U.Good);
+                if (S.capacityQueued > 0) Small(left, "Expansion +" + S.capacityQueued + " in " + S.capacityMonths + " months");
+                W.TextBtn(left, "EXPAND +3000  (" + Game.Money(250000) + ")", new Color(1, 1, 1, .2f), 70, () => Err(Game.BuyCapacity()), 26, S.capacityQueued <= 0);
+                U.Space(left, 8); W.TextBtn(left, "+ DESIGN PRODUCT", U.Hex("22C55E"), 96, () => Designers.ProductDesigner(Game.NewProduct(0), true), 36);
+            }, new List<SheetPage> { new SheetPage { icon = "chip", label = "Products", build = c =>
+            {
+                var list = S.products.Where(p => p.state != (int)PState.Retired).OrderBy(p => p.state == (int)PState.OnMarket ? 1 : 0).ToList();
+                if (list.Count == 0) { var e = Card(c); Small(e, "No products yet. Tap DESIGN PRODUCT: a CPU or RAM stick is a good first step."); }
+                var g = Grid(c, 2, 470);
+                foreach (var p in list) ProductCard(g, p);
+            } } }, null, true);
+        }
+
+        static void ProductCard(Transform g, Product p)
+        {
+            var pp = p; var d = Defs.C[p.cat]; var S = Game.S; float y = Calc.Yrs(S); var cd = Card(g, -1, .15f);
+            var r = HRow(cd, 90); W.Icon(r, Ico.Cat[p.cat], StateCol((PState)p.state), 78); var nm = W.Label(r, p.name.ToUpper(), 32); U.LE(nm, -1, -1, 1); nm.horizontalOverflow = HorizontalWrapMode.Overflow;
+            W.Chip(r, ((PState)p.state == PState.OnMarket ? "LIVE" : (PState)p.state == PState.Testing ? "QA" : "DEV"), StateCol((PState)p.state), 22);
+            W.Stat(cd, "Performance", p.st.perf / Calc.PerfRef(1, y) / 2f, p.st.perf.ToString("0"), null); W.Stat(cd, "Features", p.st.feat / Calc.FeatRef(1, y) / 2f, p.st.feat.ToString("0"), null);
+            W.Stat(cd, "Efficiency", p.st.eff / Calc.EffRef(1, y) / 2f, p.st.eff.ToString("0"), null); W.Stat(cd, "Reliability", Calc.Rel(p) / 100f, Calc.Rel(p).ToString("0"), null);
+            switch ((PState)p.state)
+            {
+                case PState.Developing:
+                    W.Stat(cd, "Development", p.progress, ((1 - p.progress) * p.devMonths).ToString("0.0") + " mo left", W.Yellow);
+                    W.TextBtn(cd, "CANCEL", new Color(1, 1, 1, .15f), 60, () => Designers.Confirm("Cancel " + pp.name + "?", () => { pp.state = (int)PState.Retired; Game.Notify(); }), 24); break;
+                case PState.Testing:
+                    Small(cd, "Defect risk " + (p.defects > .1f ? "HIGH" : p.defects > .05f ? "MEDIUM" : "LOW") + " · QA " + p.qaRounds + "/3");
+                    var b = HRow(cd, 76); W.TextBtn(b, "QA " + Game.Money(Game.QaCost(p)), new Color(1, 1, 1, .2f), 76, () => Err(Game.RunQA(pp)), 24, p.qaRounds < 3); W.TextBtn(b, "LAUNCH", U.Hex("22C55E"), 76, () => Designers.LaunchDialog(pp), 30); break;
+                case PState.OnMarket:
+                    Small(cd, N(p.lastSold) + " sold · " + Game.Money(p.lastRevenue) + " · stock " + N(p.inventory));
+                    if (p.shortfall > 1) U.T(cd, "FACTORY FULL: sales are being lost", 24, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
+                    W.Stepper(cd, "Price", () => "$" + pp.price.ToString("0"), () => pp.price / Mathf.Max(1, Calc.PriceRef(pp.cat, 3)), () => pp.price = Mathf.Max(1, Mathf.Round(pp.price * .97f)), () => pp.price = Mathf.Round(pp.price * 1.03f + 1), null, W.Yellow);
+                    var ac = HRow(cd, 76, 10);
+                    W.RoundBtn(ac, "gear", p.auto ? U.Hex("22C55E") : new Color(1, 1, 1, .2f), 72, () => { pp.auto = !pp.auto; if (!pp.auto && pp.target <= 0) pp.target = Mathf.Max(500, pp.lastSold); Game.Notify(); });
+                    W.RoundBtn(ac, "truck", p.outsource ? W.Yellow : new Color(1, 1, 1, .2f), 72, () => { pp.outsource = !pp.outsource; Game.Notify(); }, p.outsource ? U.Hex("0B1220") : Color.white);
+                    W.RoundBtn(ac, "plus", U.Accent, 72, () => Designers.ProductDesigner(Designers.Clone(pp), true), U.Hex("0B1220"));
+                    W.RoundBtn(ac, "trash", new Color(.9f, .3f, .3f, .8f), 72, () => Designers.Confirm("Discontinue " + pp.name + "? Remaining stock is written off.", () => Game.Retire(pp)));
+                    var sp = U.Obj("sp", ac); U.LE(sp, -1, -1, 1); break;
+            }
+        }
+
+        // ================= MARKET =================
+        public static void Market()
+        {
+            var S = Game.S;
+            UIM.OpenSheet("Market", "chart", left =>
+            {
+                Title(left, "Category"); int cols = 3; var g = U.Obj("tiles", left); var gl = g.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(190, 136); gl.spacing = new Vector2(10, 10); gl.constraint = GridLayoutGroup.Constraint.FixedColumnCount; gl.constraintCount = cols;
+                for (int i = 0; i < 9; i++) { int k = i; W.Tile(g, Ico.Cat[i], Defs.C[i].name.Split(' ')[0].ToUpper(), UIM.MarketCat == i, () => { UIM.MarketCat = k; UIM.RebuildTop(); }, 190, 136); }
+                U.LE(g, 3 * 136 + 20);
+                float tr = S.trend[UIM.MarketCat]; var r = HRow(left, 60); W.Chip(r, "TREND " + (tr > 1.05f ? "RISING" : tr < .95f ? "FALLING" : "STABLE"), tr > 1.05f ? U.Good : tr < .95f ? U.Bad : U.Accent, 24);
+            }, new List<SheetPage> {
+                new SheetPage { icon = "chart", label = "Market", build = MarketPage },
+                new SheetPage { icon = "building", label = "Rivals", build = c =>
+                {
+                    var g = Grid(c, 2, 300);
+                    foreach (var cp in S.comps)
+                    {
+                        var cd = Card(g); var r = HRow(cd, 56); var n = W.Label(r, cp.name.ToUpper(), 28); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow; W.Chip(r, K.Arch[cp.arch].ToUpper(), new Color(1, 1, 1, .25f), 20);
+                        W.Stat(cd, "Reach", cp.reach / .5f, (cp.reach * 100).ToString("0") + "%", W.Yellow);
+                        var bars = U.Row(cd, 8, TextAnchor.LowerCenter); U.LE(bars, 110);
+                        for (int i = 0; i < 8; i++) { var col = U.Obj("col", bars); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false; var im = U.Img(col, K.DomCol[i]); U.LE(im.rectTransform, Mathf.Clamp(cp.lvl[i] / 3f * 100f, 6, 100)); }
+                        Small(cd, "Tech levels: " + string.Join(" ", cp.lvl.Select(x => x.ToString("0.0")).ToArray()));
+                    }
+                } },
+                new SheetPage { icon = "truck", label = "Contracts", build = c =>
+                {
+                    if (S.deals.Count == 0) Small(c, "No contract offers right now. New offers appear monthly.");
+                    foreach (var dl in S.deals.ToList())
+                    {
+                        var dd = dl; var cd = Card(c); var r = HRow(cd, 80); W.Icon(r, Ico.Cat[dl.cat], W.Yellow, 64); var t = W.Label(r, dl.client.ToUpper() + "  " + N(dl.qty) + " " + Defs.C[dl.cat].name.ToUpper(), 28); U.LE(t, -1, -1, 1);
+                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Hex("22C55E"), 24);
+                        Small(cd, "$" + dl.price.ToString("0") + "/unit · min perf " + dl.minPerf.ToString("0") + " · penalty " + Game.Money(dl.penalty));
+                        if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Hex("22C55E"), 70, () => Game.AcceptDeal(dd), 30); }
+                        else
+                        {
+                            W.Stat(cd, "Delivered", (float)dl.delivered / dl.qty, dl.delivered + "/" + dl.qty, U.Good);
+                            var cand = S.products.Where(p => p.cat == dl.cat && p.state == (int)PState.OnMarket && p.inventory >= 1 && p.st.perf >= dl.minPerf).OrderByDescending(p => p.inventory).FirstOrDefault();
+                            if (cand != null) W.TextBtn(cd, "DELIVER " + N(Mathf.Min(dl.qty - dl.delivered, cand.inventory)) + " FROM " + cand.name.ToUpper(), U.Accent, 70, () => Err(Game.Deliver(dd, cand)), 24, true, U.Hex("0B1220"));
+                            else Small(cd, "No stocked product meets the minimum performance.", U.Warn);
+                        }
+                    }
+                } },
+                new SheetPage { icon = "link", label = "Deals", build = c =>
+                {
+                    Title(c, "Technology licensing");
+                    if (S.licenses.Count == 0) Small(c, "No licensing offers right now.");
+                    foreach (var l in S.licenses.ToList())
+                    {
+                        var ll = l; var cp = S.comps[l.comp]; var cd = Card(c);
+                        if (l.kind == 0) { var r = HRow(cd, 60); W.Icon(r, Ico.Dom[l.domain], K.DomCol[l.domain], 50); var t = W.Label(r, "BUY: " + l.name.ToUpper(), 26); U.LE(t, -1, -1, 1); t.horizontalOverflow = HorizontalWrapMode.Overflow; Small(cd, U.Fx(l.fx).Replace("<color=#4ADE80>", "").Replace("</color>", "")); W.TextBtn(cd, "LICENSE FOR " + Game.Money(l.fee), U.Accent, 66, () => Game.AcceptLicense(ll), 26, S.cash >= l.fee, U.Hex("0B1220")); }
+                        else if (l.kind == 1) { W.Label(cd, cp.name.ToUpper() + " WANTS: " + l.name.ToUpper(), 26); Small(cd, Game.Money(l.royalty) + "/month for 18 months (they also advance in " + K.Dom[l.domain] + ")"); W.TextBtn(cd, "LICENSE IT OUT", U.Hex("22C55E"), 66, () => Game.AcceptLicense(ll), 26); }
+                        else W.Label(cd, "LICENSED TO " + cp.name.ToUpper() + ": " + Game.Money(l.royalty) + "/MO · " + l.monthsLeft + " MO LEFT", 24, U.Good);
+                    }
+                    Title(c, "University partnerships (25k/mo, 12 mo)");
+                    var row = U.Obj("tiles", c); var gl = row.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(230, 140); gl.spacing = new Vector2(12, 12);
+                    for (int dm = 0; dm < 8; dm++) { int k = dm; bool has = S.partners.Exists(p => p.domain == k); W.Tile(row, Ico.Dom[dm], K.Dom[dm].Split(' ')[0].ToUpper() + (has ? " ✓" : ""), has, () => Err(Game.StartPartnership(k)), 230, 140, has ? (Color?)null : K.DomCol[dm]); }
+                } } }, null, true);
+        }
+
+        static void MarketPage(RectTransform c)
+        {
+            var S = Game.S; int cat = UIM.MarketCat; var d = Defs.C[cat]; float y = Calc.Yrs(S);
+            Title(c, d.name + " segments");
+            var row = U.Row(c, 12, TextAnchor.LowerCenter); U.LE(row, 260);
+            float mx = 0; for (int s = 0; s < 4; s++) mx = Mathf.Max(mx, SF.Market.Demand(S, cat, s));
+            for (int s = 0; s < 4; s++)
+            {
+                float dem = SF.Market.Demand(S, cat, s); var col = U.Obj("col", row); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
+                U.T(col, N(dem) + "/mo", 24, W.Yellow, TextAnchor.MiddleCenter, FontStyle.Bold); var bar = U.Img(col, W.White * .85f); U.LE(bar.rectTransform, Mathf.Max(10, dem / mx * 130));
+                U.T(col, K.SegName[s].ToUpper(), 22, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.T(col, "perf " + Calc.PerfRef(s, y).ToString("0") + " · $" + Calc.PriceRef(cat, s).ToString("0"), 20, new Color(.8f, .9f, 1f, .8f), TextAnchor.MiddleCenter, FontStyle.Normal);
+            }
+            Title(c, "Who is winning");
+            var all = SF.Market.InCat(S, cat, null).OrderByDescending(p => p.lastSold).ToList(); float tot = Mathf.Max(1, all.Sum(p => p.lastSold));
+            if (all.Count == 0) Small(c, "Nobody sells this yet.");
+            foreach (var p in all)
+            {
+                bool me = p.owner < 0; var cd = Card(c, -1, me ? .3f : .1f); var r = HRow(cd, 50);
+                var nm = W.Label(r, (me ? "YOU · " : S.comps.Find(x => x.id == p.owner).name.Split(' ')[0].ToUpper() + " · ") + p.name.ToUpper(), 24, me ? W.Yellow : W.White); U.LE(nm, -1, 520, 0); nm.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var bg = U.Img(r, new Color(0, 0, 0, .35f)); U.LE(bg.rectTransform, 24, -1, 1); var f = U.Img(bg.transform, me ? W.Yellow : U.Accent); f.rectTransform.anchorMin = Vector2.zero; f.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(p.lastSold / tot * 1.6f), 1); f.rectTransform.offsetMin = f.rectTransform.offsetMax = Vector2.zero;
+                var vt = W.Label(r, (p.lastSold / tot * 100).ToString("0") + "%", 24, W.White, TextAnchor.MiddleRight); U.LE(vt, -1, 90, 0);
+                Small(cd, "perf " + p.st.perf.ToString("0") + " · feat " + p.st.feat.ToString("0") + " · eff " + p.st.eff.ToString("0") + " · rel " + Calc.Rel(p).ToString("0") + " · $" + p.price.ToString("0") + " · " + N(p.lastSold) + " units");
+            }
+        }
+
+        // ================= COMPANY =================
+        public static void Company(int page)
+        {
+            var S = Game.S;
+            var sh = UIM.OpenSheet("Company", "building", left =>
+            {
+                var r = U.Row(left, 6, TextAnchor.MiddleLeft); U.LE(r, 60); for (int i = 0; i < 5; i++) W.Icon(r, "star", i <= S.stage ? W.Yellow : new Color(1, 1, 1, .2f), 54);
+                W.Label(left, K.Stage[S.stage].ToUpper(), 30, W.Yellow);
+                if (S.stage + 1 < K.StageVal.Length) W.Stat(left, "Next stage", (S.valuation - K.StageVal[S.stage]) / (K.StageVal[S.stage + 1] - K.StageVal[S.stage]), Game.Money(S.valuation) + "/" + Game.Money(K.StageVal[S.stage + 1]), W.Yellow);
+                W.Stat(left, "Brand", S.brand / 100f, S.brand.ToString("0"), U.Accent); W.Stat(left, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
+                W.Stat(left, "Team", S.staff.Count / (float)Game.StaffCap, S.staff.Count + "/" + Game.StaffCap, U.Accent);
+            }, new List<SheetPage> {
+                new SheetPage { icon = "coin", label = "Finance", build = FinancePage }, new SheetPage { icon = "people", label = "Team", build = TeamPage },
+                new SheetPage { icon = "factory", label = "Facilities", build = FacilityPage }, new SheetPage { icon = "gear", label = "System", build = SystemPage } }, null, true);
+            if (page > 0) UIM.SetPage(sh, page);
+        }
+
+        static void FinancePage(RectTransform c)
+        {
+            var S = Game.S; Title(c, "Profit by month");
+            var hist = S.history.Skip(Mathf.Max(0, S.history.Count - 14)).ToList(); float mx = Mathf.Max(50000f, hist.Count > 0 ? hist.Max(h => Mathf.Abs(h.profit)) : 0);
+            var row = U.Row(c, 8, TextAnchor.MiddleCenter); U.LE(row, 300); row.GetComponent<HorizontalLayoutGroup>().childForceExpandHeight = true;
+            if (hist.Count == 0) Small(row, "No monthly report yet.");
+            foreach (var h in hist)
+            {
+                var col = U.Obj("col", row); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = true; v.spacing = 0;
+                var up = U.Obj("up", col); var upv = up.gameObject.AddComponent<VerticalLayoutGroup>(); upv.childAlignment = TextAnchor.LowerCenter; upv.childControlWidth = upv.childControlHeight = true; upv.childForceExpandHeight = false;
+                var dn = U.Obj("dn", col); var dnv = dn.gameObject.AddComponent<VerticalLayoutGroup>(); dnv.childAlignment = TextAnchor.UpperCenter; dnv.childControlWidth = dnv.childControlHeight = true; dnv.childForceExpandHeight = false;
+                var bar = U.Img(h.profit >= 0 ? up : dn, h.profit >= 0 ? U.Good : U.Bad); U.LE(bar.rectTransform, Mathf.Max(4, Mathf.Abs(h.profit) / mx * 130));
+            }
+            if (hist.Count > 0) { var h = hist[hist.Count - 1]; Title(c, "Last month"); var g = Grid(c, 3, 100); foreach (var kv in new[] { new KeyValuePair<string, float>("Revenue", h.revenue), new KeyValuePair<string, float>("Cost of goods", -h.cogs), new KeyValuePair<string, float>("Salaries", -h.salaries), new KeyValuePair<string, float>("R&D", -h.rd), new KeyValuePair<string, float>("Marketing", -h.marketing), new KeyValuePair<string, float>("Facilities", -h.upkeep), new KeyValuePair<string, float>("Interest", -h.interest), new KeyValuePair<string, float>("Tax", -h.tax), new KeyValuePair<string, float>("NET", h.profit) }) { var cd = Card(g, -1, .12f); Small(cd, kv.Key.ToUpper()); U.T(cd, Game.Money(kv.Value), 34, kv.Value >= 0 ? U.Good : U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold); } }
+            Title(c, "Loans  ·  debt " + Game.Money(Game.LoanTotal()) + "  ·  limit " + Game.Money(Game.CreditLimit()));
+            var lr = HRow(c, 90); foreach (var a in new[] { 500000f, 1000000f, 3000000f }) { float aa = a; W.TextBtn(lr, "BORROW " + Game.Money(a), new Color(1, 1, 1, .2f), 80, () => Err(Game.Borrow(aa)), 26); }
+            foreach (var l in S.loans) Small(c, Game.Money(l.amount) + " left · " + l.monthsLeft + " months");
+        }
+
+        static void TeamPage(RectTransform c)
+        {
+            var S = Game.S; Title(c, "Your team");
+            var g = Grid(c, 3, 300); var dcol = new[] { U.Accent, U.Good, W.Yellow, U.Hex("F472B6") };
+            foreach (var e in S.staff.ToList())
+            {
+                var ee = e; var cd = Card(g, -1, .14f); var r = HRow(cd, 70); W.Icon(r, "people", dcol[e.dept], 62); var n = W.Label(r, e.name.ToUpper(), 24); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow;
+                W.Chip(cd, K.DeptName[e.dept].ToUpper() + (e.busy >= 0 ? " · BUSY" : ""), dcol[e.dept] * .7f, 20); W.Stat(cd, "Skill", e.skill / 100f, e.skill.ToString("0"), dcol[e.dept]); Small(cd, Game.Money(e.salary) + "/mo");
+                var b = HRow(cd, 60, 8); if (e.dept == 0) { int bd = Enumerable.Range(0, 8).OrderByDescending(i => e.dom[i]).First(); W.TextBtn(b, "TRAIN " + K.Dom[bd].Split(' ')[0].ToUpper(), new Color(1, 1, 1, .2f), 56, () => Err(Game.Train(ee, bd)), 20); }
+                W.RoundBtn(b, "trash", new Color(.9f, .3f, .3f, .8f), 56, () => Designers.Confirm("Fire " + ee.name + "? (costs 1 month salary)", () => Game.Fire(ee)));
+            }
+            Title(c, "Hire  (" + S.staff.Count + "/" + Game.StaffCap + ")"); var hg = Grid(c, 3, 250);
+            foreach (var e in S.candidates.ToList())
+            {
+                var ee = e; var cd = Card(hg, -1, .08f); var r = HRow(cd, 60); W.Icon(r, "people", dcol[e.dept], 52); var n = W.Label(r, e.name.ToUpper(), 22); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow;
+                W.Chip(cd, K.DeptName[e.dept].ToUpper(), dcol[e.dept] * .7f, 20); W.Stat(cd, "Skill", e.skill / 100f, e.skill.ToString("0"), dcol[e.dept]);
+                W.TextBtn(cd, "HIRE " + Game.Money(e.salary) + "/MO", U.Hex("22C55E"), 56, () => Err(Game.Hire(ee)), 22);
+            }
+        }
+
+        static void FacilityPage(RectTransform c)
+        {
+            var S = Game.S; var g = Grid(c, 3, 400);
+            Action<string, string, int, string, string, Action, bool> fac = (icon, name, lvl, d1, btn, act, en) =>
+            {
+                var cd = Card(g, -1, .14f); W.Icon(cd, icon, W.Yellow, 90); W.Label(cd, name.ToUpper(), 30); var r = U.Row(cd, 4, TextAnchor.MiddleLeft); U.LE(r, 40); for (int i = 0; i < 5; i++) W.Icon(r, "star", i < lvl ? W.Yellow : new Color(1, 1, 1, .2f), 38);
+                Small(cd, d1); W.TextBtn(cd, btn, U.Accent, 64, act, 24, en, U.Hex("0B1220"));
+            };
+            fac("flask", "Research lab", S.labLevel, "Each level +0.15 research capability. Level 2 unlocks lab prototyping.", S.labLevel >= 5 ? "MAX" : "UPGRADE " + Game.Money(Game.LabCost()), () => Err(Game.UpgradeLab()), S.labLevel < 5);
+            fac("building", "Office", S.officeLevel, "Staff capacity " + Game.StaffCap + ". $8k/month per level.", S.officeLevel >= 5 ? "MAX" : "UPGRADE " + Game.Money(Game.OfficeCost()), () => Err(Game.UpgradeOffice()), S.officeLevel < 5);
+            fac("factory", "Factory", Mathf.Clamp(1 + (int)(Game.Capacity / 6000f), 1, 5), "Capacity " + N(Game.Capacity) + (S.capacityQueued > 0 ? " · +" + S.capacityQueued + " in " + S.capacityMonths + " mo" : "") + ". Outsourcing = +30% cost, unlimited.", "EXPAND +3000 " + Game.Money(250000), () => Err(Game.BuyCapacity()), S.capacityQueued <= 0);
+            Title(c, "Marketing budget");
+            W.Stepper(c, "Per month", () => Game.Money(S.marketing), () => S.marketing / 2000000f, () => S.marketing = Mathf.Max(0, S.marketing - 25000), () => S.marketing = Mathf.Min(2000000, S.marketing + 25000), null, W.Yellow);
+            Small(c, "Raises brand awareness, which decides how much of the market can even see your products.");
+        }
+
+        static void SystemPage(RectTransform c)
+        {
+            var g = Grid(c, 2, 120);
+            W.TextBtn(g, "SAVE NOW", U.Accent, 100, () => { Game.Save(); UIM.Toast("Saved"); }, 32, true, U.Hex("0B1220"));
+            W.TextBtn(g, "LOAD LAST SAVE", new Color(1, 1, 1, .2f), 100, () => { if (Game.Load()) { UIM.CloseAll_NoRefresh(); UIM.ResetFlags(); Showcase.Rebuild(); UIM.SetHud(true); UIM.UpdateHud(); UIM.Toast("Loaded"); } else UIM.Toast("No save found"); }, 32);
+            W.TextBtn(g, "NEW COMPANY", U.Warn, 100, () => Designers.Confirm("Start a new company? Unsaved progress is lost.", () => Designers.NewGame()), 32, true, U.Hex("0B1220"));
+            Small(c, "The game autosaves every month.");
+            var cd = Card(c, -1, .1f); Small(cd, "Silicon Frontier: Tech Empire"); U.T(cd, "\"Technology should be created by the player's decisions, not merely unlocked from a predefined list.\"", 24, W.White, TextAnchor.UpperLeft, FontStyle.Italic);
+        }
+    }
+}
