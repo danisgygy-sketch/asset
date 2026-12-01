@@ -42,6 +42,8 @@ def hq(level):
     g.box(0, 0, top, 3.2, 3.2, 1.0, "slate_blue", bevel=.05); g.box(0, 0, top + .3, 3.1, 3.1, .5, "glass_cyan", bevel=.03); g.box(0, 0, top + 1.0, 3.4, 3.4, .12, "concrete", bevel=.04)
     g.box(-1.0, -.6, top + 1.12, .9, .7, .55, "steel_gray", bevel=.04); g.box(.9, .7, top + 1.12, 1.0, .7, .45, "steel_gray", bevel=.04); g.cyl(1.0, -.9, top + 1.12, .07, 1.6, "chrome", seg=6)
     g.ball(1.0, -.9, top + 2.78, .09, "led_red", seg=6)
+    g.cyl(-.3, .5, top + 1.12, .85, .05, "concrete_dark", seg=16, bevel=.01); g.box(-.3, .5, top + 1.17, .1, .7, .012, "road_line", bevel=0); g.box(-.3, .5, top + 1.17, .5, .1, .012, "road_line", bevel=0)    # helipad
+    for k in range(3): g.box(1.0 + k * .0, -1.2 + k * .0, top + 1.12, .0, .0, .0, "metal_dark", bevel=0) if False else None
     g.text("SF", 0, -TW / 2 - .02, top - 1.9, size=1.5, depth=.14, mat="logo_cyan", rx=90)                 # landmark logo on the tower
     g.text("SILICON FRONTIER", 0, -W / 2 - .38, z0 + LH + .12, size=.42, depth=.07, mat="metal_dark", rx=90)
     for sx in (-1, 1): g.box(sx * 4.55, -3.3, .3, .5, .5, .3, "grass_dark", bevel=.04); g.ball(sx * 4.55, -3.3, .85, .4, "natural_green", seg=7)         # planters at the plaza

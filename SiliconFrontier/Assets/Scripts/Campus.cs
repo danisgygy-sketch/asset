@@ -15,7 +15,7 @@ namespace SF
         public static Vector3 P(double px, double py, double h = 0) { return new Vector3((float)-px, (float)h, (float)-py); }   // plan (east, north) -> Unity (Blender->Unity maps x,y to -x,-z)
 
         Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
-        float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1, builtProducts = -1; float builtStaff = -1; readonly List<Transform> items = new List<Transform>(); float itemT;
+        float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1, builtProducts = -1, builtRivals = -1; float builtStaff = -1; readonly List<Transform> items = new List<Transform>(); float itemT;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
         class Agent { public int mode = -1; public float yaw; public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
         readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
@@ -53,7 +53,7 @@ namespace SF
         public void Build()
         {
             if (root != null) Destroy(root.gameObject); bounds.Clear(); anims.Clear(); spinners.Clear(); agents.Clear(); vans.Clear();
-            if (Lighting.I != null) Lighting.I.ClearPools(); root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0; builtProducts = S != null ? S.products.Count : 0;
+            if (Lighting.I != null) Lighting.I.ClearPools(); root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0; builtProducts = S != null ? S.products.Count : 0; builtRivals = RivalSig();
             // island base + plots
             Put("base_island", 0, 0, 0);
             string[] pk = { "lab", "hq", "studio", "park", "sign", "factory" }; float[,] pp = { { -20, 10 }, { 0, 10 }, { 20, 10 }, { -20, -10 }, { 0, -10 }, { 20, -10 } };
@@ -66,6 +66,8 @@ namespace SF
             var studio = Put("studio", 20, 10); Pickable("studio", studio, .5); anims["studio"] = studio.GetComponent<PartAnim>();
             var fac = Put("factory", 20, -10); Pickable("factory", fac, .5); anims["factory"] = fac.GetComponent<PartAnim>();
             FillPedestals(studio);
+            // rival skyline: one tower per living competitor, taller with market share; a bankrupt rival disappears
+            int ri = 0; if (S != null) foreach (var cp in S.comps) { if (!Corp.Alive(cp) || ri >= 7) continue; Put("rival_tower_" + Mathf.Clamp(cp.arch, 0, 4), -32.5, -21 + ri * 7.2, 0, 0, null, .75 + Mathf.Min(.5f, cp.share * 1.4f)); ri++; }
             var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
             // park
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
@@ -134,6 +136,8 @@ namespace SF
             }
         }
 
+        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
+
         void FillPedestals(GameObject studio)
         {
             var S = Game.S; var slots = new List<Transform>(); foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) slots.Add(t);
@@ -154,7 +158,7 @@ namespace SF
             var lab = new[] { new Vector4(3.4f, .15f, 1, 180), new Vector4(3.4f, -2.05f, 1, 180), new Vector4(-1.4f, -.85f, 0, 180), new Vector4(.9f, -1.1f, 0, 0), new Vector4(-.4f, -3.25f, 0, 180) };
             var studio = new[] { new Vector4(-2.9f, 1.85f, 1, 180), new Vector4(0, 1.85f, 1, 180), new Vector4(2.9f, 1.85f, 1, 180), new Vector4(.9f, -1.75f, 0, 180) };
             var factory = new[] { new Vector4(-4.9f, -4.05f, 1, 180), new Vector4(-4.2f, -1.75f, 0, 180), new Vector4(-.8f, -1.75f, 0, 180), new Vector4(2.6f, -1.75f, 0, 180), new Vector4(4.0f, -3.75f, 0, 180) };
-            Seats(lab, -20, 10, Game.Count(Dept.RnD), "worker_purple"); Seats(studio, 20, 10, Game.Engineers, "worker_blue"); Seats(factory, 20, -10, Game.Count(Dept.Production), "worker_orange");
+            Seats(lab, -20, 10, Game.Count(Dept.RnD), "worker_lab"); Seats(studio, 20, 10, Game.Engineers, "worker_blue"); Seats(factory, 20, -10, Game.Count(Dept.Production), "worker_hardhat");
         }
 
         void Seats(Vector4[] seats, double ox, double oy, int count, string model)
@@ -197,7 +201,7 @@ namespace SF
 
         void Update()
         {
-            if (Game.S != null && (Game.S.stage != builtStage || Mathf.Abs(Game.S.staff.Count - builtStaff) >= 2 || Game.S.products.Count != builtProducts)) Build();
+            if (Game.S != null && (Game.S.stage != builtStage || Mathf.Abs(Game.S.staff.Count - builtStaff) >= 2 || Game.S.products.Count != builtProducts || RivalSig() != builtRivals)) Build();
             var S = Game.S; if (S != null)
             {
                 float prod = 0; foreach (var p in S.products) if (p.state == (int)PState.OnMarket && p.lastSold > 0) prod = 1; PartAnim a;
