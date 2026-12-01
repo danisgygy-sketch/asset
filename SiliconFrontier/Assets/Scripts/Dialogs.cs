@@ -216,7 +216,7 @@ namespace SF
             var S = Game.S; float y = Calc.Yrs(S); float sug = Mathf.Round(Mathf.Max(p.st.cost * 1.25f, Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, y), .8f) * .95f));
             float price = sug, camp = Mathf.Min(100000f, Mathf.Max(0, S.cash * .1f)); p.launchMonth = Game.Month;
             U.T(c, "Perf " + p.st.perf.ToString("0") + " · Feat " + p.st.feat.ToString("0") + " · Eff " + p.st.eff.ToString("0") + " · Rel " + Calc.Rel(p).ToString("0") + " · cost $" + p.st.cost.ToString("0.00"), 28);
-            float step = sug < 100 ? 1 : sug < 1000 ? 5 : 10; float max = Mathf.Max(sug * 3f, Calc.PriceRef(p.cat, 3) * 2f); float min = Mathf.Max(1, Mathf.Ceil(p.st.cost / step) * step);
+            float step = sug < 100 ? 1 : sug < 1000 ? 5 : 10; float max = Mathf.Max(sug * 2.2f, p.st.cost * 3f); float min = Mathf.Max(1, Mathf.Ceil(p.st.cost / step) * step);
             var fc = U.Card(c, U.Panel2); var f1 = U.T(fc, "", 30); var f2 = U.T(fc, "", 26, U.Dim);
             Action upd = () =>
             {

@@ -274,10 +274,11 @@ namespace SF
             foreach (var p in S.products)
             {
                 if (p.state != (int)PState.OnMarket || p.cat == (int)Cat.OS) continue;
+                p.shortfall = 0;
                 float want = p.auto ? Mathf.Max(0, Market.Forecast(S, p) * 1.1f - p.inventory) : p.target; if (want <= 0) continue;
                 float unit = p.st.cost * (p.outsource ? 1.3f : 1f); float cc = Defs.C[p.cat].capCost;
                 float units = want; if (!p.outsource) units = Mathf.Min(units, capLeft / Mathf.Max(.01f, cc));
-                units = Mathf.Min(units, Mathf.Max(0, S.cash) / unit); units = Mathf.Floor(units);
+                units = Mathf.Min(units, Mathf.Max(0, S.cash) / unit); units = Mathf.Floor(units); p.shortfall = Mathf.Max(0, want - units);
                 if (!p.outsource) capLeft -= units * cc;
                 S.cash -= units * unit; p.inventory += units;
             }

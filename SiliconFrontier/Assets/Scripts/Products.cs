@@ -163,8 +163,8 @@ namespace SF
                     float disp = 100f * Pw(dq / 4f, .6f) * Mx(.3f, 1 + .4f * X(0, P.Perf) + .2f * X(0, P.Eff)) * Pw(inch / 6.4f, .3f);
                     float bulk = Mx(1f, bat.cap / 22f);
                     st.feat = (.35f * cam + .35f * disp + .1f * sto.feat + .2f * os.feat) * Pw(1f / bulk, .4f) * (1 + eco);
-                    float avgW = (.8f + cpu.power * .12f + inch * inch * .012f * Pw(dq, .5f) / Mx(.4f, 1 + .5f * X(0, P.Eff)) + mp * .004f) / Pw(os.eff / 100f, .5f);
-                    float hours = bat.cap / avgW; st.eff = 100f * hours / 14f; st.power = avgW; st.cap = bat.cap;
+                    float avgW = (.5f + cpu.power * .045f + inch * inch * .006f * Pw(dq, .5f) / Mx(.4f, 1 + .5f * X(0, P.Eff)) + mp * .002f) / Pw(os.eff / 100f, .5f);
+                    float hours = bat.cap / avgW; st.eff = 100f * hours / 10f; st.power = avgW; st.cap = bat.cap;
                     st.cost = cpu.cost + ram.cost + sto.cost + bat.cost + os.cost + inch * inch * .45f * Pw(dq, .8f) / Mx(.5f, 1 + .3f * X(0, P.Dens)) + mp * .25f + Pw(sg, 1.6f) * 3f + 38f;
                     st.rel = .97f * (cpu.rel + ram.rel + sto.rel + bat.rel) / 4f + 8f * X(0, P.Rel);
                     st.info = hours.ToString("0.0") + "h screen-on · " + inch.ToString("0.0") + "\" · " + mp.ToString("0") + "MP" + (eco > 0 ? " · ecosystem +" + (eco * 100).ToString("0") + "%" : "");

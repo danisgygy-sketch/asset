@@ -44,7 +44,7 @@ namespace SF
         public PartRef[] parts = new PartRef[0];
         public int state; public float progress, devCost, devMonths, defects; public int qaRounds;
         public Stats st = new Stats(); public float price; public float target; public bool outsource;
-        public bool auto = true; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
+        public bool auto = true; public float shortfall; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
         public int bornMonth, launchMonth; public float hype;
     }
 

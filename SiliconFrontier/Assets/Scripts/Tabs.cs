@@ -37,6 +37,7 @@ namespace SF
             if (S.projects.Count == 0) { U.T(al, "No research running. " + idle + " researchers idle.", 30, U.Warn); n++; }
             else if (idle > 0) { U.T(al, idle + " researcher(s) idle.", 30, U.Warn); n++; }
             foreach (var p in S.products) if (p.state == (int)PState.Testing) { U.T(al, p.name + " finished development: launch it!", 30, U.Good); n++; }
+            foreach (var p in S.products) if (p.state == (int)PState.OnMarket && p.shortfall > 1) { U.T(al, p.name + ": factory is full, sales are being lost.", 30, U.Bad); n++; }
             if (!S.products.Exists(p => p.state == (int)PState.OnMarket || p.state == (int)PState.Developing || p.state == (int)PState.Testing)) { U.T(al, "No products yet. Design one in the Products tab.", 30, U.Warn); n++; }
             float burn = S.history.Count > 0 ? S.history[S.history.Count - 1].salaries + S.history[S.history.Count - 1].upkeep : 0;
             if (S.history.Count > 2 && lastP < 0 && S.cash < -lastP * 4) { U.T(al, "Cash runway is short: " + (S.cash / Mathf.Max(1, -lastP)).ToString("0.0") + " months.", 30, U.Bad); n++; }
@@ -127,6 +128,7 @@ namespace SF
                     case PState.OnMarket:
                         var share = Market.ShareOf(S, p.cat, p);
                         U.T(pc, "Sold last month: <b>" + N(p.lastSold) + "</b> · Revenue " + Game.Money(p.lastRevenue) + " · Inventory " + N(p.inventory) + "\nMargin/unit " + Game.Money(p.price - p.st.cost) + " · Lifetime profit " + Game.Money((float)p.totalProfit), 26);
+                        if (p.shortfall > 1) U.T(pc, "Factory full: built " + N(Mathf.Max(0, p.lastSold + p.inventory)) + ", wanted " + N(p.shortfall) + " more. Expand capacity (Company > Facilities) or outsource.", 26, U.Bad);
                         var pr = U.Row(pc, 8);
                         U.Btn(pr, "-5%", () => { pp.price = Mathf.Max(1, Mathf.Round(pp.price * .95f)); Game.Notify(); }, U.Panel, 30, 80); U.LE(pr.GetChild(0), -1, 130, 0);
                         var pt = U.T(pr, "Price $" + pp.price.ToString("0"), 34, U.Txt, TextAnchor.MiddleCenter, FontStyle.Bold); U.LE(pt, 80, -1, 1);
