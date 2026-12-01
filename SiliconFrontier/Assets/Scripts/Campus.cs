@@ -237,7 +237,7 @@ namespace SF
         void UpdateItems(float dt)
         {
             if (items.Count == 0) return; PartAnim f; float run = anims.TryGetValue("factory", out f) && f ? f.run : 0; itemT += dt * .9f * run;
-            for (int i = 0; i < items.Count; i++) { if (items[i] == null) continue; float u = Mathf.Repeat(itemT + i / (float)items.Count * 1f, 1f); items[i].position = P(20 + Mathf.Lerp(-6.0f, 4.4f, u), -9.8, .59); items[i].gameObject.SetActive(run > .05f); }
+            for (int i = 0; i < items.Count; i++) { if (items[i] == null) continue; float u = Mathf.Repeat(itemT + i / (float)items.Count * 1f, 1f); items[i].position = P(20 + Mathf.Lerp(-6.0f, 4.4f, u), -9.8, .59); items[i].gameObject.SetActive(run > .3f); }
         }
 
         void UpdateVans(float dt)

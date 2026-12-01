@@ -6,6 +6,7 @@ namespace SF
     public class Showcase : MonoBehaviour
     {
         public static RenderTexture ModelRT; public static int CatIdx; static Showcase I; Camera cam; Transform stand; GameObject model; float yaw = 20;
+        static readonly float[] Tilt = { 14, 14, 58, 14, 24, 20, 12, 14, 8 };
         static readonly string[] Names = { "cpu", "gpu", "ram", "ssd", "battery", "board", "phone", "laptop", "os_panel" };
 
         public static void Init() { if (I != null) return; var g = new GameObject("ProductStage"); g.transform.position = new Vector3(1500, 0, 0); I = g.AddComponent<Showcase>(); I.Setup(); }
@@ -31,6 +32,6 @@ namespace SF
             b = new Bounds(rs[0].bounds.center, Vector3.zero); foreach (var r in rs) b.Encapsulate(r.bounds); m.transform.position += holder.position - b.center; model = holder.gameObject;
         }
 
-        void Update() { if (model != null) { yaw += 18f * Time.deltaTime; model.transform.localEulerAngles = new Vector3(14, yaw, 0); } }
+        void Update() { if (model != null) { yaw += 18f * Time.deltaTime; model.transform.localEulerAngles = new Vector3(Tilt[Mathf.Clamp(CatIdx, 0, 8)], yaw, 0); } }
     }
 }
