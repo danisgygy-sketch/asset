@@ -214,9 +214,66 @@ namespace SF
                     var row = U.Obj("tiles", c); var gl = row.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(230, 140); gl.spacing = new Vector2(12, 12);
                     for (int dm = 0; dm < 8; dm++) { int k = dm; bool has = S.partners.Exists(p => p.domain == k); W.Tile(row, Ico.Dom[dm], K.Dom[dm].Split(' ')[0].ToUpper() + (has ? " ✓" : ""), has, () => Err(Game.StartPartnership(k)), 230, 140, has ? (Color?)null : K.DomCol[dm]); }
                 } },
-                new SheetPage { icon = "people", label = "Pulse", build = PulsePage } }, null, true);
+                new SheetPage { icon = "people", label = "Pulse", build = PulsePage },
+                new SheetPage { icon = "atom", label = "AI Lab", build = AiLabPage },
+                new SheetPage { icon = "bulb", label = "AI Race", build = AiRacePage } }, null, true);
         }
 
+
+        // ================= GENERATIVE AI =================
+        static void AiLabPage(RectTransform c)
+        {
+            var S = Game.S; var a = S.me; var w = S.aiw; var p = Ai.Pillars(S, -1); var cn = Ai.Conds(S, -1);
+            Title(c, "Generative AI lab");
+            Small(c, w.revolution ? "THE GENERATIVE AI REVOLUTION began " + Game.MonthStr(w.month) + ": " + w.pioneerName + " with " + w.product + "." : "Pre-revolution era: no company has made generative AI mainstream yet. Any company can.", w.revolution ? W.Yellow : (Color?)null);
+            var g = Grid(c, 2, 70);
+            for (int k = 0; k < 6; k++) W.Stat(g, Ai.Pil[k], p[k] / (Ai.Th[k] * 1.5f), p[k].ToString("0.00") + " / " + Ai.Th[k].ToString("0.0"), W.Grade(p[k] / Ai.Th[k] * .6f));
+            Title(c, "Breakthrough conditions");
+            for (int k = 0; k < 7; k++) { var r = HRow(c, 40); W.Label(r, (cn[k] >= .999f ? "OK  " : Mathf.Round(cn[k] * 100) + "%  ") + Ai.Cond[k].ToUpper(), 24, cn[k] >= .999f ? U.Good : U.Warn); }
+            Title(c, "Infrastructure");
+            var cd = Card(c); Small(cd, "Data licences " + a.dataBuys + " · training clusters " + a.units + " · inference servers " + a.servers + ". Idle clusters are rented to other AI companies: rent rises with the global compute shortage (now " + w.shortage.ToString("0.00") + ").");
+            var br = HRow(cd, 70);
+            W.TextBtn(br, "DATA " + Game.Money(Ai.DataCost(S)), U.Accent, 66, () => Err(Ai.BuyData(S)), 22, S.cash >= Ai.DataCost(S), U.Hex("0B1220"));
+            W.TextBtn(br, "CLUSTER " + Game.Money(Ai.ClusterCost), U.Accent, 66, () => Err(Ai.BuildCluster(S)), 22, S.cash >= Ai.ClusterCost, U.Hex("0B1220"));
+            W.TextBtn(br, "SERVERS " + Game.Money(Ai.ServerCost), U.Accent, 66, () => Err(Ai.BuildServers(S)), 22, S.cash >= Ai.ServerCost, U.Hex("0B1220"));
+            Title(c, "Model");
+            cd = Card(c);
+            if (a.stage == 0) { bool ok = Ai.Ready(S, -1); float tc = Ai.TrainCost(S, -1); Small(cd, ok ? "All conditions met. A training run costs " + Game.Money(tc) + " and takes " + Ai.TrainMonths(p[2]) + " months." : "Raise every condition to 100% before a training run can succeed.", ok ? U.Good : U.Warn); W.TextBtn(cd, "TRAIN FOUNDATION MODEL", U.Good, 70, () => Err(Ai.StartTraining(S, -1)), 28, ok && S.cash >= tc); }
+            else if (a.stage == 1) Small(cd, "Training in progress: " + a.trainLeft + " months left.", W.Yellow);
+            else if (a.stage == 2) { Small(cd, "Model trained. Quality " + a.quality.ToString("0.00") + (a.quality >= 1.2f ? " (excellent)" : " (usable)") + ". Choose how to bring it to the world.", U.Good); W.TextBtn(cd, "RELEASE " + (a.name == "" ? "MODEL" : a.name.ToUpper()), U.Good, 70, Designers.AiRelease, 28); }
+            else
+            {
+                Small(cd, a.name.ToUpper() + " · " + Ai.Strat[a.strategy] + " · quality " + a.quality.ToString("0.00") + " · generation " + a.gen, W.Yellow);
+                W.Stat(cd, "Consumers", Mathf.Clamp01(a.users[0] / 1.5e6f), a.users[0].ToString("N0"), U.Accent); W.Stat(cd, "Developers", Mathf.Clamp01(a.users[1] / 1.5e5f), a.users[1].ToString("N0"), U.Accent); W.Stat(cd, "Enterprises", Mathf.Clamp01(a.users[2] / 4.5e3f), a.users[2].ToString("N0"), U.Accent);
+                W.Stat(cd, "Buzz", Mathf.Clamp01(a.buzz / 10f), a.buzz.ToString("0.0") + " / 10", W.Yellow); W.Stat(cd, "Server load", Mathf.Clamp01(a.overload * 2f), a.overload > .02f ? "OVERLOADED +" + Mathf.Round(a.overload * 100) + "%" : "OK", a.overload > .1f ? U.Bad : U.Good);
+                Small(cd, "Revenue " + Game.Money(a.rev) + "/mo · inference cost " + Game.Money(a.cost) + "/mo · profit " + Game.Money(a.rev - a.cost) + "/mo", a.rev >= a.cost ? U.Good : U.Bad);
+                W.Stepper(cd, "Price", () => "$" + a.price.ToString("0"), () => a.price / 100f, () => a.price = Mathf.Max(0, a.price - 5), () => a.price = Mathf.Min(100, a.price + 5), UIM.RebuildTop);
+                W.Stepper(cd, "Usage limit", () => Mathf.Round(a.limit * 100) + "%", () => a.limit, () => a.limit = Mathf.Max(0, a.limit - .1f), () => a.limit = Mathf.Min(1, a.limit + .1f), UIM.RebuildTop, U.Accent);
+                var r2 = HRow(cd, 70); float tc = Ai.TrainCost(S, -1);
+                W.TextBtn(r2, a.trainLeft > 0 ? "NEXT-GEN IN " + a.trainLeft : "TRAIN NEXT-GEN " + Game.Money(tc), U.Accent, 66, () => Err(Ai.StartTraining(S, -1)), 22, a.trainLeft <= 0 && S.cash >= tc, U.Hex("0B1220"));
+                W.TextBtn(r2, "SHUT DOWN", U.Bad, 66, () => Designers.Confirm("Shut down " + a.name + "? Users leave immediately.", () => { Ai.Sunset(S, -1); UIM.RebuildTop(); }), 22);
+            }
+        }
+
+        static void AiRacePage(RectTransform c)
+        {
+            var S = Game.S; var w = S.aiw;
+            Title(c, "Global AI race");
+            var cd = Card(c); W.Stat(cd, "Public interest", w.hype, Mathf.Round(w.hype * 100) + "%", W.Yellow); W.Stat(cd, "Compute supply vs demand", Mathf.Clamp01(w.shortage / 2f), w.demand.ToString("0") + " / " + w.supply.ToString("0") + (w.shortage > 1f ? "  SHORTAGE" : ""), w.shortage > 1f ? U.Bad : U.Good);
+            Small(cd, "GPU price pressure x" + w.gpuIdx.ToString("0.00") + " · chips and memory get dearer, AI labs order hardware, salaries rise with the boom.");
+            Title(c, "Waves");
+            for (int k = 0; k < 5; k++) { var r = HRow(c, 40); W.Label(r, (w.wave[k] ? "ON  " : "...  ") + Ai.Wave[k].ToUpper(), 24, w.wave[k] ? U.Good : U.Dim); }
+            Title(c, "Rankings (eight separate races)");
+            var g = Grid(c, 2, 240);
+            for (int k = 0; k < 8; k++)
+            {
+                var card = Card(g, -1, .12f); W.Label(card, Ai.Cats[k].ToUpper(), 24, W.Yellow); var rk = Ai.Rank(S, k); int i = 0;
+                foreach (var e in rk.Take(3)) { i++; Small(card, i + ". " + Ai.Name(S, e.Key) + "  " + (k >= 6 ? Mathf.Round(e.Value).ToString("N0") : e.Value.ToString("0.00")), e.Key < 0 ? W.Yellow : (Color?)null); }
+            }
+            Title(c, "Industry history");
+            if (w.history.Count == 0) Small(c, "Nothing recorded yet.");
+            foreach (var h in w.history.Take(12)) Small(c, h);
+        }
 
         static void PulsePage(RectTransform c)
         {

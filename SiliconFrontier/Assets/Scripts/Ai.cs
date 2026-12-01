@@ -31,7 +31,7 @@ namespace SF
         public static readonly string[] Cond = { "Model capability", "Research validation", "Training feasibility", "Inference efficiency", "Operational reliability", "Deployment readiness", "Financial sustainability" };
         public static readonly string[] Cats = { "Model capability", "Training efficiency", "Inference efficiency", "Multimodal", "Hardware performance", "Infrastructure capacity", "Developer adoption", "Commercial adoption" };
         public static readonly string[] Wave = { "Conversational AI", "Multimodal AI", "Professional AI", "AI Agents", "AI Everywhere" };
-        static readonly float[] Th = { 1f, 1f, 1f, .8f, .8f, .8f };
+        public static readonly float[] Th = { 1f, 1f, 1f, .8f, .8f, .8f };
         static readonly float[][] Acc = { new[] { .9f, .5f, .2f }, new[] { .85f, .5f, .35f }, new[] { .5f, .45f, .4f }, new[] { .08f, .2f, .9f }, new[] { .2f, .9f, .55f }, new[] { .6f, 1f, .45f } };
         static readonly float[] Ease = { .8f, .85f, .8f, .6f, .6f, .5f }, Att = { 1.6f, 1.2f, .8f, .35f, .6f, 1.4f }, ConsConv = { 0, .06f, .9f, 0, 0, 0 }, DevPay = { 0, .4f, .4f, .5f, 1f, 0 }, EntPay = { 0, .3f, .4f, 1f, .6f, .15f }, CostMul = { 1, 1, 1, 1, 1, .25f };
         static readonly float[][] AudM = { new[] { 1.2f, .8f, .6f }, new[] { .7f, 1.3f, .9f }, new[] { .5f, .9f, 1.4f } };
@@ -207,7 +207,7 @@ namespace SF
         }
 
         // appeal of one released model per customer segment (consumers, developers, enterprises)
-        static float[] Appeal(GameState s, int id, AiCo m)
+        public static float[] Appeal(GameState s, int id, AiCo m)
         {
             float q = Qe(s, m), dist = new[] { .35f, .65f, 1f }[m.avail] * (id < 0 ? .5f + .5f * s.brand / 100f : .5f + Mathf.Min(.5f, s.comps[id].reach * 4f));
             float lim = .6f + .4f * m.limit, rel = 1f / (1f + 1.5f * m.overload); var ap = new float[3]; var T = Acc[m.strategy];

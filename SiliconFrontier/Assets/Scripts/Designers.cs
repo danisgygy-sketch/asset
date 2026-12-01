@@ -249,6 +249,27 @@ namespace SF
         static GameState S() { return Game.S; }
 
         // ================= LAUNCH =================
+
+        public static void AiRelease()
+        {
+            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o);
+            Action again = () => { UnityEngine.Object.Destroy(o); AiRelease(); };
+            U.Input(r, a.name, v => a.name = v, 32);
+            U.Chooser(r, "Release strategy", Ai.Strat, a.strategy, i => { a.strategy = i; if (i == 0 || i == 5) a.price = 0; else if (a.price <= 0) a.price = 20; again(); }, Ai.StratHint[a.strategy]);
+            U.Chooser(r, "Target audience", Ai.Aud, a.audience, i => { a.audience = i; again(); });
+            U.Chooser(r, "Availability", Ai.Avail, a.avail, i => { a.avail = i; again(); });
+            W.Stepper(r, "Price ($/user/month)", () => "$" + a.price.ToString("0"), () => a.price / 100f, () => { a.price = Mathf.Max(0, a.price - 5); again(); }, () => { a.price = Mathf.Min(100, a.price + 5); again(); });
+            W.Stepper(r, "Usage limits (100% = unlimited)", () => Mathf.Round(a.limit * 100) + "%", () => a.limit, () => { a.limit = Mathf.Max(0, a.limit - .1f); again(); }, () => { a.limit = Mathf.Min(1, a.limit + .1f); again(); }, null, U.Accent);
+            var tg = U.Row(r, 16); U.LE(tg, 80);
+            W.TextBtn(tg, "API ACCESS: " + (a.api ? "ON" : "OFF"), a.api ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.api = !a.api; again(); }, 26);
+            W.TextBtn(tg, "DEV TOOLS: " + (a.devTools ? "ON ($30k/mo)" : "OFF"), a.devTools ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.devTools = !a.devTools; again(); }, 26);
+            var ap = Ai.Appeal(S, -1, a); float[] pool = { .6f, .3f, .1f }; float score = 0; for (int k = 0; k < 3; k++) score += pool[k] * ap[k] / (ap[k] + .6f);
+            W.Stat(r, "Consumer appeal", ap[0] / (ap[0] + .6f), Mathf.Round(ap[0] / (ap[0] + .6f) * 100) + "%", U.Accent); W.Stat(r, "Developer appeal", ap[1] / (ap[1] + .6f), Mathf.Round(ap[1] / (ap[1] + .6f) * 100) + "%", U.Accent); W.Stat(r, "Enterprise appeal", ap[2] / (ap[2] + .6f), Mathf.Round(ap[2] / (ap[2] + .6f) * 100) + "%", U.Accent);
+            W.Stat(r, "Market disruption score", score, Mathf.Round(score * 100) + "", W.Yellow);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "LATER", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            W.TextBtn(row, "RELEASE", U.Good, 110, () => { var e = Ai.Release(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
+        }
+
         public static void LaunchDialog(Product p)
         {
             var S = Game.S; float y = Calc.Yrs(S); GameObject o; var r = Dialog("Launch " + p.name, 1300, out o);
