@@ -53,7 +53,7 @@ namespace SF
         public int id; public string name; public int arch; public float[] lvl = new float[8]; public float reach = 0.1f;
         public List<Product> products = new List<Product>(); public float[] bias = new float[6]; public float share;
         // corporate state (see Corp.cs)
-        public float cash, debt, rev, profit, rdSpend, rdMul = 1f, cap; public int status, neg, loss, partner = -1, bornMonth, endMonth;
+        public AiCo ai = new AiCo(); public float cash, debt, rev, profit, rdSpend, rdMul = 1f, cap; public int status, neg, loss, partner = -1, bornMonth, endMonth;
     }
 
     [Serializable] public class Deal   // supply contract (offer or active)
@@ -69,7 +69,7 @@ namespace SF
 
     [Serializable] public class Partnership { public int domain, monthsLeft; public float fee; }
     [Serializable] public class Loan { public float amount, rate; public int monthsLeft; }
-    [Serializable] public class Modifier { public string key; public float value; public int monthsLeft; }
+    [Serializable] public class Modifier { public string key; public float value; public int monthsLeft; public bool ai; }
     [Serializable] public class Report { public int month; public float revenue, cogs, salaries, rd, marketing, upkeep, interest, tax, profit, cash, cashFlow; }
 
     [Serializable] public class GameState
@@ -94,7 +94,7 @@ namespace SF
         public List<string> log = new List<string>();
         public List<int> eventCooldown = new List<int>(); public int pendingEvent = -1, eventArg;
         public bool gameOver; public int negMonths; public float valuation;
-        public List<Post> feed = new List<Post>(); public float sentiment;
+        public List<Post> feed = new List<Post>(); public float sentiment; public AiCo me = new AiCo(); public AiWorld aiw = new AiWorld();
     }
 
     public class Field { public string name, unit; public float min, max, def, step; public Field(string n, string u, float a, float b, float d, float s) { name = n; unit = u; min = a; max = b; def = d; step = s; } }

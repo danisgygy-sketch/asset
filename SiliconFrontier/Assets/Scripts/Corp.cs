@@ -45,7 +45,7 @@ namespace SF
                 float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
                 float profit = rev - cogs - opex - rd - mk - interest; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? rev / tot : 0;
                 // R&D: funded research moves technology; Fast Followers close the gap to the leaders (rivals and the player) instead
-                float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f);
+                float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f) * (1f - .5f * Mathf.Min(1f, Ai.ShareOf(s, c)));   // AI programmes crowd out other R&D
                 for (int i = 0; i < 2; i++) { int d = PickDomain(c, a, r); c.lvl[d] += k * (.5f + (float)r.NextDouble()) / (1f + .12f * c.lvl[d]); }
                 if (a == 4) for (int d = 0; d < 8; d++) { float best = Mathf.Max(Research.Frontier(s, d, (int)P.Perf), s.comps.Where(x => Alive(x) && x != c).Select(x => x.lvl[d]).DefaultIfEmpty(0).Max()); if (best > c.lvl[d]) c.lvl[d] += .03f * (best * .95f - c.lvl[d]); }
                 if (c.partner >= 0) { var o = s.comps.Find(x => x.id == c.partner); if (o != null && Alive(o)) for (int d = 0; d < 8; d++) c.lvl[d] += .02f * (o.lvl[d] - c.lvl[d]); else c.partner = -1; }
@@ -93,7 +93,7 @@ namespace SF
 
         static void Acquire(GameState s, Competitor buyer, Competitor target, float price)
         {
-            buyer.cash -= price; for (int d = 0; d < 8; d++) buyer.lvl[d] = Mathf.Max(buyer.lvl[d], .85f * target.lvl[d]); buyer.reach = Mathf.Min(.5f, buyer.reach + target.reach * .35f); buyer.cap += target.cap * .3f;
+            Ai.Absorb(buyer, target); buyer.cash -= price; for (int d = 0; d < 8; d++) buyer.lvl[d] = Mathf.Max(buyer.lvl[d], .85f * target.lvl[d]); buyer.reach = Mathf.Min(.5f, buyer.reach + target.reach * .35f); buyer.cap += target.cap * .3f;
         }
 
         // yearly industry developments
@@ -112,7 +112,8 @@ namespace SF
             live = s.comps.Where(Alive).ToList();
             if (live.Count > 1 && r.NextDouble() < .5) { var a = live.OrderByDescending(x => x.cash).First(); var b = live.Where(x => x != a).OrderBy(x => r.Next()).First(); int d = r.Next(8); a.lvl[d] += .08f; b.lvl[d] = Mathf.Max(0, b.lvl[d] - .08f); Say(a.name + " recruited senior engineers from " + b.name + "."); }
             // new entrants keep the ecosystem alive when the industry thins out
-            if (live.Count < 5 && r.NextDouble() < (live.Count <= 3 ? 1.0 : .6)) { var n = Market.NewEntrant(s, r); news = n.name + " entered the market."; }
+            if ((live.Count < 5 && r.NextDouble() < (live.Count <= 3 ? 1.0 : .6)) || (s.aiw.revolution && live.Count < 9 && r.NextDouble() < .5)) { var n = Market.NewEntrant(s, r); news = n.name + " entered the market."; }
+            Ai.Year(s, r);
             var top = live.OrderByDescending(x => x.rev).FirstOrDefault(); int dead = s.comps.Count(x => x.status != 0);
             Say("Industry report " + (2026 + Game.Month / 12) + ": " + (top != null ? top.name + " leads" : "no leader") + ", " + live.Count + " active rivals, " + dead + " exited. " + news);
         }

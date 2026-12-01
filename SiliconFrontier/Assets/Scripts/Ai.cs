@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace SF
+{
+    // Generative AI as an emergent industry event. Nothing is scripted: every company (player or rival) accumulates six capability
+    // pillars from its real research frontier, staff, infrastructure and investment; a company that passes all seven readiness
+    // conditions can train a model, release it with a strategy, and only genuine adoption (viral buzz x users) triggers the revolution.
+    [Serializable] public class AiCo
+    {
+        public float[] inv = new float[6];                 // dedicated investment: 0 architecture, 1 data, 3 training methods, 4 alignment
+        public float eff = 1f, valid, units, servers;      // research efficiency, validation progress, training clusters, inference servers
+        public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys; public bool api, devTools, startup;
+        public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+    }
+
+    [Serializable] public class AiWorld
+    {
+        public bool revolution; public int pioneer = -9, month = -1; public string pioneerName = "", product = "";
+        public float hype, supply = 40f, demand, shortage, gpuIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth;
+    }
+
+    public static class Ai
+    {
+        public static readonly string[] Strat = { "Public Research Preview", "Freemium", "Subscription", "Enterprise First", "API Platform", "Open-Weight Release" };
+        public static readonly string[] StratHint = { "free for everyone: viral but expensive", "free tier + paid plan", "paid only: fewer users, real revenue", "businesses first: slow buzz, big contracts", "developers pay per use", "weights are public: huge buzz, no direct revenue, rivals learn from it" };
+        public static readonly string[] Aud = { "Consumers", "Developers", "Enterprises" }, Avail = { "Waitlist", "Limited regions", "Global" };
+        public static readonly string[] Pil = { "Model architecture", "Training data", "Compute", "Training methods", "Alignment", "Deployment" };
+        public static readonly string[] Cond = { "Model capability", "Research validation", "Training feasibility", "Inference efficiency", "Operational reliability", "Deployment readiness", "Financial sustainability" };
+        public static readonly string[] Cats = { "Model capability", "Training efficiency", "Inference efficiency", "Multimodal", "Hardware performance", "Infrastructure capacity", "Developer adoption", "Commercial adoption" };
+        public static readonly string[] Wave = { "Conversational AI", "Multimodal AI", "Professional AI", "AI Agents", "AI Everywhere" };
+        static readonly float[] Th = { 1f, 1f, 1f, .8f, .8f, .8f };
+        static readonly float[][] Acc = { new[] { .9f, .5f, .2f }, new[] { .85f, .5f, .35f }, new[] { .5f, .45f, .4f }, new[] { .08f, .2f, .9f }, new[] { .2f, .9f, .55f }, new[] { .6f, 1f, .45f } };
+        static readonly float[] Ease = { .8f, .85f, .8f, .6f, .6f, .5f }, Att = { 1.6f, 1.2f, .8f, .35f, .6f, 1.4f }, ConsConv = { 0, .06f, .9f, 0, 0, 0 }, DevPay = { 0, .4f, .4f, .5f, 1f, 0 }, EntPay = { 0, .3f, .4f, 1f, .6f, .15f }, CostMul = { 1, 1, 1, 1, 1, .25f };
+        static readonly float[][] AudM = { new[] { 1.2f, .8f, .6f }, new[] { .7f, 1.3f, .9f }, new[] { .5f, .9f, 1.4f } };
+        static readonly float[] Share = { .03f, .08f, .25f, .35f, .06f }, PoolBase = { 3.0e6f, 3.0e5f, 9e3f }, PriceRef = { 25f, 90f, 2200f }, PriceMul = { 1f, 3f, 75f };
+        static readonly string[] Suffix = { "Mind", "Spark", "Lumen", "Atlas", "Muse", "Nova" };
+        public const float ClusterCost = 1.5e6f, ServerCost = 6e5f; public static float CostScale = 1f;   // CostScale: calibration knob for rival AI spending
+
+        // ---------- identity helpers (id -1 is the player) ----------
+        public static AiCo Get(GameState s, int id) { return id < 0 ? s.me : s.comps[id].ai; }
+        public static string Name(GameState s, int id) { return id < 0 ? s.company : s.comps[id].name; }
+        static float Cash(GameState s, int id) { return id < 0 ? s.cash : s.comps[id].cash; }
+        static IEnumerable<int> Ids(GameState s) { yield return -1; foreach (var c in s.comps) if (Corp.Alive(c)) yield return c.id; }
+        public static void Init(Competitor c, System.Random r, bool startup) { c.ai.eff = startup ? .9f + 1.3f * (float)r.NextDouble() : .75f + .9f * (float)r.NextDouble(); c.ai.path = r.Next(3); c.ai.startup = startup; }
+        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f); }
+        static float Hype(GameState s) { return s.aiw.revolution ? .3f + .7f * s.aiw.hype : .1f; }
+
+        static float Lv(GameState s, int id, Domain d, P p) { return id < 0 ? Research.Frontier(s, (int)d, (int)p) : s.comps[id].lvl[(int)d] * s.comps[id].bias[(int)p]; }
+        static float Staff(GameState s) { var l = s.staff.Where(e => e.dept == 0).Select(e => e.dom[7] / 100f).OrderByDescending(x => x).Take(5).ToList(); return l.Count == 0 ? 0 : l.Sum() / 5f; }
+
+        // six capability pillars from the company's actual state
+        public static float[] Pillars(GameState s, int id)
+        {
+            var a = Get(s, id); float st = id < 0 ? Staff(s) : 0, lab = id < 0 ? .04f * s.labLevel : 0; var p = new float[6];
+            p[0] = .6f * Lv(s, id, Domain.Software, P.Perf) + .4f * Lv(s, id, Domain.Architecture, P.Perf) + .3f * st + lab + a.inv[0];
+            p[1] = a.inv[1] + .2f * Lv(s, id, Domain.Memory, P.Dens);
+            p[2] = .5f * Lv(s, id, Domain.Fabrication, P.Perf) + .5f * Lv(s, id, Domain.Memory, P.Band) + .25f * a.units * (1f + .3f * Lv(s, id, Domain.Fabrication, P.Perf));
+            p[3] = .6f * Lv(s, id, Domain.Software, P.Eff) + .4f * Lv(s, id, Domain.Architecture, P.Eff) + .2f * st + a.inv[3];
+            p[4] = Lv(s, id, Domain.Software, P.Rel) + .2f * st + a.inv[4];
+            p[5] = .5f * Lv(s, id, Domain.Thermal, P.Therm) + .5f * Lv(s, id, Domain.Power, P.Eff) + .25f * a.servers;
+            return p;
+        }
+        static float Validated(GameState s, int id)
+        {
+            if (id >= 0) return s.comps[id].ai.valid;
+            int n = 0; foreach (var l in s.researchLog) if (l.techId >= 0 && (l.outcome == "Breakthrough" || l.outcome == "Success")) { var t = s.techs.Find(x => x.id == l.techId); if (t != null && (t.domain == (int)Domain.Software || t.domain == (int)Domain.Architecture)) n++; }
+            return n;
+        }
+        public static float TrainCost(GameState s, int id) { return (1.5e6f + .8e6f * Get(s, id).units) * (1f + .25f * Mathf.Clamp(s.aiw.shortage - 1f, 0, 2)); }
+        public static int TrainMonths(float c) { return Mathf.Clamp(Mathf.RoundToInt(8f - 3f * c), 3, 8); }
+
+        // the seven breakthrough conditions, each as progress (>= 1 means met)
+        public static float[] Conds(GameState s, int id)
+        {
+            var p = Pillars(s, id); var a = Get(s, id);
+            return new[] { p[0] / Th[0], Validated(s, id) / 2f, Mathf.Min(p[1] / Th[1], p[2] / Th[2]), p[3] / Th[3], p[4] / Th[4], p[5] / Th[5], Cash(s, id) / (2f * TrainCost(s, id)) };
+        }
+        public static bool Ready(GameState s, int id) { foreach (var c in Conds(s, id)) if (c < .999f) return false; return true; }
+        static float Quality(GameState s, int id, System.Random r)
+        {
+            var p = Pillars(s, id);
+            float q = Mathf.Pow(p[0] / Th[0], .35f) * Mathf.Pow(p[1] / Th[1], .2f) * Mathf.Pow(p[2] / Th[2], .15f) * Mathf.Pow(p[3] / Th[3], .1f) * Mathf.Pow(p[4] / Th[4], .2f);
+            return q * (1f + .08f * Research.Gauss(r));
+        }
+        static float Qe(GameState s, AiCo a) { float yrs = s.aiw.revolution ? (Game.Month - s.aiw.month) / 12f : 0; return a.quality / (1f + .08f * yrs); }   // expectations rise: stale models lose ground
+
+        // ---------- history / community ----------
+        static void Hist(GameState s, string text) { s.aiw.history.Insert(0, Game.MonthStr(Game.Month) + ": " + text); Game.Say(text); Pulse.News(text); }
+        static string Pct(float v) { return Mathf.Round(v * 100f).ToString("0"); }
+        static void Chorus(GameState s, System.Random r, string ev, string who, string prod, float x)
+        {
+            switch (ev)
+            {
+                case "release": Pulse.Voice("Tech Journalist", who + " launched " + prod + " (" + Strat[Get(s, FindId(s, who)).strategy] + "). Everyone is watching to see who signs up.", .2f); break;
+                case "revolution":
+                    Pulse.Voice("Tech Journalist", "A startup-sized idea just changed the way people use computers: " + prod + " from " + who + " passed " + Mathf.Round(x / 1000f) + "k users.", .6f);
+                    Pulse.Voice("Developer", "Developers debate whether AI will transform software development. " + prod + " already writes half my boilerplate.", .4f);
+                    Pulse.Voice("Investor", "Major technology companies are announcing competing AI projects. Capital is flooding into AI infrastructure.", .5f);
+                    Pulse.Voice("AI Researcher", "The architecture behind " + prod + " is not secret anymore. Expect every lab to chase it.", .3f); break;
+                case "shortage":
+                    Pulse.Voice("Gamer", "GPU demand is skyrocketing after the public AI launch. Graphics cards cost " + Pct(x - 1f) + "% more than last year.", -.6f);
+                    Pulse.Voice("Hardware Enthusiast", "Accelerator allocation is sold out for months. Memory prices are climbing too.", -.3f);
+                    Pulse.Voice("Investor", "Chipmakers are the real winners of the AI boom.", .4f); break;
+                case "cost": Pulse.Voice("Business Owner", "AI infrastructure costs are becoming a major concern. Our API bill doubled and electricity is up " + Pct(x - 1f) + "%.", -.4f); break;
+                case "outage": Pulse.Voice("Consumer", prod + " is down again. " + who + " clearly can't keep up with demand.", -.5f); break;
+                case "open": Pulse.Voice("AI Researcher", who + " released the weights of " + prod + ". A gift to the open community.", .6f); Pulse.Voice("Developer", "Running " + prod + " locally at last. Now everyone can build on it.", .5f); break;
+                case "wave": Pulse.Voice("Tech Journalist", "A new chapter: " + prod + " is emerging, led by " + who + ".", .4f); Pulse.Voice("Consumer", "Everything I use now has " + prod.ToLower() + " built in.", .3f); break;
+                case "sunset": Pulse.Voice("Investor", who + " is shutting down " + prod + " after months of losses. AI is not a free lunch.", -.4f); break;
+            }
+        }
+        static int FindId(GameState s, string name) { if (name == s.company) return -1; var c = s.comps.Find(x => x.name == name); return c != null ? c.id : -1; }
+
+        // ---------- player actions ----------
+        static string Spend(GameState s, float cost) { if (s.cash < cost) return "Not enough cash"; s.cash -= cost; Game.Notify(); return null; }
+        public static float DataCost(GameState s) { return 250000f * (1f + .4f * s.me.dataBuys); }
+        public static string BuyData(GameState s) { var e = Spend(s, DataCost(s)); if (e == null) { s.me.inv[1] += .15f; s.me.dataBuys++; } return e; }
+        public static string BuildCluster(GameState s) { var e = Spend(s, ClusterCost); if (e == null) s.me.units++; return e; }
+        public static string BuildServers(GameState s) { var e = Spend(s, ServerCost); if (e == null) s.me.servers++; return e; }
+        public static string StartTraining(GameState s, int id)
+        {
+            var a = Get(s, id); if (a.stage == 1 || a.trainLeft > 0) return "Training already running"; if (a.stage == 0 && !Ready(s, id)) return "Breakthrough conditions are not met";
+            float c = TrainCost(s, id); if (Cash(s, id) < c) return "Not enough cash for a training run";
+            if (id < 0) s.cash -= c; else s.comps[id].cash -= c;
+            a.trainLeft = TrainMonths(Pillars(s, id)[2]); if (a.stage == 0) a.stage = 1; a.lastTrain = Game.Month; Game.Notify(); return null;
+        }
+        public static string Release(GameState s, int id)
+        {
+            var a = Get(s, id); if (a.stage != 2) return "No trained model to release"; if (string.IsNullOrWhiteSpace(a.name)) return "Give the product a name";
+            a.stage = 3; a.releaseMonth = Game.Month; a.loss = 0; a.users = new float[3]; a.buzz = 0; Hist(s, Name(s, id) + " released " + a.name + " (" + Strat[a.strategy] + ").");
+            Chorus(s, new System.Random(Game.Month), "release", Name(s, id), a.name, 0); if (a.strategy == 5) Chorus(s, new System.Random(1), "open", Name(s, id), a.name, 0);
+            Game.Notify(); return null;
+        }
+        public static void Sunset(GameState s, int id) { var a = Get(s, id); if (a.stage != 3) return; a.stage = 2; a.users = new float[3]; a.buzz = 0; Hist(s, Name(s, id) + " shut down " + a.name + "."); Chorus(s, null, "sunset", Name(s, id), a.name, 0); Game.Notify(); }
+
+        // ---------- monthly simulation ----------
+        public static float Cap(GameState s, int id) { var a = Get(s, id); return Mathf.Max(5000f, (a.servers + .4f * a.units) * 80000f * (1f + .4f * Pillars(s, id)[5])); }
+
+        public static void Month(GameState s, System.Random r, out float pRev, out float pCost)
+        {
+            var w = s.aiw; pRev = pCost = 0; var ids = Ids(s).ToList();
+            // global compute market: demand from every company's clusters vs. a slowly growing, lagging supply
+            w.demand = ids.Sum(i => Get(s, i).units + .8f * Get(s, i).servers); w.supply += w.supply * .012f + Mathf.Max(0, w.demand * 1.1f - w.supply) * .05f; w.shortage = w.demand / w.supply;
+            float elec = 1f + .3f * Mathf.Clamp(w.shortage, 0, 2);
+            foreach (int id in ids)
+            {
+                var a = Get(s, id); float opex = (a.units * 30000f + a.servers * 12000f) * elec + (a.stage == 3 && a.devTools ? 30000f : 0);
+                float rent = a.stage == 1 ? 0 : a.units * .85f * ClusterCost * Mathf.Clamp(.02f * Mathf.Pow(Mathf.Max(.2f, w.shortage), 1.2f), .008f, .09f);
+                if (id < 0) { pRev += rent; pCost += opex; } else s.comps[id].cash += rent - opex;
+                if (a.trainLeft > 0 && --a.trainLeft <= 0) Finish(s, id, r);
+            }
+            foreach (var c in s.comps.ToList()) if (Corp.Alive(c)) Rival(s, c, r);
+            Serve(s, r, ref pRev, ref pCost);
+            World(s, r);
+        }
+
+        static void Finish(GameState s, int id, System.Random r)
+        {
+            var a = Get(s, id); float q = Quality(s, id, r); a.trainLeft = 0; string who = Name(s, id);
+            if (q >= .9f) { bool first = a.stage == 1; if (first) a.stage = 2; a.quality = Mathf.Max(a.quality, q); a.gen++; if (id < 0) { Game.Say(first ? "Training complete: quality " + q.ToString("0.00") + ". Choose a release strategy in AI Lab." : "Next-gen model ready: quality " + a.quality.ToString("0.00")); Pulse.News(who + " finished training a " + (q > 1.2f ? "remarkable" : "capable") + " model."); } }
+            else { a.stage = a.stage == 1 ? 0 : a.stage; a.inv[0] += .1f; if (id < 0) { Game.Say("Training run underperformed (" + q.ToString("0.00") + "). The lessons raised your architecture knowledge; retry when ready."); Pulse.News(who + " reported a failed training run."); } }
+        }
+
+        // rival decisions: invest, train, release, adapt, refresh
+        static void Rival(GameState s, Competitor c, System.Random r)
+        {
+            var a = c.ai; int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; int m = Game.Month;
+            float extra = a.startup && a.stage == 0 ? Mathf.Max(0, c.cash) * .03f : 0; c.cash -= extra;
+            float budget = Mathf.Min(c.rdSpend * ShareOf(s, c), Mathf.Max(0, c.cash) * .25f) * CostScale + extra;
+            if (budget > 0 && (a.stage == 0 || a.overload > .1f || a.stage == 3)) Invest(s, c, budget, r);
+            if (a.stage == 0 && Ready(s, c.id) && r.NextDouble() < .5) StartTraining(s, c.id);
+            else if (a.stage == 2)
+            {
+                bool wait = !w.revolution && ((ar == 4 && m < 60) || (ar == 0 && a.quality < 1.2f) || (ar == 1 && a.quality < 1.05f));
+                if (!wait)
+                {
+                    a.strategy = ar == 3 ? (w.revolution ? 1 : (r.NextDouble() < .25 ? 5 : 0)) : ar == 2 ? 1 : ar == 1 ? 2 : ar == 0 ? (w.revolution && r.NextDouble() < .4 ? 5 : 4) : (w.revolution ? 1 : 3);
+                    a.audience = a.strategy == 4 ? 1 : a.strategy == 3 ? 2 : 0; a.avail = 2; a.api = a.strategy >= 3; a.devTools = ar != 0; a.limit = .6f; a.price = new[] { 0f, 20f, 20f, 20f, 20f, 0f }[a.strategy] * (ar == 1 ? 1.4f : 1f);
+                    a.name = c.name.Split(' ')[0] + " " + Suffix[(c.id + a.gen) % Suffix.Length]; Release(s, c.id);
+                }
+            }
+            else if (a.stage == 3)
+            {
+                float profit = a.rev - a.cost; a.loss = profit < 0 ? a.loss + 1 : 0;
+                if (a.loss >= 6 && a.strategy < 2) { a.strategy = 2; a.price = 20; a.loss = 0; }
+                else if (a.loss >= 12 && a.strategy != 5) { Sunset(s, c.id); a.loss = 0; }
+                else if (m - a.lastTrain >= 24 && a.trainLeft <= 0 && c.cash > TrainCost(s, c.id) * 4 && r.NextDouble() < .15) StartTraining(s, c.id);
+            }
+        }
+
+        static void Invest(GameState s, Competitor c, float budget, System.Random r)
+        {
+            var a = c.ai; var p = Pillars(s, c.id); var wt = new float[6]; float sum = 0; float openBoost = s.aiw.revolution && s.comps.Any(x => x.ai.stage == 3 && x.ai.strategy == 5) ? 1.15f : 1f;
+            for (int k = 0; k < 6; k++)
+            {
+                wt[k] = Mathf.Max(.02f, Th[k] * 1.15f - p[k]) * ((a.path == 0 && (k == 2 || k == 5)) || (a.path == 1 && k == 1) || (a.path == 2 && (k == 0 || k == 3 || k == 4)) ? 1.4f : 1f);
+                if (a.stage == 2 || a.overload > .05f) wt[k] *= k == 5 ? 4f : .2f; sum += wt[k];
+            }
+            a.valid += budget / 6e6f;
+            for (int k = 0; k < 6; k++)
+            {
+                float sp = budget * wt[k] / sum * a.eff * openBoost / (1f + .3f * p[k]);
+                switch (k) { case 0: a.inv[0] += sp / 55e6f; break; case 1: a.inv[1] += sp / 45e6f; break; case 2: a.units += sp / ClusterCost; break; case 3: a.inv[3] += sp / 45e6f; break; case 4: a.inv[4] += sp / 40e6f; break; default: a.servers += sp / ServerCost; break; }
+            }
+        }
+
+        // appeal of one released model per customer segment (consumers, developers, enterprises)
+        static float[] Appeal(GameState s, int id, AiCo m)
+        {
+            float q = Qe(s, m), dist = new[] { .35f, .65f, 1f }[m.avail] * (id < 0 ? .5f + .5f * s.brand / 100f : .5f + Mathf.Min(.5f, s.comps[id].reach * 4f));
+            float lim = .6f + .4f * m.limit, rel = 1f / (1f + 1.5f * m.overload); var ap = new float[3]; var T = Acc[m.strategy];
+            for (int k = 0; k < 3; k++)
+            {
+                float dev = k == 1 ? ((m.strategy >= 4 || m.api ? 1f : .35f) * (m.devTools ? 1.25f : 1f)) : 1f;
+                ap[k] = Mathf.Pow(q, 3f) * T[k] * dev * Ease[m.strategy] * lim * dist * rel / (1f + Mathf.Pow(m.price * PriceMul[k] / PriceRef[k], 1.6f)) * AudM[m.audience][k];
+            }
+            return ap;
+        }
+        static float Pool(GameState s, int k)
+        {
+            var w = s.aiw.wave; float v = PoolBase[k] * (1f + .05f * Calc.Yrs(s));
+            return k == 0 ? v * (w[1] ? 1.6f : 1f) * (w[4] ? 1.3f : 1f) : k == 1 ? v * (w[2] ? 1.5f : 1f) : v * (w[2] ? 2.5f : 1f);
+        }
+        static float Interest(GameState s, AiCo a) { float i = .02f + .98f * a.buzz / (a.buzz + 6f); return s.aiw.revolution ? Mathf.Max(i, .55f * s.aiw.hype) : i; }
+
+        static void Serve(GameState s, System.Random r, ref float pRev, ref float pCost)
+        {
+            var live = Ids(s).Where(i => Get(s, i).stage == 3).ToList(); if (live.Count == 0) return;
+            var ap = live.ToDictionary(i => i, i => Appeal(s, i, Get(s, i))); var tot = new float[3]; foreach (var kv in ap) for (int k = 0; k < 3; k++) tot[k] += kv.Value[k];
+            float elec = 1f + .3f * Mathf.Clamp(s.aiw.shortage, 0, 2); var w = s.aiw;
+            foreach (int id in live)
+            {
+                var a = Get(s, id); float interest = Interest(s, a);
+                for (int k = 0; k < 3; k++) a.users[k] += (Pool(s, k) * interest * ap[id][k] / (tot[k] + .6f) - a.users[k]) * .35f;
+                float load = a.users[0] + 8f * a.users[1] + 150f * a.users[2], cap = Cap(s, id);
+                if (load > cap) { float f = cap / load; for (int k = 0; k < 3; k++) a.users[k] *= f; a.overload = Mathf.Lerp(a.overload, load / cap - 1f, .5f); } else a.overload *= .6f;
+                float arpuMul = w.wave[3] ? 1.6f : 1f, ent = a.users[2] * a.price * 75f * EntPay[a.strategy] * arpuMul;
+                a.rev = a.users[0] * ConsConv[a.strategy] * a.price + a.users[1] * a.price * 3f * DevPay[a.strategy] + ent;
+                var p = Pillars(s, id); a.cost = (a.users[0] + 6f * a.users[1] + 120f * a.users[2]) * 1.8f / (1f + .6f * (p[3] + p[5]) / 2f) * (.4f + .6f * a.limit) * CostMul[a.strategy] * elec;
+                float lu = a.users[0] + 3f * a.users[1] + 20f * a.users[2]; a.buzz = a.buzz * .9f + lu / 4e4f * Att[a.strategy] * Qe(s, a) * .1f;
+                if (id < 0) { pRev += a.rev; pCost += a.cost; } else s.comps[id].cash += a.rev - a.cost;
+                if (a.overload > .3f && (Game.Month + id + 1) % 6 == 0) Chorus(s, r, "outage", Name(s, id), a.name, 0);
+                if (!w.revolution && a.buzz >= 10f && lu >= 150000f && Game.Month - a.releaseMonth >= 2) Trigger(s, r, id, lu);
+            }
+        }
+
+        static void Trigger(GameState s, System.Random r, int id, float users)
+        {
+            var w = s.aiw; var a = Get(s, id); w.revolution = true; w.pioneer = id; w.month = Game.Month; w.pioneerName = Name(s, id); w.product = a.name; w.hype = 1f; w.wave[0] = true; w.waveMonth = Game.Month;
+            Hist(s, "THE GENERATIVE AI REVOLUTION: " + w.pioneerName + "'s " + a.name + " (" + Strat[a.strategy] + ") reached " + Mathf.Round(users / 1000f) + "k active users. The industry will never be the same.");
+            Chorus(s, r, "revolution", w.pioneerName, a.name, users); if (id < 0) s.brand = Mathf.Min(100, s.brand + 15);
+        }
+
+        // hype, waves, price/demand effects of the AI boom, long-term evolution
+        static void World(GameState s, System.Random r)
+        {
+            var w = s.aiw; var live = Ids(s).Where(i => Get(s, i).stage == 3).ToList(); int m = Game.Month;
+            float loc = live.Count > 0 ? live.Max(i => Interest(s, Get(s, i))) : 0; w.hype = w.revolution ? Mathf.Max(w.hype * .97f, loc * .9f) : loc * .6f;
+            if (w.revolution)
+            {
+                Func<bool> gap = () => m - w.waveMonth >= 9;   // adoption needs time to spread between waves
+                // new waves emerge from real capability: no calendar unlocks
+                Func<Func<int, float>, float> best = f => live.Count == 0 ? 0 : live.Max(f); Func<int, float[]> P = i => Pillars(s, i);
+                Func<Func<int, float>, int> lead = f => live.OrderByDescending(f).First();
+                if (gap() && !w.wave[1] && best(i => Mm(s, i)) >= 1f) Emerge(s, r, 1, lead(i => Mm(s, i)));
+                if (gap() && !w.wave[2] && w.wave[1] && best(i => Mathf.Sqrt(P(i)[0] * P(i)[4])) >= 1.15f && live.Sum(i => Get(s, i).users[2]) >= 1500) Emerge(s, r, 2, lead(i => Mathf.Sqrt(P(i)[0] * P(i)[4])));
+                if (gap() && !w.wave[3] && w.wave[2] && best(i => Agent(s, i)) >= 1.3f && live.Sum(i => Get(s, i).users[1]) >= 40000) Emerge(s, r, 3, lead(i => Agent(s, i)));
+                if (gap() && !w.wave[4] && w.wave[3] && best(i => P(i)[3]) >= 1.2f && DeviceBest(s) >= 1.15f) Emerge(s, r, 4, lead(i => P(i)[3]));
+            }
+            if (w.revolution && w.shortage > 1.15f && m - w.lastNews >= 6) { w.lastNews = m; Chorus(s, r, "shortage", w.pioneerName, "", w.gpuIdx); if (w.shortage > 1.4f) Chorus(s, r, "cost", "", "", 1f + .3f * Mathf.Clamp(w.shortage, 0, 2)); }
+            // price and demand pressure on the consumer hardware market
+            s.mods.RemoveAll(x => x.ai); float h = Hype(s), pull = Mathf.Clamp(w.shortage, 0, 2.5f) * h, tight = Mathf.Clamp(w.shortage - .8f, 0, 2) * h;
+            Action<string, float> M = (k, v) => { if (Mathf.Abs(v - 1f) > .005f) s.mods.Add(new Modifier { key = k, value = v, monthsLeft = 2, ai = true }); };
+            M("demand1", 1f + .45f * pull); M("demand2", 1f + .35f * pull); M("demand3", 1f + .25f * pull); M("demand0", 1f + .12f * pull); M("demand5", 1f + .12f * pull);
+            if (w.wave[4]) { M("demand6", 1.2f); M("demand7", 1.2f); }
+            M("fab", 1f + .25f * tight); M("mem", 1f + .35f * tight); M("salary", w.revolution ? 1f + .5f * h : 1f); w.gpuIdx = Calc.Mod(s, "fab") * Calc.Mod(s, "demand1");
+        }
+
+        static void Emerge(GameState s, System.Random r, int k, int id) { s.aiw.wave[k] = true; s.aiw.waveMonth = Game.Month; Hist(s, Wave[k] + " emerges, led by " + Name(s, id) + "."); Chorus(s, r, "wave", Name(s, id), Wave[k], 0); }
+        public static float Mm(GameState s, int id) { var p = Pillars(s, id); return .4f * p[0] + .3f * p[1] + .3f * Lv(s, id, Domain.Optics, P.Perf) * 2f; }
+        public static float Agent(GameState s, int id) { var p = Pillars(s, id); return (p[0] + 1.25f * p[4] + 1.25f * p[5]) / 3.5f; }
+        static float DeviceBest(GameState s)
+        {
+            float y = Calc.Yrs(s), b = 0; foreach (var p in Market.InCat(s, (int)Cat.Phone, null).Concat(Market.InCat(s, (int)Cat.Laptop, null))) b = Mathf.Max(b, p.st.eff / Calc.EffRef(1, y)); return b;
+        }
+        // on-device AI: once AI Everywhere emerges, efficient phones and laptops are more attractive
+        public static float Device(GameState s, Product p, int seg) { return s.aiw.wave[4] && (p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop) ? Mathf.Clamp(.3f * Market.Q(p.st.eff, Calc.EffRef(seg, Calc.Yrs(s))), -.3f, .5f) : 0f; }
+
+        // eight separate leaderboards; there is no universal score
+        public static List<KeyValuePair<int, float>> Rank(GameState s, int cat)
+        {
+            var res = new List<KeyValuePair<int, float>>(); float y = Calc.Yrs(s);
+            foreach (int id in Ids(s))
+            {
+                var a = Get(s, id); var p = Pillars(s, id); float v = 0;
+                switch (cat)
+                {
+                    case 0: v = p[0] * (a.quality > 0 ? a.quality : .7f); break; case 1: v = p[3]; break; case 2: v = p[5]; break; case 3: v = Mm(s, id); break;
+                    case 4: { var gp = id < 0 ? s.products.Where(x => x.cat == (int)Cat.GPU && x.state == (int)PState.OnMarket) : s.comps[id].products.Where(x => x.cat == (int)Cat.GPU); v = gp.Select(x => x.st.perf / Calc.PerfRef(1, y)).DefaultIfEmpty(0).Max(); break; }
+                    case 5: v = a.units + .8f * a.servers; break; case 6: v = a.users[1]; break; default: v = a.rev; break;
+                }
+                res.Add(new KeyValuePair<int, float>(id, v));
+            }
+            return res.OrderByDescending(x => x.Value).ToList();
+        }
+
+        public static void Absorb(Competitor buyer, Competitor t)
+        {
+            var b = buyer.ai; var a = t.ai; for (int k = 0; k < 6; k++) b.inv[k] = Mathf.Max(b.inv[k], .8f * a.inv[k]); b.units += .5f * a.units; b.servers += .5f * a.servers; b.eff = Mathf.Max(b.eff, .9f * a.eff); b.valid = Mathf.Max(b.valid, a.valid);
+            if (a.stage >= 2 && b.stage < 2) { b.stage = 2; b.quality = a.quality * .9f; } t.ai = new AiCo();
+        }
+
+        // yearly: funding for promising startups, architecture breakthroughs, power and data bottlenecks
+        public static void Year(GameState s, System.Random r)
+        {
+            foreach (var c in s.comps) if (Corp.Alive(c) && c.ai.startup && c.ai.stage == 0 && c.ai.eff > 1.3f && c.cash < 3e7f) c.cash += 5e6f * c.ai.eff;
+            if (!s.aiw.revolution) return;
+            var live = Ids(s).ToList(); var lead = live.OrderByDescending(i => Pillars(s, i)[3]).First(); Get(s, lead).inv[0] += .1f;
+            Hist(s, Name(s, lead) + " unveiled a more efficient model architecture.");
+        }
+    }
+}

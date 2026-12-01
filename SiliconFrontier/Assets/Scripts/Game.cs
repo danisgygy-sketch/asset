@@ -48,7 +48,7 @@ namespace SF
             e.skill = Mathf.Clamp(25 + 40f * (float)r.NextDouble() + bonus, 15, 95);
             for (int i = 0; i < 8; i++) e.dom[i] = Mathf.Clamp(10 + 30f * (float)r.NextDouble() + bonus * .5f, 5, 90);
             if (d == Dept.RnD) { e.dom[r.Next(8)] += 25; e.dom[r.Next(8)] += 15; for (int i = 0; i < 8; i++) e.dom[i] = Mathf.Min(100, e.dom[i]); }
-            e.salary = Mathf.Round((3000 + e.skill * 50 + (d == Dept.RnD ? 1500 : 0)) / 50f) * 50f;
+            e.salary = Mathf.Round((3000 + e.skill * 50 + (d == Dept.RnD ? 1500 : 0)) * (S != null ? Calc.Mod(S, "salary") : 1f) / 50f) * 50f;
             return e;
         }
 
@@ -301,10 +301,11 @@ namespace SF
                     float cost = p.inventory * p.st.cost * .3f + .1f * p.devCost; S.cash -= cost; recall += cost; S.rep = Mathf.Max(0, S.rep - 8); p.defects = 0; Pulse.Recall(p); Say("RECALL: " + p.name + " had defects. Cost " + Money(cost) + ", reputation -8");
                 }
             Pulse.Month(S, r);
+            float aiRev, aiCost; Ai.Month(S, r, out aiRev, out aiCost); S.cash += aiRev; rep.revenue += aiRev;
             // costs
             foreach (var e in S.staff) rep.salaries += e.salary;
             rep.upkeep += 15000f * S.labLevel + 8000f * S.officeLevel + 5f * S.capacity + .01f * invVal;
-            rep.marketing = S.marketing;
+            rep.upkeep += aiCost; rep.marketing = S.marketing;
             float interest = 0; foreach (var l in new List<Loan>(S.loans)) { float pr = l.amount / l.monthsLeft; interest += l.amount * l.rate; S.cash -= pr; l.amount -= pr; if (--l.monthsLeft <= 0) S.loans.Remove(l); }
             rep.interest = interest;
             foreach (var pa in S.partners) { S.cash -= pa.fee; rep.rd += pa.fee; S.knowledge[pa.domain] += 4f; pa.monthsLeft--; }
@@ -343,6 +344,14 @@ namespace SF
 
         static void GenOffers(System.Random r)
         {
+            if (S.aiw.revolution && S.deals.FindAll(d => d.kind == 3 && !d.active).Count < 2 && r.NextDouble() < .35 + .3 * S.aiw.hype)
+            {
+                // AI labs buying hardware: priced off the simulated compute shortage, sized for the player's stage
+                int cat = new[] { 1, 1, 2, 3, 0 }[r.Next(5)]; float y = Calc.Yrs(S), mp = Calc.PerfRef(1, y) * (.8f + .5f * (float)r.NextDouble());
+                float price = Defs.C[cat].priceRef * (1f + .35f * Mathf.Clamp(S.aiw.shortage, 0, 2)) * (1f + (mp / Calc.PerfRef(1, y) - 1f) * .5f); int qty = (int)(Mathf.Round((1500 + r.Next(5000)) * (1f + S.stage) / 100f) * 100f);
+                var labs = S.comps.FindAll(c => Corp.Alive(c) && c.ai.stage >= 1); string client = labs.Count > 0 ? labs[r.Next(labs.Count)].name + " AI Lab" : "Frontier AI Lab";
+                S.deals.Add(new Deal { id = S.nextId++, kind = 3, client = client, cat = cat, qty = qty, minPerf = Mathf.Round(mp), price = Mathf.Round(price), penalty = Mathf.Round(qty * price * .1f), dueMonth = Month + 3 });
+            }
             int open = S.deals.FindAll(d => !d.active).Count;
             if (open < 3 && r.NextDouble() < (S.focus == 3 ? .7 : .4))
             {

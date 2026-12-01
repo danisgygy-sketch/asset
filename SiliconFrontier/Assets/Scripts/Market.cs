@@ -26,7 +26,7 @@ namespace SF
             float rr = K.SegRel[seg]; var w = K.SegW[seg];
             float ratio = p.st.perf / Calc.PerfRef(seg, y);
             q = w[0] * Q(p.st.perf, Calc.PerfRef(seg, y)) + w[1] * Q(p.st.feat, Calc.FeatRef(seg, y)) + w[2] * Q(p.st.eff, Calc.EffRef(seg, y))
-                + w[3] * Q(Calc.Rel(p), rr) - K.SegEl[seg] * Q(p.price, Calc.PriceRef(p.cat, seg)) + .4f * (rep - 50f) / 50f + p.hype;
+                + w[3] * Q(Calc.Rel(p), rr) - K.SegEl[seg] * Q(p.price, Calc.PriceRef(p.cat, seg)) + .4f * (rep - 50f) / 50f + p.hype + Ai.Device(s, p, seg);
             q = Mathf.Clamp(q, -3f, 3f);
             float a = Mathf.Exp(2.2f * q);
             if (ratio < .55f) a *= Mathf.Pow(ratio / .55f, 4f);
@@ -124,7 +124,7 @@ namespace SF
                 int ni = r.Next(names.Count); var c = new Competitor { id = i, name = names[ni], arch = i }; names.RemoveAt(ni);
                 for (int d = 0; d < 8; d++) c.lvl[d] = (.1f + .25f * (float)r.NextDouble()) * (i == 2 ? 1.3f : 1f);
                 for (int p = 0; p < 6; p++) c.bias[p] = ArchBias[i][p] * (.9f + .2f * (float)r.NextDouble());
-                c.reach = new[] { .3f, .14f, .1f, .2f, .12f }[i] * .12f * (.9f + .2f * (float)r.NextDouble()); Corp.InitFinance(c, 15e6f);
+                c.reach = new[] { .3f, .14f, .1f, .2f, .12f }[i] * .12f * (.9f + .2f * (float)r.NextDouble()); Corp.InitFinance(c, 15e6f); Ai.Init(c, r, false);
                 s.comps.Add(c);
                 foreach (int cat in Covers[i]) { var p = Design(s, c, cat, r); p.launchMonth = -r.Next(0, 10); c.products.Add(p); }
             }
@@ -160,7 +160,7 @@ namespace SF
         public static Competitor NewEntrant(GameState s, System.Random r)
         {
             var used = new System.Collections.Generic.HashSet<string>(); foreach (var x in s.comps) used.Add(x.name); string nm = null; foreach (var n in EntrantNames) if (!used.Contains(n)) { nm = n; break; } if (nm == null) nm = "Startup " + s.comps.Count;
-            int a = r.Next(5); var c = new Competitor { id = s.comps.Count, name = nm, arch = a, reach = .02f, bornMonth = s.day / 30 }; Corp.InitFinance(c, 8e6f);
+            int a = r.Next(5); var c = new Competitor { id = s.comps.Count, name = nm, arch = a, reach = .02f, bornMonth = s.day / 30 }; Corp.InitFinance(c, 8e6f); Ai.Init(c, r, true);
             for (int d = 0; d < 8; d++) { float avg = 0; int n = 0; foreach (var x in s.comps) if (Corp.Alive(x)) { avg += x.lvl[d]; n++; } c.lvl[d] = (n > 0 ? avg / n : .3f) * .7f + .1f * (float)r.NextDouble(); }
             for (int p = 0; p < 6; p++) c.bias[p] = ArchBias[a][p] * (.9f + .2f * (float)r.NextDouble());
             s.comps.Add(c); int k = 0; foreach (int cat in Covers[a]) if (k++ < 3) { var p = Design(s, c, cat, r); p.launchMonth = s.day / 30; c.products.Add(p); }

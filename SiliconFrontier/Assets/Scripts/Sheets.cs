@@ -187,7 +187,7 @@ namespace SF
                     foreach (var dl in S.deals.ToList())
                     {
                         var dd = dl; var cd = Card(c); var r = HRow(cd, 80); W.Icon(r, Ico.Cat[dl.cat], W.Yellow, 64); var t = W.Label(r, dl.client.ToUpper() + "  " + N(dl.qty) + " " + Defs.C[dl.cat].name.ToUpper(), 28); U.LE(t, -1, -1, 1);
-                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24); if (dl.kind > 0) Small(cd, (dl.kind == 1 ? "GOVERNMENT TENDER: reputation +6 on completion, harsher penalty" : "RETAIL CHAIN: " + Game.Money(dl.advance) + " paid upfront (refunded if you fail), brand +4") + " · early delivery bonus +8%", W.Yellow);
+                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24); if (dl.kind > 0) Small(cd, (dl.kind == 3 ? "AI LAB ORDER: priced from the live compute shortage" : dl.kind == 1 ? "GOVERNMENT TENDER: reputation +6 on completion, harsher penalty" : "RETAIL CHAIN: " + Game.Money(dl.advance) + " paid upfront (refunded if you fail), brand +4") + " · early delivery bonus +8%", W.Yellow);
                         Small(cd, "$" + dl.price.ToString("0") + "/unit · min perf " + dl.minPerf.ToString("0") + " · penalty " + Game.Money(dl.penalty));
                         if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Good, 70, () => Game.AcceptDeal(dd), 30); }
                         else
