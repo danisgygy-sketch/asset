@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+
+namespace SF
+{
+    public class PickTag : MonoBehaviour { public string key; }
+
+    // The 3D technology campus: layout, fixed-angle isometric camera (pan / pinch-zoom / bounds), selection, living props.
+    public class Campus : MonoBehaviour
+    {
+        public static Campus I; public static Camera Cam; public static string Selected = ""; public static event Action<string> OnSelect;
+        public static Vector3 P(double px, double py, double h = 0) { return new Vector3((float)-px, (float)h, (float)-py); }   // plan (east, north) -> Unity (Blender->Unity maps x,y to -x,-z)
+
+        Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
+        float size = 16f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(0, 0, 1f); int builtStage = -1; float builtStaff = -1;
+        Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
+        class Agent { public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
+        readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
+
+        // input
+        Vector2 dragLast; bool dragging, startedOnUI; float pressT; Vector2 pressPos; float pinchLast;
+
+        public static void Init()
+        {
+            if (I != null) return; var g = new GameObject("Campus"); I = g.AddComponent<Campus>(); I.Setup();
+        }
+
+        void Setup()
+        {
+            var cg = new GameObject("MainCamera"); cg.tag = "MainCamera"; Cam = cg.AddComponent<Camera>(); Cam.orthographic = true; Cam.orthographicSize = size; Cam.nearClipPlane = .5f; Cam.farClipPlane = 220f;
+            Cam.clearFlags = CameraClearFlags.SolidColor; Cam.backgroundColor = U.Hex("CFDDEA"); cg.transform.SetParent(transform, false);
+            var lg = new GameObject("Sun"); lg.transform.SetParent(transform, false); lg.transform.rotation = Quaternion.Euler(52, 80, 0);
+            var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.25f; l.color = new Color(1f, .96f, .9f); l.shadows = LightShadows.Soft; l.shadowStrength = .72f; l.shadowBias = .04f; l.shadowNormalBias = .4f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight; RenderSettings.ambientSkyColor = U.Hex("F2F4F6"); RenderSettings.ambientEquatorColor = U.Hex("C5D2E0"); RenderSettings.ambientGroundColor = U.Hex("8C9BAD");
+            RenderSettings.fog = false; Build(); ApplyCam();
+        }
+
+        // ---------------- layout ----------------
+        GameObject Put(string model, double px, double py, double h = 0, double yawDeg = 0, Transform parent = null, double scale = 1.0)
+        {
+            var go = CampusLibrary.Make(model, parent != null ? parent : root); if (go == null) { Debug.LogWarning("missing model " + model); return null; }
+            go.transform.position = P(px, py, h); go.transform.rotation = Quaternion.Euler(0, (float)yawDeg, 0) * go.transform.rotation; go.transform.localScale = Vector3.one * (float)scale; return go;
+        }
+
+        void Pickable(string key, GameObject go, double padd = 0)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); float pad = (float)padd; b.Expand(new Vector3(pad, 0, pad)); bounds[key] = b;
+            var c = new GameObject("Pick_" + key); c.transform.SetParent(go.transform.parent, true); c.transform.position = b.center; var bc = c.AddComponent<BoxCollider>(); bc.size = b.size; c.AddComponent<PickTag>().key = key;
+        }
+
+        public void Build()
+        {
+            if (root != null) Destroy(root.gameObject); bounds.Clear(); anims.Clear(); spinners.Clear(); agents.Clear(); vans.Clear();
+            root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0;
+            // island base + plots
+            var bs = Put("plot_plaza", 0, 0, -.55f); bs.transform.localScale = new Vector3(4.18f, 2.6f, 3.0f);
+            string[] pk = { "lab", "hq", "studio", "park", "sign", "factory" }; float[,] pp = { { -20, 10 }, { 0, 10 }, { 20, 10 }, { -20, -10 }, { 0, -10 }, { 20, -10 } };
+            for (int i = 0; i < 6; i++) Put(pk[i] == "park" ? "plot_grass" : "plot_plaza", pp[i, 0], pp[i, 1], 0);
+            for (int x = -30; x <= 30; x += 4) Put(Mathf.Abs(x) == 10 ? "road_cross" : "road_straight", x, 0);
+            foreach (int sx in new[] { -10, 10 }) for (int y = -20; y <= 20; y += 4) if (y != 0) Put("road_straight", sx, y, 0, 90);
+            // buildings
+            var hq = Put(stage >= 3 ? "hq_l3" : stage >= 2 ? "hq_l2" : "hq_l1", 0, 10); Pickable("hq", hq, .5); anims["hq"] = hq.GetComponent<PartAnim>();
+            var lab = Put("lab", -20, 10); Pickable("lab", lab, .5); anims["lab"] = lab.GetComponent<PartAnim>();
+            var studio = Put("studio", 20, 10); Pickable("studio", studio, .5); anims["studio"] = studio.GetComponent<PartAnim>();
+            var fac = Put("factory", 20, -10); Pickable("factory", fac, .5); anims["factory"] = fac.GetComponent<PartAnim>();
+            foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) { var pm = CampusLibrary.Make(t.name.Substring(5), root); if (pm != null) { pm.transform.position = t.position; pm.transform.localScale = Vector3.one * .42f; spinners.Add(pm.transform); } }
+            var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
+            // park
+            Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
+            Put("bench", -20, -5.2, 0, 0); Put("bench", -20, -14.8, 0, 180); Put("bench", -24.6, -10, 0, 90); Put("bench", -15.4, -10, 0, 270); foreach (var q in new[] { new Vector2(-24, -7), new Vector2(-16, -13), new Vector2(-24, -13) }) Put("bush", q.x, q.y);
+            // sign plaza + hq plaza
+            Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); Put("planter", -3.4, -6.4, 0, 0); Put("planter", 3.4, -6.4, 0, 0); Put("tree_a", -7, -16.5); Put("tree_a", 7, -16.5); Put("tree_b", -7, -4); Put("tree_b", 7, -4);
+            Put("planter", -3.6, 4.2); Put("planter", 3.6, 4.2); Put("tree_a", -7, 16.5); Put("tree_a", 7, 16.5); Put("tree_b", -7.2, 4); Put("tree_b", 7.2, 4);
+            Put("tree_a", -27, 16.5); Put("tree_b", -27, 3.5); Put("tree_a", 27, 16.5); Put("tree_b", 12.8, 4); Put("tree_b", 27, -16.5); Put("tree_a", 12.8, -16.5);
+            for (int x = -24; x <= 24; x += 8) { Put("lamp", x, 2.6, 0, 180); Put("lamp", x + 4, -2.6, 0, 0); }
+            Put("lamp", -9.4, 7); Put("lamp", 9.4, 7); Put("lamp", -9.4, -7, 0, 180); Put("lamp", 9.4, -7, 0, 180);
+            // life: agents + vans
+            SpawnAgents(); SpawnVans();
+            // selection ring
+            if (ring == null) MakeRing(); if (ring != null) ring.gameObject.SetActive(false); if (!string.IsNullOrEmpty(Selected)) Select(Selected, false);
+        }
+
+        void MakeRing()
+        {
+            int n = 128; var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                {
+                    float dx = Mathf.Max(0, Mathf.Abs(x - n / 2f + .5f) - (n / 2f - 14)), dy = Mathf.Max(0, Mathf.Abs(y - n / 2f + .5f) - (n / 2f - 14)); float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(1f - Mathf.Abs(d - 11f) / 3.2f); a = Mathf.Max(a, .1f * Mathf.Clamp01((12f - d) / 4f) * (Mathf.Abs(x - n / 2f) < n / 2f - 2 ? 1 : 0));
+                    t.SetPixel(x, y, new Color(.26f, .78f, .84f, a * .95f));
+                }
+            t.Apply(); var lib = CampusLibrary.I; ringMat = new Material(lib.shadow); ringMat.SetTexture("_BaseMap", t); ringMat.SetColor("_BaseColor", Color.white); ringMat.renderQueue = 3100;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad); Destroy(go.GetComponent<Collider>()); go.GetComponent<Renderer>().sharedMaterial = ringMat; go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            go.transform.SetParent(transform, false); go.transform.rotation = Quaternion.Euler(90, 0, 0); ring = go.transform;
+        }
+
+        // ---------------- agents and traffic ----------------
+        void SpawnAgents()
+        {
+            var S = Game.S; int count = Mathf.Clamp(S != null ? 4 + S.staff.Count / 2 : 6, 6, 18); string[] models = { "worker_blue", "worker_purple", "worker_orange", "worker_cyan", "worker_green" };
+            Vector2[][] routes = {
+                new[] { new Vector2(-6.5f, 3.6f), new Vector2(6.5f, 3.6f), new Vector2(6.5f, 4.4f), new Vector2(-6.5f, 4.4f) },
+                new[] { new Vector2(-27f, 2.9f), new Vector2(27f, 2.9f), new Vector2(27f, -2.9f), new Vector2(-27f, -2.9f) },
+                new[] { new Vector2(-27f, -2.9f), new Vector2(-12.5f, -2.9f), new Vector2(-12.5f, -17f), new Vector2(-27f, -17f) },
+                new[] { new Vector2(-24f, -6f), new Vector2(-16f, -6f), new Vector2(-16f, -14f), new Vector2(-24f, -14f) },
+                new[] { new Vector2(-6.5f, -3.5f), new Vector2(6.5f, -3.5f), new Vector2(6.5f, -16f), new Vector2(-6.5f, -16f) },
+                new[] { new Vector2(-23.5f, 6.1f), new Vector2(-16.5f, 6.1f) }, new[] { new Vector2(15f, -14.6f), new Vector2(25f, -14.6f) },
+                new[] { new Vector2(13f, 2.8f), new Vector2(13f, 16.5f), new Vector2(27f, 16.5f), new Vector2(27f, 2.8f) },
+            };
+            for (int i = 0; i < count; i++)
+            {
+                var route = routes[i % routes.Length]; var go = new GameObject("Agent"); go.transform.SetParent(root, false); var m = CampusLibrary.Make(models[i % models.Length], go.transform); if (m == null) { Destroy(go); continue; }
+                m.GetComponent<PartAnim>().enabled = false; Func<string, Transform> F = n => { foreach (var t in m.GetComponentsInChildren<Transform>()) if (t.name == n) return t; return null; };
+                var a = new Agent { t = go.transform, aL = F("arm_l"), aR = F("arm_r"), lL = F("leg_l"), lR = F("leg_r"), speed = 1.5f + (i % 3) * .25f, ph = i * .9f, pts = new List<Vector3>() };
+                foreach (var r in route) a.pts.Add(P(r.x, r.y, .24f)); a.next = (i + 1) % a.pts.Count; a.pos = Vector3.Lerp(a.pts[i % a.pts.Count], a.pts[a.next], (i * .37f) % 1f); go.transform.position = a.pos;
+                if (a.aL) a.iaL = a.aL.rotation; if (a.aR) a.iaR = a.aR.rotation; if (a.lL) a.ilL = a.lL.rotation; if (a.lR) a.ilR = a.lR.rotation; agents.Add(a);
+            }
+        }
+
+        void SpawnVans()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var go = CampusLibrary.Make(i == 1 ? "van" : "van", root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
+                vans.Add(new Van { t = go.transform, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 20, speed = 3.0f + i * .4f });
+            }
+        }
+
+        // ---------------- selection ----------------
+        public void Select(string key, bool notify = true)
+        {
+            Selected = key ?? ""; Bounds b;
+            if (ring != null) { bool ok = !string.IsNullOrEmpty(Selected) && bounds.TryGetValue(Selected, out b); ring.gameObject.SetActive(ok); if (ok) { b = bounds[Selected]; ring.position = new Vector3(b.center.x, .3f, b.center.z); ring.localScale = new Vector3(b.size.x + 1.2f, b.size.z + 1.2f, 1); ring.rotation = Quaternion.Euler(90, 0, 0); } }
+            if (notify && OnSelect != null) OnSelect(Selected);
+        }
+        public static void Deselect() { if (I != null) I.Select("", true); }
+        public void FocusOn(string key) { Bounds b; if (bounds.TryGetValue(key, out b)) focus = new Vector3(b.center.x, 0, b.center.z); ClampFocus(); ApplyCam(); }
+
+        // ---------------- camera ----------------
+        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -26f, 26f); focus.z = Mathf.Clamp(focus.z, -18f, 18f); size = Mathf.Clamp(size, 7f, 19f); }
+        void ApplyCam()
+        {
+            ClampFocus(); var rot = Quaternion.Euler(pitch, yaw, 0); Cam.orthographicSize = size; Cam.transform.rotation = rot; Cam.transform.position = focus - rot * Vector3.forward * 70f;
+        }
+
+        void Update()
+        {
+            if (Game.S != null && (Game.S.stage != builtStage || Mathf.Abs(Game.S.staff.Count - builtStaff) >= 4)) Build();
+            var S = Game.S; if (S != null)
+            {
+                float prod = 0; foreach (var p in S.products) if (p.state == (int)PState.OnMarket && p.lastSold > 0) prod = 1; PartAnim a;
+                if (anims.TryGetValue("factory", out a) && a) a.run = Mathf.Lerp(a.run, prod > 0 ? 1f : .2f, Time.deltaTime * 2);
+                if (anims.TryGetValue("lab", out a) && a) a.run = Mathf.Lerp(a.run, S.projects.Count > 0 ? 1f : .2f, Time.deltaTime * 2);
+                if (anims.TryGetValue("studio", out a) && a) a.run = Mathf.Lerp(a.run, S.products.Exists(p => p.state == (int)PState.Developing) ? 1f : .3f, Time.deltaTime * 2);
+                if (anims.TryGetValue("hq", out a) && a) a.run = 1f;
+            }
+            foreach (var s in spinners) if (s != null) s.Rotate(Vector3.up, 24f * Time.deltaTime, Space.World);
+            UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime);
+            if (ring != null && ring.gameObject.activeSelf) { ringT += Time.deltaTime; float k = .5f + .5f * Mathf.Sin(ringT * 3f); ringMat.SetColor("_BaseColor", new Color(1, 1, 1, .55f + .45f * k)); }
+            HandleInput();
+        }
+
+        void UpdateAgents(float dt)
+        {
+            foreach (var a in agents)
+            {
+                if (a.t == null) continue; var tgt = a.pts[a.next]; var d = tgt - a.pos; d.y = 0;
+                if (d.magnitude < .15f) { a.next = (a.next + 1) % a.pts.Count; continue; }
+                var dir = d.normalized; a.pos += dir * a.speed * dt; a.t.position = a.pos; a.t.rotation = Quaternion.Slerp(a.t.rotation, Quaternion.LookRotation(dir), dt * 8f);
+                float sw = Mathf.Sin(Time.time * a.speed * 4.2f + a.ph) * 38f; var rt = a.t.rotation; var inv = Quaternion.Inverse(Quaternion.identity);
+                if (a.lL) a.lL.rotation = rt * Quaternion.AngleAxis(sw, Vector3.right) * a.ilL; if (a.lR) a.lR.rotation = rt * Quaternion.AngleAxis(-sw, Vector3.right) * a.ilR;
+                if (a.aL) a.aL.rotation = rt * Quaternion.AngleAxis(-sw * .8f, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = rt * Quaternion.AngleAxis(sw * .8f, Vector3.right) * a.iaR;
+            }
+        }
+
+        void UpdateVans(float dt)
+        {
+            foreach (var v in vans)
+            {
+                v.x += v.dir * v.speed * dt; if (v.x > 33) v.x = -33; if (v.x < -33) v.x = 33; v.t.position = P(v.x, v.lane, .12f);
+                var heading = new Vector3(-v.dir, 0, 0); v.t.rotation = Quaternion.LookRotation(heading) * Quaternion.Euler(0, 90, 0);
+            }
+        }
+
+        // ---------------- input: drag pan, pinch zoom, tap select ----------------
+        bool OverUI(int id) { return EventSystem.current != null && (id < 0 ? EventSystem.current.IsPointerOverGameObject() : EventSystem.current.IsPointerOverGameObject(id)); }
+
+        void HandleInput()
+        {
+            if (UIM.ModalOpen || Cam == null) return;
+            var ts = Touchscreen.current; float upp = 2f * size / Screen.height;
+            if (ts != null && ts.touches.Count > 0)
+            {
+                int n = 0; var active = new List<UnityEngine.InputSystem.Controls.TouchControl>(); foreach (var t in ts.touches) if (t.press.isPressed) { n++; active.Add(t); }
+                if (n >= 2) { float d = Vector2.Distance(active[0].position.ReadValue(), active[1].position.ReadValue()); if (pinchLast > 0) { size *= pinchLast / Mathf.Max(1f, d); ApplyCam(); } pinchLast = d; dragging = false; return; }
+                pinchLast = 0;
+                if (n == 1) { var t = active[0]; Vector2 pos = t.position.ReadValue(); if (t.press.wasPressedThisFrame) { Begin(pos, OverUI(t.touchId.ReadValue())); } else Move(pos, upp); }
+                else if (dragging || pressT > 0) End();
+                return;
+            }
+            var ms = Mouse.current; if (ms == null) return; Vector2 mp = ms.position.ReadValue();
+            float sc = ms.scroll.ReadValue().y; if (Mathf.Abs(sc) > .1f && !OverUI(-1)) { size *= sc > 0 ? .92f : 1.08f; ApplyCam(); }
+            if (ms.leftButton.wasPressedThisFrame) Begin(mp, OverUI(-1)); else if (ms.leftButton.isPressed) Move(mp, upp); else if (ms.leftButton.wasReleasedThisFrame) End();
+        }
+
+        void Begin(Vector2 pos, bool ui) { startedOnUI = ui; dragging = !ui; dragLast = pos; pressPos = pos; pressT = Time.unscaledTime; }
+        void Move(Vector2 pos, float upp)
+        {
+            if (!dragging) return; var d = pos - dragLast; dragLast = pos; if (d.sqrMagnitude < .01f) return;
+            var right = Quaternion.Euler(0, yaw, 0) * Vector3.right; var fwd = Quaternion.Euler(0, yaw, 0) * Vector3.forward; focus -= (right * d.x + fwd * d.y / Mathf.Sin(pitch * Mathf.Deg2Rad)) * upp; ApplyCam();
+        }
+        void End()
+        {
+            if (dragging && !startedOnUI && Vector2.Distance(pressPos, dragLast) < 18f && Time.unscaledTime - pressT < .45f) Tap(dragLast);
+            dragging = false; pressT = 0; pinchLast = 0;
+        }
+        void Tap(Vector2 sp)
+        {
+            RaycastHit h; if (Physics.Raycast(Cam.ScreenPointToRay(sp), out h, 300f)) { var tag = h.collider.GetComponent<PickTag>(); if (tag != null) { Select(tag.key); return; } }
+            Select("");
+        }
+    }
+}

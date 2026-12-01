@@ -24,7 +24,8 @@ namespace SF
             var sc = cv.AddComponent<CanvasScaler>(); sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight; sc.matchWidthOrHeight = .5f;
             cv.AddComponent<GraphicRaycaster>();
             var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
-            Showcase.Init(); UIM.Build(canvas);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sfgallery") >= 0) { Application.runInBackground = true; StartCoroutine(Gallery()); return; }
+            Campus.Init(); Showcase.Init(); UIM.Build(canvas);
             smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0;
             if (smoke) { Application.runInBackground = true; Debug.Log("SMOKE boot ok"); StartCoroutine(Smoke()); } else Designers.TitleScreen();
         }
@@ -42,6 +43,22 @@ namespace SF
         void OnApplicationPause(bool p) { if (p && Game.S != null && !Game.S.gameOver) Game.Save(); }
         void OnApplicationQuit() { if (Game.S != null && !smoke && !Game.S.gameOver) Game.Save(); }
 
+        // ---- model gallery: renders Blender models large, isometric, for visual QA ----
+        IEnumerator Gallery()
+        {
+            var names = (Environment.GetEnvironmentVariable("SF_GALLERY") ?? "cpu,gpu,laptop,phone").Split(','); float size = float.Parse(Environment.GetEnvironmentVariable("SF_ORTHO") ?? "3.2"), gap = float.Parse(Environment.GetEnvironmentVariable("SF_GAP") ?? "3.2");
+            var cg = new GameObject("GCam"); cg.tag = "MainCamera"; var cam = cg.AddComponent<Camera>(); cam.orthographic = true; cam.orthographicSize = size; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = U.Hex("DCE5EE");
+            var lg = new GameObject("Sun"); var l = lg.AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.25f; l.color = new Color(1f, .97f, .92f); l.shadows = LightShadows.Soft; lg.transform.rotation = Quaternion.Euler(50, -35, 0);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight; RenderSettings.ambientSkyColor = U.Hex("F2F4F6"); RenderSettings.ambientEquatorColor = U.Hex("C5D2E0"); RenderSettings.ambientGroundColor = U.Hex("8C9BAD");
+            var gnd = GameObject.CreatePrimitive(PrimitiveType.Cube); gnd.transform.localScale = new Vector3(60, .2f, 60); gnd.transform.position = new Vector3(0, -.1f, 0); gnd.GetComponent<Renderer>().sharedMaterial = CampusLibrary.I.atlas; Destroy(gnd.GetComponent<Collider>());
+            var uvs = gnd.GetComponent<MeshFilter>().mesh; var uv = new Vector2[uvs.vertexCount]; for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(.5f / 8f * 1f + 0 * 0, 1f - (.5f + 0) / 7f); uvs.uv = uv;
+            float x = 0; var objs = new System.Collections.Generic.List<GameObject>();
+            foreach (var n in names) { var go = CampusLibrary.Make(n); if (go == null) { Debug.Log("GALLERY missing " + n); continue; } go.transform.position = new Vector3(x, 0, 0); objs.Add(go); x += gap; }
+            float cx = (x - gap) / 2f; var fwd = Quaternion.Euler(Environment.GetEnvironmentVariable("SF_PITCH") != null ? float.Parse(Environment.GetEnvironmentVariable("SF_PITCH")) : 35f, 45, 0) * Vector3.forward;
+            cg.transform.position = new Vector3(cx, size * .5f, 0) - fwd * 40; cg.transform.rotation = Quaternion.LookRotation(fwd);
+            yield return Shot("gallery"); Debug.Log("GALLERY done " + objs.Count); Application.Quit(0);
+        }
+
         // ---- headless smoke test: drives the real UI in a built player and takes screenshots ----
         IEnumerator Shot(string name)
         {
@@ -56,6 +73,8 @@ namespace SF
             yield return null; Designers.TitleScreen(); yield return Shot("00_title");
             Designers.NewGame(); yield return Shot("00_newgame");
             Designers.ClearOverlays(); Game.NewGame("Smoke Co", 0, 0, 1); UIM.ResetFlags(); UIM.SetHud(true); UIM.UpdateHud(); yield return Shot("01_hub");
+            foreach (var k in new[] { "lab", "factory", "studio", "hq", "sign" }) { Campus.I.Select(k); yield return new WaitForSeconds(.7f); yield return Shot("01_sel_" + k); }
+            Campus.I.Select(""); yield return new WaitForSeconds(.4f);
             // lists
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("02_research_p" + i); } UIM.Close();
             Sheets.Products(); yield return Shot("03_products_empty"); UIM.Close();
@@ -76,10 +95,10 @@ namespace SF
             {
                 Game.AdvanceDay(); if (Game.S.pendingEvent >= 0) { Events.Choose(Game.S, Game.S.pendingEvent, 0); UIM.eventOpen = false; }
                 foreach (var p in Game.S.products.ToArray()) if (p.state == (int)PState.Testing) { Designers.LaunchDialog(p); yield return Shot("06_launch_" + p.cat); Designers.ClearOverlays(); Game.Launch(p, Mathf.Round(Mathf.Max(p.st.cost * 1.3f, Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, Calc.Yrs(Game.S)), .8f) * .95f)), 1000, 50000); }
-                if (day % 90 == 0) { Showcase.Rebuild(); UIM.UpdateHud(); yield return null; }
+                if (day % 90 == 0) { if (Campus.I != null) Campus.I.Build(); UIM.UpdateHud(); yield return null; }
             }
-            UIM.UpdateHud(); Showcase.Rebuild(); yield return Shot("07_hub_late");
-            Sheets.Products(); yield return Shot("08_products_late"); UIM.Close();
+            UIM.UpdateHud(); if (Campus.I != null) Campus.I.Build(); yield return Shot("07_hub_late");
+            Sheets.Products(); yield return Shot("08_products_late"); UIM.Close(); Sheets.Manufacturing(); yield return Shot("08_manufacturing_p0"); UIM.SetPage(UIM.Top, 1); yield return Shot("08_manufacturing_p1"); UIM.Close();
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("08_research_late_p" + i); } UIM.Close();
             UIM.MarketCat = 0; Sheets.Market(); for (int i = 0; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("09_market_p" + i); } UIM.MarketCat = 6; UIM.SetPage(UIM.Top, 0); UIM.RebuildTop(); yield return Shot("09_market_phone"); UIM.Close();
             Sheets.Company(0); for (int i = 0; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("10_company_p" + i); } UIM.Close();

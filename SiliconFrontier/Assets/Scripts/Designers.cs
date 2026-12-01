@@ -29,7 +29,7 @@ namespace SF
         public static void Confirm(string msg, Action yes)
         {
             GameObject o; var r = Dialog("Are you sure?", 1000, out o); U.T(r, msg, 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
-            var row = U.Row(r, 16); U.LE(row, 96); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 96, () => UnityEngine.Object.Destroy(o), 34); W.TextBtn(row, "CONFIRM", U.Hex("22C55E"), 96, () => { UnityEngine.Object.Destroy(o); yes(); }, 34);
+            var row = U.Row(r, 16); U.LE(row, 96); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 96, () => UnityEngine.Object.Destroy(o), 34); W.TextBtn(row, "CONFIRM", U.Good, 96, () => { UnityEngine.Object.Destroy(o); yes(); }, 34);
         }
 
         public static void EventDialog(int idx)
@@ -49,17 +49,17 @@ namespace SF
             ClearOverlays(); GameObject o; var r = Dialog("Bankruptcy", 1000, out o);
             U.T(r, "Your company ran out of money. It peaked as a " + Game.S.stage + "-star " + K.Stage[Game.S.stage] + ".", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             if (Game.HasSave()) W.TextBtn(r, "LOAD LAST SAVE", U.Accent, 96, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } }, 34, true, U.Hex("0B1220"));
-            W.TextBtn(r, "NEW COMPANY", U.Hex("22C55E"), 96, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 34);
+            W.TextBtn(r, "NEW COMPANY", U.Good, 96, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 34);
         }
 
-        static void Resume() { UIM.ResetFlags(); Showcase.Rebuild(); UIM.SetHud(true); UIM.UpdateHud(); UIM.CheckPending(); }
+        static void Resume() { UIM.ResetFlags(); if (Campus.I != null) Campus.I.Build(); UIM.SetHud(true); UIM.UpdateHud(); UIM.CheckPending(); }
 
         public static void TitleScreen()
         {
             ClearOverlays(); UIM.SetHud(false); GameObject o; var r = Dialog("Silicon Frontier", 1000, out o);
             W.Label(r, "TECH EMPIRE", 56, W.White, TextAnchor.MiddleLeft); U.T(r, "Technology should be created by your decisions, not unlocked from a list.", 28, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Italic);
             if (Game.HasSave()) W.TextBtn(r, "CONTINUE", U.Accent, 110, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } else UIM.Toast("Save could not be loaded"); }, 40, true, U.Hex("0B1220"));
-            W.TextBtn(r, "NEW COMPANY", U.Hex("22C55E"), 110, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 40);
+            W.TextBtn(r, "NEW COMPANY", U.Good, 110, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 40);
         }
 
         public static void NewGame()
@@ -72,7 +72,7 @@ namespace SF
             W.Stepper(r, "Specialty (+30 knowledge)", () => K.Dom[spec].ToUpper(), () => spec / 7f, () => spec = (spec + 7) % 8, () => spec = (spec + 1) % 8);
             string[] dn = { "COMFORTABLE  $4M", "STANDARD  $3M", "HARD  $2M" };
             W.Stepper(r, "Difficulty", () => dn[diff], () => diff / 2f, () => diff = (diff + 2) % 3, () => diff = (diff + 1) % 3);
-            W.TextBtn(r, "START COMPANY", U.Hex("22C55E"), 110, () => { Game.NewGame(string.IsNullOrWhiteSpace(name) ? "Nova Silicon" : name.Trim(), focus, spec, diff); UnityEngine.Object.Destroy(o); Resume(); }, 40);
+            W.TextBtn(r, "START COMPANY", U.Good, 110, () => { Game.NewGame(string.IsNullOrWhiteSpace(name) ? "Nova Silicon" : name.Trim(), focus, spec, diff); UnityEngine.Object.Destroy(o); Resume(); }, 40);
         }
 
         // ================= RESEARCH DESIGNER =================
@@ -239,7 +239,7 @@ namespace SF
                     U.T(c, st.info, 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold);
                     W.Label(c, "FIT PER SEGMENT (vs expected performance)", 24, W.White);
                     var g = U.Row(c, 10); U.LE(g, 70);
-                    for (int s = 0; s < 4; s++) { float rr = st.perf / Calc.PerfRef(s, y); W.Chip(g, K.SegName[s].ToUpper() + " " + (rr * 100).ToString("0") + "%", rr >= 1 ? U.Hex("16A34A") : rr >= .55f ? U.Hex("B45309") : U.Hex("B91C1C"), 22); }
+                    for (int s = 0; s < 4; s++) { float rr = st.perf / Calc.PerfRef(s, y); W.Chip(g, K.SegName[s].ToUpper() + " " + (rr * 100).ToString("0") + "%", rr >= 1 ? U.Hex("3E9E6A") : rr >= .55f ? U.Hex("B45309") : U.Hex("B91C1C"), 22); }
                     U.T(c, "Development " + Game.Money(p.devCost) + " over " + p.devMonths.ToString("0.0") + " months with " + Game.Engineers + " engineers. Initial defect risk " + (p.defects * 100).ToString("0") + "% (reduce with QA).", 24, new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal);
                     if (Game.Engineers < 1) U.T(c, "You need at least one engineer.", 26, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
                 } } };
@@ -267,7 +267,7 @@ namespace SF
             W.Stepper(r, "Launch campaign", () => Game.Money(camp), () => camp / 1500000f, () => camp = Mathf.Max(0, camp - 50000), () => camp = Mathf.Min(1500000, camp + 50000), upd, U.Accent);
             upd();
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
-            W.TextBtn(row, "LAUNCH", U.Hex("22C55E"), 110, () => { if (S.cash < camp) { UIM.Toast("Not enough cash for the campaign"); return; } Game.Launch(p, price, Mathf.Max(500, Market.Forecast(S, p)), camp); UnityEngine.Object.Destroy(o); }, 40);
+            W.TextBtn(row, "LAUNCH", U.Good, 110, () => { if (S.cash < camp) { UIM.Toast("Not enough cash for the campaign"); return; } Game.Launch(p, price, Mathf.Max(500, Market.Forecast(S, p)), camp); UnityEngine.Object.Destroy(o); }, 40);
         }
     }
 }

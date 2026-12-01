@@ -10,42 +10,62 @@ namespace SF
     public class Sheet
     {
         public RectTransform root, left, content, tabRow, dots; public List<SheetPage> pages; public int page; public Action confirm; public Action<RectTransform> buildLeft;
-        public bool live; public string title, icon; public ScrollRect sr;
+        public bool live; public string title, icon; public ScrollRect sr; public Color accent;
     }
 
-    // Landscape game UI: HUD over the 3D office, floating building markers, and blueprint "sheets".
+    // Game UI: top bar + bottom navigation stay on screen; the 3D campus is the main view; sheets open between the bars.
     public static class UIM
     {
-        public static RectTransform Root; static RectTransform hud, markerLayer, toastBox, newsPill, starsRow; static Text txtCash, txtProfit, txtDate, txtCompany, txtNews, toastText;
-        static readonly Button[] spd = new Button[4]; static readonly List<Sheet> stack = new List<Sheet>(); static float toastT;
-        static readonly Dictionary<string, RectTransform> markers = new Dictionary<string, RectTransform>(); static readonly Dictionary<string, GameObject> badges = new Dictionary<string, GameObject>();
+        public static RectTransform Root, Hud; static RectTransform topBar, navBar, ticker, toastBox, starsRow; static Text txtName, txtStage, txtCash, txtRev, txtExp, txtDate, txtTicker, toastText;
+        static readonly Button[] spd = new Button[4]; static readonly Image[] navInd = new Image[6]; static readonly Image[] navIco = new Image[6]; static readonly Text[] navTxt = new Text[6];
+        static readonly List<Sheet> stack = new List<Sheet>(); static float toastT; public static int ActiveNav;
         public static int Speed = 1; public static readonly float[] SpeedMul = { 0, 1, 2, 4 }; public static int MarketCat, CompanySub;
         static bool flagOver; public static bool eventOpen; public static void ResetFlags() { flagOver = false; eventOpen = false; }
         public static bool ModalOpen { get { return stack.Count > 0; } }
+        public const float TopH = 100, NavH = 108;
+        static readonly string[] NavName = { "Overview", "Research", "Products", "Manufacturing", "Market", "Company" }; static readonly string[] NavIcon = { "star", "flask", "chip", "factory", "chart", "people" };
+        public static readonly Color[] NavCol = { U.Hex("F4F7FB"), U.Hex("A78BFA"), U.Hex("5B8DEF"), U.Hex("F2A15A"), U.Hex("42C6D5"), U.Hex("62C48C") };
 
         public static void Build(Canvas canvas)
         {
-            Root = (RectTransform)canvas.transform;
-            markerLayer = U.Obj("Markers", Root); U.Fill(markerLayer);
-            hud = U.Obj("HUD", Root); U.Fill(hud);
-            var top = U.Img(hud, new Color(.03f, .06f, .12f, .82f), false).rectTransform; top.anchorMin = new Vector2(0, 1); top.anchorMax = new Vector2(1, 1); top.pivot = new Vector2(.5f, 1); top.sizeDelta = new Vector2(0, 100);
-            var coin = W.Icon(top, "coin", W.Yellow, 62); Anchor(coin.rectTransform, 0, 1, 24, -19, 62, 62);
-            txtCash = U.T(top, "", 50, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtCash.rectTransform, 0, 1, 100, -8, 420, 62);
-            txtProfit = U.T(top, "", 26, U.Dim, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtProfit.rectTransform, 0, 1, 104, -62, 560, 34);
-            txtCompany = U.T(top, "", 26, U.Dim, TextAnchor.MiddleCenter, FontStyle.Bold); Anchor(txtCompany.rectTransform, .5f, 1, -300, -64, 600, 34);
-            starsRow = U.Row(top, 6, TextAnchor.MiddleCenter); Anchor(starsRow, .5f, 1, -200, -8, 400, 56);
-            txtDate = U.T(top, "", 28, W.White, TextAnchor.MiddleRight, FontStyle.Bold); Anchor(txtDate.rectTransform, 1, 1, -820, -28, 290, 44);
+            Root = (RectTransform)canvas.transform; Hud = U.Obj("HUD", Root); U.Fill(Hud);
+            // ---- top bar ----
+            topBar = U.Img(Hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .97f), false).rectTransform; topBar.anchorMin = new Vector2(0, 1); topBar.anchorMax = new Vector2(1, 1); topBar.pivot = new Vector2(.5f, 1); topBar.sizeDelta = new Vector2(0, TopH);
+            var ac = U.Img(topBar, new Color(U.Accent.r, U.Accent.g, U.Accent.b, .55f), false).rectTransform; ac.anchorMin = new Vector2(0, 0); ac.anchorMax = new Vector2(1, 0); ac.sizeDelta = new Vector2(0, 3); ac.anchoredPosition = Vector2.zero;
+            var logo = U.Img(topBar, U.Panel2); Anchor(logo.rectTransform, 0, 1, 22, -20, 60, 60); var li = W.Icon(logo.transform, "chip", U.Accent, 36); li.rectTransform.anchorMin = li.rectTransform.anchorMax = new Vector2(.5f, .5f); li.rectTransform.anchoredPosition = Vector2.zero;
+            txtName = U.T(topBar, "", 34, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtName.rectTransform, 0, 1, 96, -10, 420, 44); txtName.horizontalOverflow = HorizontalWrapMode.Overflow;
+            starsRow = U.Row(topBar, 3, TextAnchor.MiddleLeft); Anchor(starsRow, 0, 1, 96, -56, 170, 30); txtStage = U.T(topBar, "", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtStage.rectTransform, 0, 1, 270, -56, 250, 30); txtStage.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txtCash = Kpi(topBar, 540, "CASH", "coin"); txtRev = Kpi(topBar, 800, "REVENUE / MO", "chart"); txtExp = Kpi(topBar, 1060, "EXPENSES / MO", "factory");
+            txtDate = U.T(topBar, "", 26, W.White, TextAnchor.MiddleRight, FontStyle.Bold); Anchor(txtDate.rectTransform, 1, 1, -705, -28, 230, 44);
             string[] si = { "pause", "play", "ff", "fff" };
-            for (int i = 0; i < 4; i++) { int k = i; var b = W.RoundBtn(top, si[i], new Color(1, 1, 1, .14f), 68, () => SetSpeed(k)); Anchor((RectTransform)b.transform, 1, .5f, -(24 + 78 * (5 - i)) + 80 - 80, -34, 68, 68); spd[i] = b; }
-            var gear = W.RoundBtn(top, "gear", new Color(1, 1, 1, .14f), 68, () => Sheets.Company(3)); Anchor((RectTransform)gear.transform, 1, .5f, -92, -34, 68, 68);
-            // markers: floating game-style entry points over the 3D buildings
-            AddMarker("lab", "flask", "RESEARCH", () => Sheets.Research()); AddMarker("hq", "building", "COMPANY", () => Sheets.Company(0));
-            AddMarker("factory", "factory", "PRODUCTS", () => Sheets.Products()); AddMarker("market", "chart", "MARKET", () => Sheets.Market());
-            AddMarker("stand", "chip", "DESIGN", () => Designers.ProductDesigner(Game.NewProduct(0), true));
-            newsPill = U.Img(hud, new Color(.03f, .06f, .12f, .78f)).rectTransform; Anchor(newsPill, 0, 0, 24, 84, 1100, 60); txtNews = U.T(newsPill, "", 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal); U.Fill(txtNews.rectTransform); txtNews.rectTransform.offsetMin = new Vector2(22, 0); txtNews.rectTransform.offsetMax = new Vector2(-22, 0); txtNews.horizontalOverflow = HorizontalWrapMode.Overflow;
-            toastBox = U.Img(Root, new Color(.02f, .05f, .1f, .96f)).rectTransform; toastBox.anchorMin = toastBox.anchorMax = new Vector2(.5f, 0); toastBox.pivot = new Vector2(.5f, 0); toastBox.sizeDelta = new Vector2(1300, 84); toastBox.anchoredPosition = new Vector2(0, 108);
+            for (int i = 0; i < 4; i++) { int k = i; var b = W.RoundBtn(topBar, si[i], new Color(1, 1, 1, .1f), 64, () => SetSpeed(k)); Anchor((RectTransform)b.transform, 1, 1, -(88 + 72 * (4 - i)) - 4, -18, 64, 64); spd[i] = b; }
+            var gear = W.RoundBtn(topBar, "gear", new Color(1, 1, 1, .1f), 64, () => { NavTo(5); SetPage(Top, 3); }); Anchor((RectTransform)gear.transform, 1, 1, -84, -18, 64, 64);
+            // ---- bottom navigation ----
+            navBar = U.Img(Hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .98f), false).rectTransform; navBar.anchorMin = new Vector2(0, 0); navBar.anchorMax = new Vector2(1, 0); navBar.pivot = new Vector2(.5f, 0); navBar.sizeDelta = new Vector2(0, NavH);
+            var h = navBar.gameObject.AddComponent<HorizontalLayoutGroup>(); h.padding = new RectOffset(60, 60, 0, 0); h.spacing = 8; h.childControlWidth = h.childControlHeight = true; h.childForceExpandWidth = h.childForceExpandHeight = true;
+            for (int i = 0; i < 6; i++)
+            {
+                int k = i; var bi = U.Img(navBar, new Color(1, 1, 1, 0), false); var b = bi.gameObject.AddComponent<Button>(); b.targetGraphic = bi; b.onClick.AddListener(() => NavTo(k));
+                var cb = b.colors; cb.highlightedColor = new Color(1, 1, 1, .08f); cb.pressedColor = new Color(1, 1, 1, .18f); b.colors = cb;
+                var ic = U.Obj("I", bi.rectTransform); ic.anchorMin = ic.anchorMax = new Vector2(.5f, .5f); ic.sizeDelta = new Vector2(46, 46); ic.anchoredPosition = new Vector2(0, 12); navIco[i] = ic.gameObject.AddComponent<Image>(); navIco[i].sprite = Ico.Get(NavIcon[i]); navIco[i].raycastTarget = false;
+                navTxt[i] = U.T(bi.transform, NavName[i].ToUpper(), 22, U.Dim, TextAnchor.LowerCenter, FontStyle.Bold); var tr = navTxt[i].rectTransform; tr.anchorMin = new Vector2(0, 0); tr.anchorMax = new Vector2(1, 0); tr.pivot = new Vector2(.5f, 0); tr.sizeDelta = new Vector2(0, 34); tr.anchoredPosition = new Vector2(0, 10);
+                navInd[i] = U.Img(bi.transform, NavCol[i], false); var ir = navInd[i].rectTransform; ir.anchorMin = new Vector2(.12f, 1); ir.anchorMax = new Vector2(.88f, 1); ir.pivot = new Vector2(.5f, 1); ir.sizeDelta = new Vector2(0, 6); ir.anchoredPosition = Vector2.zero;
+            }
+            // ---- ticker + toast ----
+            ticker = U.Img(Hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .86f)).rectTransform; Anchor(ticker, 0, 0, 24, NavH + 70, 1000, 54); txtTicker = U.T(ticker, "", 24, W.White, TextAnchor.MiddleLeft, FontStyle.Normal); U.Fill(txtTicker.rectTransform); txtTicker.rectTransform.offsetMin = new Vector2(20, 0); txtTicker.rectTransform.offsetMax = new Vector2(-20, 0); txtTicker.horizontalOverflow = HorizontalWrapMode.Overflow;
+            toastBox = U.Img(Root, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .98f)).rectTransform; toastBox.anchorMin = toastBox.anchorMax = new Vector2(.5f, 1); toastBox.pivot = new Vector2(.5f, 1); toastBox.sizeDelta = new Vector2(1200, 80); toastBox.anchoredPosition = new Vector2(0, -(TopH + 14));
+            var tl = toastBox.gameObject.AddComponent<Outline>(); tl.effectColor = new Color(U.Accent.r, U.Accent.g, U.Accent.b, .6f); tl.effectDistance = new Vector2(2, -2);
             toastText = U.T(toastBox, "", 30, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(toastText.rectTransform); toastBox.gameObject.SetActive(false);
-            Game.Changed += OnChanged; Game.Toast += Toast; SetSpeed(1); SetHud(false);
+            Ctx.Build(Hud); Campus.OnSelect += k => { if (stack.Count == 0) Ctx.Show(k); };
+            Game.Changed += OnChanged; Game.Toast += Toast; SetSpeed(1); SetNavVisual(0); SetHud(false);
+        }
+
+        static Text Kpi(RectTransform p, float x, string label, string icon)
+        {
+            var card = U.Img(p, U.Panel2); Anchor(card.rectTransform, 0, 1, x, -14, 244, 72);
+            var ic = W.Icon(card.transform, icon, U.Accent, 38).rectTransform; ic.anchorMin = ic.anchorMax = new Vector2(0, .5f); ic.pivot = new Vector2(.5f, .5f); ic.anchoredPosition = new Vector2(32, 0);
+            var l = U.T(card.transform, label, 19, U.Dim, TextAnchor.UpperLeft, FontStyle.Bold); Anchor(l.rectTransform, 0, 1, 64, -8, 170, 24);
+            var v = U.T(card.transform, "", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(v.rectTransform, 0, 1, 64, -28, 176, 42); v.horizontalOverflow = HorizontalWrapMode.Overflow; return v;
         }
 
         static void Anchor(RectTransform r, float ax, float ay, float x, float y, float w, float h)
@@ -54,27 +74,20 @@ namespace SF
             var le = r.GetComponent<LayoutElement>(); if (le != null) UnityEngine.Object.Destroy(le);
         }
 
-        static void AddMarker(string key, string icon, string label, Action on)
+        // ---------------- navigation ----------------
+        public static void NavTo(int i)
         {
-            var r = U.Obj("Marker", markerLayer); r.sizeDelta = new Vector2(150, 150); r.anchorMin = r.anchorMax = new Vector2(.5f, .5f);
-            var bg = U.Img(r, new Color(.1f, .45f, .95f, .95f)); var br = bg.rectTransform; br.anchorMin = br.anchorMax = new Vector2(.5f, .5f); br.sizeDelta = new Vector2(112, 112);
-            var o = bg.gameObject.AddComponent<Outline>(); o.effectColor = new Color(1, 1, 1, .9f); o.effectDistance = new Vector2(4, -4);
-            var b = bg.gameObject.AddComponent<Button>(); b.targetGraphic = bg; b.onClick.AddListener(() => on());
-            var ic = U.Obj("I", br); U.Fill(ic); ic.offsetMin = new Vector2(24, 24); ic.offsetMax = new Vector2(-24, -24); var ii = ic.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.raycastTarget = false;
-            var t = U.T(r, label, 22, W.White, TextAnchor.UpperCenter, FontStyle.Bold); var tr = t.rectTransform; tr.anchorMin = tr.anchorMax = new Vector2(.5f, .5f); tr.sizeDelta = new Vector2(220, 30); tr.anchoredPosition = new Vector2(0, -78);
-            var shadow = t.gameObject.AddComponent<Shadow>(); shadow.effectColor = new Color(0, 0, 0, .9f);
-            var bd = U.Img(br, U.Bad); var bdr = bd.rectTransform; bdr.anchorMin = bdr.anchorMax = new Vector2(1, 1); bdr.sizeDelta = new Vector2(40, 40); bdr.anchoredPosition = new Vector2(-4, -4);
-            var bt = U.T(bd.transform, "!", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(bt.rectTransform); bd.gameObject.SetActive(false);
-            markers[key] = r; badges[key] = bd.gameObject;
+            CloseAll_NoRefresh(); Ctx.Hide(); Campus.Deselect(); SetNavVisual(i); SetHud(true);
+            switch (i) { case 1: Sheets.Research(); break; case 2: Sheets.Products(); break; case 3: Sheets.Manufacturing(); break; case 4: Sheets.Market(); break; case 5: Sheets.Company(0); break; }
         }
-
-        public static void SetHud(bool on) { hud.gameObject.SetActive(on); markerLayer.gameObject.SetActive(on); }
-        public static void SetSpeed(int s) { Speed = s; for (int i = 0; i < 4; i++) if (spd[i] != null) spd[i].GetComponent<Image>().color = i == s ? W.Yellow : new Color(1, 1, 1, .14f); for (int i = 0; i < 4; i++) if (spd[i] != null) spd[i].transform.GetChild(0).GetComponent<Image>().color = i == s ? U.Hex("0B1220") : Color.white; }
+        static void SetNavVisual(int i) { ActiveNav = i; for (int k = 0; k < 6; k++) { bool on = k == i; navInd[k].gameObject.SetActive(on); navIco[k].color = on ? NavCol[k] : U.Dim; navTxt[k].color = on ? W.White : U.Dim; } }
+        public static void SetHud(bool on) { if (Hud != null) { ticker.gameObject.SetActive(on && stack.Count == 0); Hud.gameObject.SetActive(Game.S != null); } }
+        public static void SetSpeed(int s) { Speed = s; for (int i = 0; i < 4; i++) if (spd[i] != null) { spd[i].GetComponent<Image>().color = i == s ? U.Accent : new Color(1, 1, 1, .1f); spd[i].transform.GetChild(0).GetComponent<Image>().color = i == s ? U.Panel : Color.white; } }
 
         static void OnChanged()
         {
             if (Game.S == null) return; UpdateHud();
-            var top = stack.Count > 0 ? stack[stack.Count - 1] : null; if (top != null && top.live) Rebuild(top, true);
+            var top = stack.Count > 0 ? stack[stack.Count - 1] : null; if (top != null && top.live) Rebuild(top, true); else Ctx.Refresh();
             CheckPending();
         }
 
@@ -88,52 +101,46 @@ namespace SF
         public static void UpdateHud()
         {
             var S = Game.S; if (S == null || txtCash == null) return;
+            txtName.text = S.company.ToUpper(); txtStage.text = K.Stage[S.stage].ToUpper();
             txtCash.text = Game.Money(S.cash); txtCash.color = S.cash < 0 ? U.Bad : S.cash < 300000 ? U.Warn : W.White;
-            float lp = S.history.Count > 0 ? S.history[S.history.Count - 1].profit : 0;
-            txtProfit.text = (lp >= 0 ? "<color=#4ADE80>+" : "<color=#F87171>") + Game.Money(lp) + "/mo</color>   <color=#8FA0BF>value " + Game.Money(S.valuation) + "</color>";
-            txtCompany.text = S.company.ToUpper() + " · " + K.Stage[S.stage].ToUpper(); txtDate.text = Game.DateStr().ToUpper();
-            U.Clear(starsRow); for (int i = 0; i < 5; i++) W.Icon(starsRow, "star", i <= S.stage ? W.Yellow : new Color(1, 1, 1, .18f), 50);
-            txtNews.text = S.log.Count > 0 ? S.log[0] : "";
-            bool idle = S.staff.Exists(e => e.dept == 0 && e.busy < 0) || S.projects.Count == 0;
-            SetBadge("lab", idle); SetBadge("stand", S.products.Exists(p => p.state == (int)PState.Testing));
-            SetBadge("factory", S.products.Exists(p => p.state == (int)PState.OnMarket && p.shortfall > 1)); SetBadge("market", S.deals.Exists(d => !d.active) || S.licenses.Exists(l => l.kind != 2));
-            SetBadge("hq", S.cash < 0 || S.candidates.Count > 0 && S.staff.Count < 4);
+            if (S.history.Count > 0)
+            {
+                var h = S.history[S.history.Count - 1]; float ex = h.cogs + h.salaries + h.rd + h.marketing + h.upkeep + h.interest + h.tax;
+                txtRev.text = Game.Money(h.revenue); txtRev.color = U.Good; txtExp.text = Game.Money(ex); txtExp.color = ex > h.revenue ? U.Bad : W.White;
+            }
+            else { txtRev.text = "-"; txtExp.text = "-"; txtRev.color = txtExp.color = U.Dim; }
+            txtDate.text = Game.DateStr().ToUpper(); txtTicker.text = S.log.Count > 0 ? S.log[0] : "";
+            U.Clear(starsRow); for (int i = 0; i < 5; i++) W.Icon(starsRow, "star", i <= S.stage ? W.Yellow : new Color(1, 1, 1, .2f), 28);
         }
-        static void SetBadge(string k, bool on) { if (badges.ContainsKey(k)) badges[k].SetActive(on); }
 
-        public static void Toast(string m) { if (toastText == null) return; toastText.text = m; toastBox.gameObject.SetActive(true); toastBox.SetAsLastSibling(); toastT = 3.4f; }
+        public static void Toast(string m) { if (toastText == null) return; toastText.text = m; toastBox.gameObject.SetActive(true); toastBox.SetAsLastSibling(); toastT = 3.6f; }
+        public static void Tick(float dt) { if (toastT > 0 && (toastT -= dt) <= 0 && toastBox != null) toastBox.gameObject.SetActive(false); Ctx.Tick(dt); }
 
-        public static void Tick(float dt)
+        // ---------------- sheets ----------------
+        static Color AccentFor(string title)
         {
-            if (toastT > 0 && (toastT -= dt) <= 0 && toastBox != null) toastBox.gameObject.SetActive(false);
-            if (Game.S != null && stack.Count == 0 && markerLayer != null && markerLayer.gameObject.activeSelf)
-                foreach (var kv in markers)
-                {
-                    var p = Showcase.Anchor(kv.Key); if (p == null) continue; var cam = Showcase.MainCam; if (cam == null) continue;
-                    Vector3 sp = cam.WorldToScreenPoint(p.position); Vector2 lp; RectTransformUtility.ScreenPointToLocalPointInRectangle(Root, sp, null, out lp);
-                    kv.Value.anchoredPosition = lp + new Vector2(0, 30); kv.Value.gameObject.SetActive(sp.z > 0);
-                }
+            switch (title.ToLower()) { case "research": case "custom research": return NavCol[1]; case "products": case "design": return NavCol[2]; case "manufacturing": return NavCol[3]; case "market": return NavCol[4]; case "company": return NavCol[5]; }
+            return U.Accent;
         }
 
-        // ---------- sheets ----------
         public static Sheet OpenSheet(string title, string icon, Action<RectTransform> buildLeft, List<SheetPage> pages, Action confirm = null, bool live = false)
         {
-            var s = new Sheet { title = title, icon = icon, buildLeft = buildLeft, pages = pages, confirm = confirm, live = live };
-            var root = U.Img(Root, new Color(0, 0, 0, .62f), false); s.root = root.rectTransform; U.Fill(s.root); root.raycastTarget = true;
-            var panel = U.Obj("Panel", s.root); panel.anchorMin = Vector2.zero; panel.anchorMax = Vector2.one; panel.offsetMin = new Vector2(40, 34); panel.offsetMax = new Vector2(-40, -34);
-            var left = U.Img(panel, W.Glass); var lr = left.rectTransform; lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(0, 1); lr.pivot = new Vector2(0, .5f); lr.sizeDelta = new Vector2(640, 0); lr.offsetMin = Vector2.zero; lr.offsetMax = new Vector2(640, 0);
-            var head = U.Row(lr, 14, TextAnchor.MiddleLeft); head.anchorMin = new Vector2(0, 1); head.anchorMax = new Vector2(1, 1); head.pivot = new Vector2(.5f, 1); head.offsetMin = new Vector2(26, -110); head.offsetMax = new Vector2(-26, -20);
-            W.Icon(head, icon, W.Yellow, 64); var tt = W.Label(head, title.ToUpper(), 42, W.White); U.LE(tt, -1, -1, 1);
-            var body = U.Obj("LeftBody", lr); body.anchorMin = Vector2.zero; body.anchorMax = Vector2.one; body.offsetMin = new Vector2(26, 26); body.offsetMax = new Vector2(-26, -126); s.left = body;
-            var vl = body.gameObject.AddComponent<VerticalLayoutGroup>(); vl.spacing = 12; vl.childControlWidth = vl.childControlHeight = true; vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
-            var right = W.Blueprint(panel); var rr = right.rectTransform; rr.anchorMin = Vector2.zero; rr.anchorMax = Vector2.one; rr.offsetMin = new Vector2(660, 0); rr.offsetMax = Vector2.zero;
-            var sc = U.Obj("ScrollHolder", rr); sc.anchorMin = Vector2.zero; sc.anchorMax = Vector2.one; sc.offsetMin = new Vector2(20, 190); sc.offsetMax = new Vector2(-20, -100);
-            s.sr = U.Scroll(sc, out s.content); var cv = s.content.GetComponent<VerticalLayoutGroup>(); cv.padding = new RectOffset(16, 16, 10, 30); cv.spacing = 14;
-            s.tabRow = U.Row(rr, 14, TextAnchor.MiddleCenter); s.tabRow.anchorMin = new Vector2(0, 0); s.tabRow.anchorMax = new Vector2(1, 0); s.tabRow.pivot = new Vector2(.5f, 0); s.tabRow.offsetMin = new Vector2(30, 24); s.tabRow.offsetMax = new Vector2(-250, 190);
-            s.dots = U.Row(rr, 12, TextAnchor.MiddleRight); s.dots.anchorMin = new Vector2(.5f, 1); s.dots.anchorMax = new Vector2(1, 1); s.dots.pivot = new Vector2(1, 1); s.dots.offsetMin = new Vector2(0, -90); s.dots.offsetMax = new Vector2(-110, -26);
-            var close = W.RoundBtn(rr, "close", new Color(1, 1, 1, .2f), 72, () => Close()); var cr = (RectTransform)close.transform; Anchor(cr, 1, 1, -92, -18, 72, 72);
-            if (confirm != null) { var ck = W.RoundBtn(rr, "check", U.Hex("22C55E"), 128, () => s.confirm()); Anchor((RectTransform)ck.transform, 1, 0, -158, 150, 128, 128); }
-            stack.Add(s); SetHud(false); Rebuild(s, false); return s;
+            var s = new Sheet { title = title, icon = icon, buildLeft = buildLeft, pages = pages, confirm = confirm, live = live, accent = AccentFor(title) };
+            Ctx.Hide(); var root = U.Img(Root, new Color(.04f, .08f, .14f, .78f), false); s.root = root.rectTransform; s.root.anchorMin = Vector2.zero; s.root.anchorMax = Vector2.one; s.root.offsetMin = new Vector2(0, NavH); s.root.offsetMax = new Vector2(0, -TopH); root.raycastTarget = true;
+            var panel = U.Obj("Panel", s.root); panel.anchorMin = Vector2.zero; panel.anchorMax = Vector2.one; panel.offsetMin = new Vector2(28, 18); panel.offsetMax = new Vector2(-28, -18);
+            var left = U.Img(panel, W.Glass); var lr = left.rectTransform; lr.anchorMin = Vector2.zero; lr.anchorMax = new Vector2(0, 1); lr.pivot = new Vector2(0, .5f); lr.offsetMin = Vector2.zero; lr.offsetMax = new Vector2(600, 0);
+            var head = U.Row(lr, 14, TextAnchor.MiddleLeft); head.anchorMin = new Vector2(0, 1); head.anchorMax = new Vector2(1, 1); head.pivot = new Vector2(.5f, 1); head.offsetMin = new Vector2(24, -100); head.offsetMax = new Vector2(-24, -14);
+            W.Icon(head, icon, s.accent, 58); var tt = W.Label(head, title.ToUpper(), 38, W.White); U.LE(tt, -1, -1, 1);
+            var body = U.Obj("LeftBody", lr); body.anchorMin = Vector2.zero; body.anchorMax = Vector2.one; body.offsetMin = new Vector2(24, 20); body.offsetMax = new Vector2(-24, -112); s.left = body;
+            var vl = body.gameObject.AddComponent<VerticalLayoutGroup>(); vl.spacing = 10; vl.childControlWidth = vl.childControlHeight = true; vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+            var right = W.Blueprint(panel); var rr = right.rectTransform; rr.anchorMin = Vector2.zero; rr.anchorMax = Vector2.one; rr.offsetMin = new Vector2(616, 0); rr.offsetMax = Vector2.zero;
+            var sc = U.Obj("ScrollHolder", rr); sc.anchorMin = Vector2.zero; sc.anchorMax = Vector2.one; sc.offsetMin = new Vector2(16, pages.Count > 1 || confirm != null ? 160 : 16); sc.offsetMax = new Vector2(-16, -86);
+            s.sr = U.Scroll(sc, out s.content); var cv = s.content.GetComponent<VerticalLayoutGroup>(); cv.padding = new RectOffset(14, 14, 8, 24); cv.spacing = 14;
+            s.tabRow = U.Row(rr, 12, TextAnchor.MiddleCenter); s.tabRow.anchorMin = new Vector2(0, 0); s.tabRow.anchorMax = new Vector2(1, 0); s.tabRow.pivot = new Vector2(.5f, 0); s.tabRow.offsetMin = new Vector2(20, 14); s.tabRow.offsetMax = new Vector2(-190, 148);
+            s.dots = U.Row(rr, 10, TextAnchor.MiddleRight); s.dots.anchorMin = new Vector2(.5f, 1); s.dots.anchorMax = new Vector2(1, 1); s.dots.pivot = new Vector2(1, 1); s.dots.offsetMin = new Vector2(0, -78); s.dots.offsetMax = new Vector2(-100, -24);
+            var close = W.RoundBtn(rr, "close", new Color(1, 1, 1, .16f), 66, () => Close()); Anchor((RectTransform)close.transform, 1, 1, -84, -14, 66, 66);
+            if (confirm != null) { var ck = W.RoundBtn(rr, "check", U.Good, 118, () => s.confirm(), U.Panel); Anchor((RectTransform)ck.transform, 1, 0, -148, 142, 118, 118); }
+            stack.Add(s); ticker.gameObject.SetActive(false); Rebuild(s, false); return s;
         }
 
         public static void Rebuild(Sheet s, bool keepScroll)
@@ -149,23 +156,20 @@ namespace SF
         {
             U.Clear(s.tabRow); U.Clear(s.dots);
             if (s.pages.Count > 1)
-                for (int i = 0; i < s.pages.Count; i++) { int k = i; W.Tile(s.tabRow, s.pages[i].icon, s.pages[i].label.ToUpper(), i == s.page, () => SetPage(s, k), 170, 150); }
-            if (s.pages.Count > 1) for (int i = 0; i < s.pages.Count; i++) { var d = W.Icon(s.dots, "plus", Color.clear, 0); UnityEngine.Object.Destroy(d.gameObject); var c = U.Img(s.dots, i == s.page ? Color.white : new Color(1, 1, 1, .3f)); U.LE(c.rectTransform, 44, 44, 0); var n = U.T(c.transform, (i + 1).ToString(), 26, i == s.page ? U.Hex("123E8C") : Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(n.rectTransform); }
+                for (int i = 0; i < s.pages.Count; i++) { int k = i; W.Tile(s.tabRow, s.pages[i].icon, s.pages[i].label.ToUpper(), i == s.page, () => SetPage(s, k), 165, 130, null, s.accent); }
+            if (s.pages.Count > 1)
+                for (int i = 0; i < s.pages.Count; i++) { var c = U.Img(s.dots, i == s.page ? s.accent : new Color(1, 1, 1, .22f)); U.LE(c.rectTransform, 42, 42, 0); var n = U.T(c.transform, (i + 1).ToString(), 24, i == s.page ? U.Panel : W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(n.rectTransform); }
         }
 
-        static void PageContent(Sheet s)
-        {
-            U.Clear(s.content); if (s.pages.Count > 0) s.pages[Mathf.Clamp(s.page, 0, s.pages.Count - 1)].build(s.content);
-        }
-
-        public static void SetPage(Sheet s, int i) { s.page = i; s.sr.verticalNormalizedPosition = 1; BuildTabs(s); PageContent(s); LayoutRebuilder.ForceRebuildLayoutImmediate(s.content); s.content.anchoredPosition = Vector2.zero; }
+        static void PageContent(Sheet s) { U.Clear(s.content); if (s.pages.Count > 0) s.pages[Mathf.Clamp(s.page, 0, s.pages.Count - 1)].build(s.content); }
+        public static void SetPage(Sheet s, int i) { if (s == null) return; s.page = i; s.sr.verticalNormalizedPosition = 1; BuildTabs(s); PageContent(s); LayoutRebuilder.ForceRebuildLayoutImmediate(s.content); s.content.anchoredPosition = Vector2.zero; }
 
         public static void Close()
         {
             if (stack.Count == 0) return; var s = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1); UnityEngine.Object.Destroy(s.root.gameObject);
-            if (stack.Count == 0) { if (Game.S == null) Designers.TitleScreen(); else { SetHud(true); UpdateHud(); } }
+            if (stack.Count == 0) { if (Game.S == null) Designers.TitleScreen(); else { SetNavVisual(0); SetHud(true); UpdateHud(); } }
         }
         public static void CloseAll_NoRefresh() { while (stack.Count > 0) { var s = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1); UnityEngine.Object.Destroy(s.root.gameObject); } }
-        public static void CloseAll() { CloseAll_NoRefresh(); if (Game.S != null) { SetHud(true); UpdateHud(); } }
+        public static void CloseAll() { CloseAll_NoRefresh(); if (Game.S != null) { SetNavVisual(0); SetHud(true); UpdateHud(); } }
     }
 }

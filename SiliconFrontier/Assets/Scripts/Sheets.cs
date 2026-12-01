@@ -36,7 +36,7 @@ namespace SF
                 Title(left, "Knowledge");
                 for (int d = 0; d < 8; d++) W.Stat(left, K.Dom[d].Split(' ')[0], Mathf.Clamp01(S.knowledge[d] / 300f), S.knowledge[d].ToString("0"), K.DomCol[d]);
                 U.Space(left, 6);
-                W.TextBtn(left, "+ NEW RESEARCH", U.Hex("22C55E"), 96, () => Designers.ResearchDesigner(Game.NewDraft(0)), 36);
+                W.TextBtn(left, "+ NEW RESEARCH", U.Good, 96, () => Designers.ResearchDesigner(Game.NewDraft(0)), 36);
             }, new List<SheetPage> {
                 new SheetPage { icon = "flask", label = "Lab", build = c =>
                 {
@@ -84,7 +84,7 @@ namespace SF
                 Title(left, "Factory"); W.Stat(left, "Capacity", Mathf.Clamp01(used / Mathf.Max(1, Game.Capacity)), N(used) + "/" + N(Game.Capacity), used > Game.Capacity ? U.Bad : U.Good);
                 if (S.capacityQueued > 0) Small(left, "Expansion +" + S.capacityQueued + " in " + S.capacityMonths + " months");
                 W.TextBtn(left, "EXPAND +3000  (" + Game.Money(250000) + ")", new Color(1, 1, 1, .2f), 70, () => Err(Game.BuyCapacity()), 26, S.capacityQueued <= 0);
-                U.Space(left, 8); W.TextBtn(left, "+ DESIGN PRODUCT", U.Hex("22C55E"), 96, () => Designers.ProductDesigner(Game.NewProduct(0), true), 36);
+                U.Space(left, 8); W.TextBtn(left, "+ DESIGN PRODUCT", U.Good, 96, () => Designers.ProductDesigner(Game.NewProduct(0), true), 36);
             }, new List<SheetPage> { new SheetPage { icon = "chip", label = "Products", build = c =>
             {
                 var list = S.products.Where(p => p.state != (int)PState.Retired).OrderBy(p => p.state == (int)PState.OnMarket ? 1 : 0).ToList();
@@ -108,18 +108,48 @@ namespace SF
                     W.TextBtn(cd, "CANCEL", new Color(1, 1, 1, .15f), 60, () => Designers.Confirm("Cancel " + pp.name + "?", () => { pp.state = (int)PState.Retired; Game.Notify(); }), 24); break;
                 case PState.Testing:
                     Small(cd, "Defect risk " + (p.defects > .1f ? "HIGH" : p.defects > .05f ? "MEDIUM" : "LOW") + " · QA " + p.qaRounds + "/3");
-                    var b = HRow(cd, 76); W.TextBtn(b, "QA " + Game.Money(Game.QaCost(p)), new Color(1, 1, 1, .2f), 76, () => Err(Game.RunQA(pp)), 24, p.qaRounds < 3); W.TextBtn(b, "LAUNCH", U.Hex("22C55E"), 76, () => Designers.LaunchDialog(pp), 30); break;
+                    var b = HRow(cd, 76); W.TextBtn(b, "QA " + Game.Money(Game.QaCost(p)), new Color(1, 1, 1, .2f), 76, () => Err(Game.RunQA(pp)), 24, p.qaRounds < 3); W.TextBtn(b, "LAUNCH", U.Good, 76, () => Designers.LaunchDialog(pp), 30); break;
                 case PState.OnMarket:
                     Small(cd, N(p.lastSold) + " sold · " + Game.Money(p.lastRevenue) + " · stock " + N(p.inventory));
                     if (p.shortfall > 1) U.T(cd, "FACTORY FULL: sales are being lost", 24, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
                     W.Stepper(cd, "Price", () => "$" + pp.price.ToString("0"), () => pp.price / Mathf.Max(1, Calc.PriceRef(pp.cat, 3)), () => pp.price = Mathf.Max(1, Mathf.Round(pp.price * .97f)), () => pp.price = Mathf.Round(pp.price * 1.03f + 1), null, W.Yellow, 170);
                     var ac = HRow(cd, 76, 10);
-                    W.RoundBtn(ac, "gear", p.auto ? U.Hex("22C55E") : new Color(1, 1, 1, .2f), 72, () => { pp.auto = !pp.auto; if (!pp.auto && pp.target <= 0) pp.target = Mathf.Max(500, pp.lastSold); Game.Notify(); });
+                    W.RoundBtn(ac, "gear", p.auto ? U.Good : new Color(1, 1, 1, .2f), 72, () => { pp.auto = !pp.auto; if (!pp.auto && pp.target <= 0) pp.target = Mathf.Max(500, pp.lastSold); Game.Notify(); });
                     W.RoundBtn(ac, "truck", p.outsource ? W.Yellow : new Color(1, 1, 1, .2f), 72, () => { pp.outsource = !pp.outsource; Game.Notify(); }, p.outsource ? U.Hex("0B1220") : Color.white);
                     W.RoundBtn(ac, "plus", U.Accent, 72, () => Designers.ProductDesigner(Designers.Clone(pp), true), U.Hex("0B1220"));
                     W.RoundBtn(ac, "trash", new Color(.9f, .3f, .3f, .8f), 72, () => Designers.Confirm("Discontinue " + pp.name + "? Remaining stock is written off.", () => Game.Retire(pp)));
                     var sp = U.Obj("sp", ac); U.LE(sp, -1, -1, 1); break;
             }
+        }
+
+        // ================= MANUFACTURING =================
+        public static void Manufacturing()
+        {
+            var S = Game.S;
+            UIM.OpenSheet("Manufacturing", "factory", left =>
+            {
+                var live = S.products.Where(p => p.state == (int)PState.OnMarket && p.cat != (int)Cat.OS).ToList(); float used = live.Where(p => !p.outsource).Sum(p => Mathf.Max(p.lastSold, 0) * Defs.C[p.cat].capCost), sold = live.Sum(p => p.lastSold), inv = live.Sum(p => p.inventory);
+                Title(left, "Factory"); W.Stat(left, "Capacity", Mathf.Clamp01(used / Mathf.Max(1, Game.Capacity)), N(used) + "/" + N(Game.Capacity), used > Game.Capacity ? U.Bad : U.Good);
+                W.Stat(left, "Output / mo", Mathf.Clamp01(sold / Mathf.Max(1, Game.Capacity)), N(sold), UIM.NavCol[3]); W.Stat(left, "Inventory", Mathf.Clamp01(inv / Mathf.Max(1, Game.Capacity * 1.5f)), N(inv), U.Accent);
+                string st = live.Count == 0 ? "IDLE" : live.Exists(p => p.shortfall > 1) ? "OVER CAPACITY" : live.Exists(p => p.outsource) ? "OUTSOURCING" : "RUNNING"; var r = HRow(left, 56); W.Chip(r, st, st == "RUNNING" ? U.Good : st == "IDLE" ? U.Dim : st == "OVER CAPACITY" ? U.Bad : U.Warn, 24);
+                if (S.capacityQueued > 0) Small(left, "Expansion +" + S.capacityQueued + " in " + S.capacityMonths + " months");
+                W.TextBtn(left, "EXPAND +3000  (" + Game.Money(250000) + ")", UIM.NavCol[3], 76, () => Err(Game.BuyCapacity()), 26, S.capacityQueued <= 0, U.Panel);
+                Small(left, "Smartphone x3, Laptop x6, GPU x2 capacity per unit. Outsourcing costs +30% but is unlimited.");
+            }, new List<SheetPage> {
+                new SheetPage { icon = "factory", label = "Lines", build = c =>
+                {
+                    var list = S.products.Where(p => p.state == (int)PState.OnMarket && p.cat != (int)Cat.OS).ToList();
+                    if (list.Count == 0) { var e = Card(c); Small(e, "No product is in production. Launch a product from the Products tab."); }
+                    var g = Grid(c, 2, 470); foreach (var p in list) ProductCard(g, p);
+                } },
+                new SheetPage { icon = "truck", label = "Stock", build = c =>
+                {
+                    foreach (var p in S.products.Where(x => x.state == (int)PState.OnMarket && x.cat != (int)Cat.OS))
+                    {
+                        var cd = Card(c, -1, .12f); var r = HRow(cd, 64); W.Icon(r, Ico.Cat[p.cat], UIM.NavCol[3], 52); var t = W.Label(r, p.name.ToUpper(), 28); U.LE(t, -1, -1, 1); W.Chip(r, N(p.inventory) + " IN STOCK", new Color(1, 1, 1, .2f), 22);
+                        W.Stat(cd, "Value", Mathf.Clamp01(p.inventory * p.st.cost / 2e6f), Game.Money(p.inventory * p.st.cost), U.Accent); Small(cd, N(p.lastSold) + " sold last month · cost $" + p.st.cost.ToString("0.00") + "/unit");
+                    }
+                } } }, null, true);
         }
 
         // ================= MARKET =================
@@ -152,9 +182,9 @@ namespace SF
                     foreach (var dl in S.deals.ToList())
                     {
                         var dd = dl; var cd = Card(c); var r = HRow(cd, 80); W.Icon(r, Ico.Cat[dl.cat], W.Yellow, 64); var t = W.Label(r, dl.client.ToUpper() + "  " + N(dl.qty) + " " + Defs.C[dl.cat].name.ToUpper(), 28); U.LE(t, -1, -1, 1);
-                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Hex("22C55E"), 24);
+                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24);
                         Small(cd, "$" + dl.price.ToString("0") + "/unit · min perf " + dl.minPerf.ToString("0") + " · penalty " + Game.Money(dl.penalty));
-                        if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Hex("22C55E"), 70, () => Game.AcceptDeal(dd), 30); }
+                        if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Good, 70, () => Game.AcceptDeal(dd), 30); }
                         else
                         {
                             W.Stat(cd, "Delivered", (float)dl.delivered / dl.qty, dl.delivered + "/" + dl.qty, U.Good);
@@ -172,7 +202,7 @@ namespace SF
                     {
                         var ll = l; var cp = S.comps[l.comp]; var cd = Card(c);
                         if (l.kind == 0) { var r = HRow(cd, 60); W.Icon(r, Ico.Dom[l.domain], K.DomCol[l.domain], 50); var t = W.Label(r, "BUY: " + l.name.ToUpper(), 26); U.LE(t, -1, -1, 1); t.horizontalOverflow = HorizontalWrapMode.Overflow; Small(cd, U.Fx(l.fx).Replace("<color=#4ADE80>", "").Replace("</color>", "")); W.TextBtn(cd, "LICENSE FOR " + Game.Money(l.fee), U.Accent, 66, () => Game.AcceptLicense(ll), 26, S.cash >= l.fee, U.Hex("0B1220")); }
-                        else if (l.kind == 1) { W.Label(cd, cp.name.ToUpper() + " WANTS: " + l.name.ToUpper(), 26); Small(cd, Game.Money(l.royalty) + "/month for 18 months (they also advance in " + K.Dom[l.domain] + ")"); W.TextBtn(cd, "LICENSE IT OUT", U.Hex("22C55E"), 66, () => Game.AcceptLicense(ll), 26); }
+                        else if (l.kind == 1) { W.Label(cd, cp.name.ToUpper() + " WANTS: " + l.name.ToUpper(), 26); Small(cd, Game.Money(l.royalty) + "/month for 18 months (they also advance in " + K.Dom[l.domain] + ")"); W.TextBtn(cd, "LICENSE IT OUT", U.Good, 66, () => Game.AcceptLicense(ll), 26); }
                         else W.Label(cd, "LICENSED TO " + cp.name.ToUpper() + ": " + Game.Money(l.royalty) + "/MO · " + l.monthsLeft + " MO LEFT", 24, U.Good);
                     }
                     Title(c, "University partnerships (25k/mo, 12 mo)");
@@ -258,7 +288,7 @@ namespace SF
             {
                 var ee = e; var cd = Card(hg, -1, .08f); var r = HRow(cd, 60); W.Icon(r, "people", dcol[e.dept], 52); var n = W.Label(r, e.name.ToUpper(), 22); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Overflow;
                 W.Chip(cd, K.DeptName[e.dept].ToUpper(), dcol[e.dept] * .7f, 20); W.Stat(cd, "Skill", e.skill / 100f, e.skill.ToString("0"), dcol[e.dept]);
-                W.TextBtn(cd, "HIRE " + Game.Money(e.salary) + "/MO", U.Hex("22C55E"), 56, () => Err(Game.Hire(ee)), 22);
+                W.TextBtn(cd, "HIRE " + Game.Money(e.salary) + "/MO", U.Good, 56, () => Err(Game.Hire(ee)), 22);
             }
         }
 
@@ -282,7 +312,7 @@ namespace SF
         {
             var g = Grid(c, 2, 120);
             W.TextBtn(g, "SAVE NOW", U.Accent, 100, () => { Game.Save(); UIM.Toast("Saved"); }, 32, true, U.Hex("0B1220"));
-            W.TextBtn(g, "LOAD LAST SAVE", new Color(1, 1, 1, .2f), 100, () => { if (Game.Load()) { UIM.CloseAll_NoRefresh(); UIM.ResetFlags(); Showcase.Rebuild(); UIM.SetHud(true); UIM.UpdateHud(); UIM.Toast("Loaded"); } else UIM.Toast("No save found"); }, 32);
+            W.TextBtn(g, "LOAD LAST SAVE", new Color(1, 1, 1, .2f), 100, () => { if (Game.Load()) { UIM.CloseAll_NoRefresh(); UIM.ResetFlags(); if (Campus.I != null) Campus.I.Build(); UIM.SetHud(true); UIM.UpdateHud(); UIM.Toast("Loaded"); } else UIM.Toast("No save found"); }, 32);
             W.TextBtn(g, "NEW COMPANY", U.Warn, 100, () => Designers.Confirm("Start a new company? Unsaved progress is lost.", () => Designers.NewGame()), 32, true, U.Hex("0B1220"));
             Small(c, "The game autosaves every month.");
             var cd = Card(c, -1, .1f); Small(cd, "Silicon Frontier: Tech Empire"); U.T(cd, "\"Technology should be created by the player's decisions, not merely unlocked from a predefined list.\"", 24, W.White, TextAnchor.UpperLeft, FontStyle.Italic);

@@ -1,0 +1,79 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 35341c712918000eaab164f1f20cc0c6, type: 3}
+  m_Name: CampusLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::SF.CampusLibrary
+  names:
+  - factory
+  - hq_l1
+  - hq_l2
+  - hq_l3
+  - lab
+  - studio
+  - worker_blue
+  - worker_cyan
+  - worker_green
+  - worker_orange
+  - worker_purple
+  - bench
+  - bush
+  - lamp
+  - pedestal
+  - planter
+  - plot_grass
+  - plot_plaza
+  - pond
+  - road_cross
+  - road_straight
+  - sign_company
+  - tree_a
+  - tree_b
+  - van
+  - cpu
+  - gpu
+  - laptop
+  - phone
+  models:
+  - {fileID: 919132149155446097, guid: c0310af2fc29357439eba0b187d5daa9, type: 3}
+  - {fileID: 919132149155446097, guid: 2550ab5b0cc34ae61ade01026c236a0d, type: 3}
+  - {fileID: 919132149155446097, guid: 51d2355b3454e5afc86c08d58bff15cb, type: 3}
+  - {fileID: 919132149155446097, guid: 2a6564094bd6a38999e67d3c425e840f, type: 3}
+  - {fileID: 919132149155446097, guid: 9ce491253fed5091caadcd166727a06d, type: 3}
+  - {fileID: 919132149155446097, guid: 8710dfe421cb83973a006bef1444aab7, type: 3}
+  - {fileID: 919132149155446097, guid: d8c7afddc039e916480376f25e1f6c60, type: 3}
+  - {fileID: 919132149155446097, guid: 4abf6d8014f054d9dbbe4bb87ba6ccab, type: 3}
+  - {fileID: 919132149155446097, guid: 19da875087592f0b89b653c9b7335754, type: 3}
+  - {fileID: 919132149155446097, guid: 16a01a588f61cd1a0b0c28690b7d08a7, type: 3}
+  - {fileID: 919132149155446097, guid: 3882ff7f25b85d6b8b850d63504319a4, type: 3}
+  - {fileID: 919132149155446097, guid: 4e6b424492a21be5f98a41ae40896e92, type: 3}
+  - {fileID: 919132149155446097, guid: a4894184303132f98a60a30d352810dc, type: 3}
+  - {fileID: 919132149155446097, guid: 1758b312e513706a0be6a06a8b378d76, type: 3}
+  - {fileID: 919132149155446097, guid: 9a119730e2d114b16ad242e9eddf3252, type: 3}
+  - {fileID: 919132149155446097, guid: f32653a96ed37250c98a9a0f28048445, type: 3}
+  - {fileID: 919132149155446097, guid: ea4fd556eed39a95f8399f4e24393a2f, type: 3}
+  - {fileID: 919132149155446097, guid: c31f1d87585f78861b27ec049a0c91ea, type: 3}
+  - {fileID: 919132149155446097, guid: 74c96b959216ace0bb7c4ad3ee458dd5, type: 3}
+  - {fileID: 919132149155446097, guid: 6bfa160bab35ffde1aecb76f46b8b996, type: 3}
+  - {fileID: 919132149155446097, guid: ef58a34d04e7f43ce88af6bec2eda1e5, type: 3}
+  - {fileID: 919132149155446097, guid: 465bf0e5b9d7a06ec8297b07889c4d8f, type: 3}
+  - {fileID: 919132149155446097, guid: 367e35bd73fb00e69876be2a5526d2cf, type: 3}
+  - {fileID: 919132149155446097, guid: c4ae108bc730393d8a5e9ba20e5111db, type: 3}
+  - {fileID: 919132149155446097, guid: 48bd5fa0541b6314eac8344a39338c19, type: 3}
+  - {fileID: 919132149155446097, guid: 2c74d2531cfc1eea79eea307e088e143, type: 3}
+  - {fileID: 919132149155446097, guid: 81ac25b647f9d6bc89c968c6ef7381ca, type: 3}
+  - {fileID: 919132149155446097, guid: f6a27e1581986d6f689aceea2ecd623c, type: 3}
+  - {fileID: 919132149155446097, guid: bb22afba590e629eea0c9422949cd77d, type: 3}
+  atlas: {fileID: 2100000, guid: 80385e6c409f3500daaa0cdf72118bc0, type: 2}
+  led: {fileID: 2100000, guid: 29db67e9d2085e01bb62c83931ba3f94, type: 2}
+  screen: {fileID: 2100000, guid: b5d70be26db9911dda53a78c51cc1f38, type: 2}
+  belt: {fileID: 2100000, guid: 1901a8af0692c23a4860a4672167b06e, type: 2}
+  shadow: {fileID: 2100000, guid: abeb6b6a9ea229291b0c80849bb6af56, type: 2}
