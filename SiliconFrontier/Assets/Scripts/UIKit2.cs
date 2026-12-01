@@ -63,7 +63,7 @@ namespace SF
 
         public static Text Label(Transform p, string s, int size = 30, Color? c = null, TextAnchor a = TextAnchor.MiddleLeft, FontStyle st = FontStyle.Bold)
         {
-            return U.T(p, s, size, c ?? White, a, st);
+            var t = U.T(p, s, size, c ?? White, a, st); t.horizontalOverflow = HorizontalWrapMode.Overflow; return t;
         }
 
         // [LABEL] ......... < value >   with a slim progress bar underneath
@@ -85,9 +85,9 @@ namespace SF
         public static void Stat(Transform p, string label, float v01, string val, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(330, label.Length * 16 + 12), 0);
+            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(360, label.Length * 20 + 14), 0);
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
-            float f = Mathf.Clamp01(v01); Color cc = c ?? Color.Lerp(U.Bad, U.Good, Mathf.Clamp01(f * 1.2f));
+            float f = Mathf.Clamp01(v01); Color cc = c ?? Color.HSVToRGB(Mathf.Lerp(0f, .36f, Mathf.Clamp01(f * 1.4f)), .72f, .95f);
             var fl = U.Img(bg.transform, cc); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(f, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             var vt = Label(row, val, 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, Mathf.Max(60, val.Length * 15 + 14), 0);
         }
@@ -96,11 +96,11 @@ namespace SF
         public static Action<float, string> StatLive(Transform p, string label, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(330, label.Length * 16 + 12), 0);
+            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(360, label.Length * 20 + 14), 0);
             var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
             var fl = U.Img(bg.transform, c ?? Yellow); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(0, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             var vt = Label(row, "", 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
-            return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Color.Lerp(U.Bad, U.Good, Mathf.Clamp01(v * 1.2f)); };
+            return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Color.HSVToRGB(Mathf.Lerp(0f, .36f, Mathf.Clamp01(v * 1.4f)), .72f, .95f); };
         }
 
         public static Image Chip(Transform p, string text, Color c, int size = 24)
