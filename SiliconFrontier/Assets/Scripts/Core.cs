@@ -44,7 +44,7 @@ namespace SF
         public PartRef[] parts = new PartRef[0];
         public int state; public float progress, devCost, devMonths, defects; public int qaRounds;
         public Stats st = new Stats(); public float price; public float target; public bool outsource;
-        public bool auto = true; public float shortfall; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
+        public bool auto = true; public float shortfall; public float prevSold; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
         public int bornMonth, launchMonth; public float hype;
     }
 
@@ -52,6 +52,8 @@ namespace SF
     {
         public int id; public string name; public int arch; public float[] lvl = new float[8]; public float reach = 0.1f;
         public List<Product> products = new List<Product>(); public float[] bias = new float[6]; public float share;
+        // corporate state (see Corp.cs)
+        public float cash, debt, rev, profit, rdSpend, rdMul = 1f, cap; public int status, neg, loss, partner = -1, bornMonth, endMonth;
     }
 
     [Serializable] public class Deal   // supply contract (offer or active)
@@ -68,7 +70,7 @@ namespace SF
     [Serializable] public class Partnership { public int domain, monthsLeft; public float fee; }
     [Serializable] public class Loan { public float amount, rate; public int monthsLeft; }
     [Serializable] public class Modifier { public string key; public float value; public int monthsLeft; }
-    [Serializable] public class Report { public int month; public float revenue, cogs, salaries, rd, marketing, upkeep, interest, tax, profit, cash; }
+    [Serializable] public class Report { public int month; public float revenue, cogs, salaries, rd, marketing, upkeep, interest, tax, profit, cash, cashFlow; }
 
     [Serializable] public class GameState
     {
@@ -117,7 +119,7 @@ namespace SF
         public static readonly string[] FocusHint = {
             "Research costs -20%, gains +10%", "Unit costs -10%, factory +50%", "Brand grows 50% faster, prices tolerated",
             "Supply contracts pay +25%, more offers", "Own OS & parts boost devices (+15% ecosystem)" };
-        public static readonly string[] Arch = { "Mass Producer", "Premium House", "Innovator", "Component Supplier", "Ecosystem" };
+        public static readonly string[] Arch = { "Cost Leader", "Premium Brand", "Aggressive Innovator", "Research Pioneer", "Fast Follower" };
         public static readonly string[] Stage = { "Garage Startup", "Small Studio", "Rising Company", "Industry Player", "Global Tech Empire" };
         public static readonly float[] StageVal = { 0, 8e6f, 40e6f, 200e6f, 1e9f };
         public static readonly string[] CompNames = { "Nexora Systems", "Orbis Micro", "VantaTek", "HelioCore", "Quanta Dynamics", "Zenith Logic", "Axiom Devices" };

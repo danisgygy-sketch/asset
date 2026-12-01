@@ -15,6 +15,39 @@ namespace SF.Tools
             UnityEditor.EditorApplication.Exit(0);
         }
 
+        // Rival corporations: 10 simulated years, several seeds. Checks invariants, determinism and that the industry actually churns.
+        public static void RunCorps()
+        {
+            try { CorpsCheck(); } catch (Exception e) { Debug.LogError("SIMCHECK EXCEPTION " + e); UnityEditor.EditorApplication.Exit(2); return; }
+            UnityEditor.EditorApplication.Exit(0);
+        }
+
+        static string SimYears(int seed, int years, out int dead, out int entrants, out int alive)
+        {
+            Game.FixedSeed = seed; Game.NewGame("T", 0, 0, 1); var S = Game.S; S.cash = 1e12f; var sb = new StringBuilder(); int start = S.comps.Count;
+            for (int d = 0; d < 360 * years; d++)
+            {
+                Game.AdvanceDay(); if (S.pendingEvent >= 0) Events.Choose(S, S.pendingEvent, 0);
+                if (d % 30 == 0) foreach (var c in S.comps) if (c.status == 0) { if (float.IsNaN(c.cash) || float.IsInfinity(c.cash) || float.IsNaN(c.rev) || c.cap < 0) throw new Exception("bad corp state " + c.name + " cash " + c.cash); if (c.share < 0 || c.share > 1.001f) throw new Exception("bad share " + c.share); }
+            }
+            dead = 0; alive = 0; entrants = S.comps.Count - start;
+            foreach (var c in S.comps) { if (c.status != 0) dead++; else alive++; sb.AppendLine(string.Format("  {0,-18} {1,-20} {2,-8} cash {3,9} debt {4,8} rev/mo {5,9} profit {6,9} share {7,5:0.0}% prods {8} rd x{9:0.00}", c.name, K.Arch[c.arch], c.status == 0 ? "active" : c.status == 1 ? "BANKRUPT" : "ACQUIRED", Game.Money(c.cash), Game.Money(c.debt), Game.Money(c.rev), Game.Money(c.profit), c.share * 100, c.products.Count, c.rdMul)); }
+            return sb.ToString();
+        }
+
+        static void CorpsCheck()
+        {
+            int tdead = 0, tent = 0;
+            foreach (int seed in new[] { 11, 22, 33, 44 })
+            {
+                int dead, ent, alive; var rep = SimYears(seed, 10, out dead, out ent, out alive); tdead += dead; tent += ent; Debug.Log("CORPS seed " + seed + ": alive " + alive + ", exited " + dead + ", entrants " + ent + "\n" + rep);
+                if (alive == 0) throw new Exception("industry collapsed completely for seed " + seed);
+            }
+            int a, b, c; var r1 = SimYears(7, 6, out a, out b, out c); var r2 = SimYears(7, 6, out a, out b, out c); if (r1 != r2) throw new Exception("simulation is not deterministic");
+            Debug.Log("CORPS summary: exited " + tdead + ", entrants " + tent); if (tdead + tent == 0) throw new Exception("no corporate churn at all in 40 simulated years");
+            Debug.Log("SIMCHECK CORPS PASSED"); Game.FixedSeed = 0;
+        }
+
         static void Play()
         {
             Game.NewGame("Test Corp", 0, 0, 1); var S = Game.S;

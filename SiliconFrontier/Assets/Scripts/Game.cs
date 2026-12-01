@@ -32,6 +32,8 @@ namespace SF
         public static int Engineers { get { return Count(Dept.Engineering); } }
         public static float Capacity { get { return S.capacity + 250f * Count(Dept.Production); } }
         public static int StaffCap { get { return 8 + 12 * S.officeLevel; } }
+        public static float InventoryValue() { float v = 0; foreach (var p in S.products) if (p.state == (int)PState.OnMarket) v += p.inventory * p.st.cost; return v; }
+        public static float PlayerShare() { float me = 0, all = 0; foreach (var p in S.products) if (p.state == (int)PState.OnMarket) me += p.lastRevenue; all = me; foreach (var c in S.comps) if (Corp.Alive(c)) all += c.rev; return all > 0 ? me / all : 0; }
         public static Product Prod(int id) { return S.products.Find(p => p.id == id); }
         public static Technology Tech(int id) { return S.techs.Find(t => t.id == id); }
 
@@ -57,9 +59,10 @@ namespace SF
             foreach (var x in d) S.candidates.Add(MakeEmp(r, x, b));
         }
 
+        public static int FixedSeed;   // tests: deterministic runs
         public static void NewGame(string name, int focus, int specialty, int difficulty)
         {
-            counter = 0; S = new GameState { seed = Environment.TickCount, company = name, focus = focus };
+            counter = 0; S = new GameState { seed = FixedSeed > 0 ? FixedSeed : Environment.TickCount, company = name, focus = focus };
             S.cash = new[] { 4e6f, 3e6f, 2e6f }[Mathf.Clamp(difficulty, 0, 2)];
             for (int i = 0; i < 9; i++) S.trend[i] = 1f;
             for (int i = 0; i < 8; i++) S.techs.Add(new Technology { id = S.nextId++, name = BaseName[i], domain = i, baseline = true, origin = "Starting technology", goal = "Industry standard" });
@@ -230,6 +233,7 @@ namespace SF
         public static void AcceptLicense(LicenseDeal l)
         {
             var c = S.comps[l.comp];
+            if (!Corp.Alive(c)) { Say(c.name + " is no longer in business."); S.licenses.Remove(l); Notify(); return; }
             if (l.kind == 0)
             {
                 if (S.cash < l.fee) { Say("Not enough cash for the license"); return; }
@@ -325,7 +329,7 @@ namespace SF
                 }
             // world
             Market.StepWorld(S, r); RefreshCandidates(); GenOffers(r);
-            Recompute(); rep.cash = S.cash; S.history.Add(rep); if (S.history.Count > 36) S.history.RemoveAt(0);
+            Recompute(); rep.cash = S.cash; rep.cashFlow = S.cash - (S.history.Count > 0 ? S.history[S.history.Count - 1].cash : S.cash); S.history.Add(rep); if (S.history.Count > 36) S.history.RemoveAt(0);
             if (S.cash < -100000) { if (++S.negMonths >= 3) { S.gameOver = true; Say("Bankruptcy. Your company ran out of money."); } } else S.negMonths = 0;
             if (r.NextDouble() < .35 && S.pendingEvent < 0) S.pendingEvent = Events.Pick(S, r);
             Save();
@@ -346,7 +350,7 @@ namespace SF
             S.licenses.RemoveAll(l => l.kind != 2 && l.monthsLeft <= 0);
             if (S.licenses.FindAll(l => l.kind == 0).Count < 2 && r.NextDouble() < .3)
             {
-                int ci = r.Next(S.comps.Count), d = r.Next(8); var c = S.comps[ci]; float myF = 0, theirF = c.lvl[d] * 1.0f;
+                int ci = r.Next(S.comps.Count), d = r.Next(8); var c = S.comps[ci]; float myF = 0, theirF = Corp.Alive(c) ? c.lvl[d] : 0;
                 for (int p = 0; p < 6; p++) myF += Research.Frontier(S, d, p);
                 if (theirF * 6f > myF * .9f)
                 {
@@ -360,7 +364,7 @@ namespace SF
                 if (best.Count > 0)
                 {
                     var t = best[r.Next(best.Count)]; int ci = r.Next(S.comps.Count); float sum = 0; foreach (var f in t.fx) sum += Mathf.Max(0, f);
-                    if (S.comps[ci].lvl[t.domain] * 3f < sum)
+                    if (Corp.Alive(S.comps[ci]) && S.comps[ci].lvl[t.domain] * 3f < sum)
                         S.licenses.Add(new LicenseDeal { id = S.nextId++, kind = 1, comp = ci, domain = t.domain, techId = t.id, monthsLeft = 3, name = t.name, royalty = Mathf.Round(6000 + 9000 * sum) });
                 }
             }
@@ -382,7 +386,7 @@ namespace SF
         public static bool HasSave() { return File.Exists(SavePath); }
         public static bool Load()
         {
-            try { var g = JsonUtility.FromJson<GameState>(File.ReadAllText(SavePath)); if (g == null || g.techs.Count == 0) return false; S = g; counter = 0; return true; }
+            try { var g = JsonUtility.FromJson<GameState>(File.ReadAllText(SavePath)); if (g == null || g.techs.Count == 0) return false; S = g; counter = 0; foreach (var c in S.comps) if (c.cash == 0 && c.cap == 0 && c.status == 0) Corp.InitFinance(c, 20e6f); return true; }
             catch (Exception e) { Debug.LogWarning("Load failed: " + e.Message); return false; }
         }
         public static void DeleteSave() { try { if (File.Exists(SavePath)) File.Delete(SavePath); } catch { } }

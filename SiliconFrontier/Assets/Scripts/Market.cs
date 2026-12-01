@@ -16,6 +16,8 @@ namespace SF
             new[] { .8f, 1.2f, 1.4f, .8f, .9f, 1.3f }, new[] { 1.4f, .8f, .8f, 1.3f, 1.2f, 1.0f }, new[] { 1.2f, 1.1f, 1.1f, 1.1f, 1.0f, .8f },
             new[] { 1f, 1f, 1f, 1f, 1f, 1f }, new[] { 1.1f, 1.3f, .9f, .9f, 1f, 1.2f } };
 
+        public static int[] CoveredBy(int arch) { return Covers[Mathf.Clamp(arch, 0, 4)]; }
+
         public static float Q(float num, float den) { return Mathf.Log(Mathf.Max(.01f, num) / Mathf.Max(.01f, den)); }
 
         public static float Attract(GameState s, Product p, int seg, float rep, out float q)
@@ -122,7 +124,7 @@ namespace SF
                 int ni = r.Next(names.Count); var c = new Competitor { id = i, name = names[ni], arch = i }; names.RemoveAt(ni);
                 for (int d = 0; d < 8; d++) c.lvl[d] = (.1f + .25f * (float)r.NextDouble()) * (i == 2 ? 1.3f : 1f);
                 for (int p = 0; p < 6; p++) c.bias[p] = ArchBias[i][p] * (.9f + .2f * (float)r.NextDouble());
-                c.reach = new[] { .3f, .14f, .1f, .2f, .12f }[i] * (.9f + .2f * (float)r.NextDouble());
+                c.reach = new[] { .3f, .14f, .1f, .2f, .12f }[i] * .12f * (.9f + .2f * (float)r.NextDouble()); Corp.InitFinance(c, 15e6f);
                 s.comps.Add(c);
                 foreach (int cat in Covers[i]) { var p = Design(s, c, cat, r); p.launchMonth = -r.Next(0, 10); c.products.Add(p); }
             }
@@ -134,10 +136,10 @@ namespace SF
             return Mathf.Clamp(Mathf.Round(v / f.step) * f.step, f.min, f.max);
         }
 
-        public static Product Design(GameState s, Competitor c, int cat, System.Random r)
+        public static Product Design(GameState s, Competitor c, int cat, System.Random r, float tierShift = 0f, float defects = .03f)
         {
-            var d = Defs.C[cat]; float tier = Mathf.Clamp(ArchTier[c.arch] + ((float)r.NextDouble() - .5f) * .16f, .15f, .95f);
-            var p = new Product { id = s.nextId++, cat = cat, owner = c.id, state = (int)PState.OnMarket, bornMonth = s.day / 30, launchMonth = s.day / 30, defects = .03f };
+            var d = Defs.C[cat]; float tier = Mathf.Clamp(ArchTier[c.arch] + ((float)r.NextDouble() - .5f) * .16f + tierShift, .15f, .95f);
+            var p = new Product { id = s.nextId++, cat = cat, owner = c.id, state = (int)PState.OnMarket, bornMonth = s.day / 30, launchMonth = s.day / 30, defects = defects };
             p.name = c.name.Split(' ')[0] + " " + d.name + " " + (100 + r.Next(900));
             p.spec = new float[d.fields.Length];
             for (int i = 0; i < p.spec.Length; i++) p.spec[i] = Tiered(d.fields[i], tier * (.92f + .16f * (float)r.NextDouble()));
@@ -153,29 +155,23 @@ namespace SF
             return p;
         }
 
-        // monthly world update: trends, AI tech, product refresh, events in the market
+        static readonly string[] EntrantNames = { "Kyros Labs", "Nimbus Silicon", "Arcline Tech", "Pulsar Devices", "Vertex Micro", "Helix Works", "Obsidian Systems", "Lumen Compute" };
+
+        public static Competitor NewEntrant(GameState s, System.Random r)
+        {
+            var used = new System.Collections.Generic.HashSet<string>(); foreach (var x in s.comps) used.Add(x.name); string nm = null; foreach (var n in EntrantNames) if (!used.Contains(n)) { nm = n; break; } if (nm == null) nm = "Startup " + s.comps.Count;
+            int a = r.Next(5); var c = new Competitor { id = s.comps.Count, name = nm, arch = a, reach = .02f, bornMonth = s.day / 30 }; Corp.InitFinance(c, 8e6f);
+            for (int d = 0; d < 8; d++) { float avg = 0; int n = 0; foreach (var x in s.comps) if (Corp.Alive(x)) { avg += x.lvl[d]; n++; } c.lvl[d] = (n > 0 ? avg / n : .3f) * .7f + .1f * (float)r.NextDouble(); }
+            for (int p = 0; p < 6; p++) c.bias[p] = ArchBias[a][p] * (.9f + .2f * (float)r.NextDouble());
+            s.comps.Add(c); int k = 0; foreach (int cat in Covers[a]) if (k++ < 3) { var p = Design(s, c, cat, r); p.launchMonth = s.day / 30; c.products.Add(p); }
+            return c;
+        }
+
+        // monthly world update: demand trends, then every rival company runs its own month (Corp.cs)
         public static void StepWorld(GameState s, System.Random r)
         {
             for (int i = 0; i < 9; i++) s.trend[i] = Mathf.Clamp(s.trend[i] + (1f - s.trend[i]) * .08f + Research.Gauss(r) * .04f, .6f, 1.5f);
-            foreach (var c in s.comps)
-            {
-                for (int d = 0; d < 8; d++) c.lvl[d] += ArchRate[c.arch] / 12f * (.4f + .9f * (float)r.NextDouble());
-                if (r.NextDouble() < .012f)
-                {
-                    int d = r.Next(8); c.lvl[d] += .3f; s.log.Add(c.name + " announced a " + K.Dom[d] + " breakthrough.");
-                }
-                c.reach = Mathf.Clamp(c.reach + ((float)r.NextDouble() - .47f) * .01f, .04f, .5f);
-                int life = new[] { 24, 16, 14, 22, 18 }[c.arch];
-                foreach (int cat in Covers[c.arch])
-                {
-                    var cur = c.products.Find(x => x.cat == cat);
-                    if (cur == null || s.day / 30 - cur.launchMonth > life + r.Next(-3, 4))
-                    {
-                        var np = Design(s, c, cat, r); c.products.Remove(cur); c.products.Add(np);
-                        if (cat == 6 || cat == 7 || cat == 0 || cat == 1) s.log.Add(c.name + " launched " + np.name + ".");
-                    }
-                }
-            }
+            Corp.Month(s, r); if ((s.day / 30) % 12 == 0) Corp.Year(s, r);
         }
     }
 }

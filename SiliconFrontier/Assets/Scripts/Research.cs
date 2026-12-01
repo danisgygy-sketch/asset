@@ -29,7 +29,7 @@ namespace SF
         }
         public static float MarketFrontier(GameState s, int dom, int p)
         {
-            float m = 0; foreach (var c in s.comps) m = Mathf.Max(m, c.lvl[dom] * c.bias[p]); return m;
+            float m = 0; foreach (var c in s.comps) if (c.status == 0) m = Mathf.Max(m, c.lvl[dom] * c.bias[p]); return m;
         }
         public static Technology BestIn(GameState s, int dom)
         {
@@ -52,7 +52,7 @@ namespace SF
             float capB = 0;
             if (Has(pr.approaches, Approach.Theory)) { e.costMul *= .6f; e.speed *= .75f; e.varMul *= .6f; e.gainMul *= .8f; e.knowMul *= 1.8f; capB += .1f; }
             if (Has(pr.approaches, Approach.Prototype)) { e.costMul *= 1.5f; e.speed *= 1.1f; e.gainMul *= 1.25f; if (s.labLevel < 2) e.error = "Lab prototyping needs Lab level 2+"; }
-            if (Has(pr.approaches, Approach.Reverse)) { e.costMul *= .6f; e.speed *= 1.2f; e.varMul *= .6f; if (pr.reverseComp < 0 || pr.reverseComp >= s.comps.Count) e.error = "Pick a rival to reverse engineer"; }
+            if (Has(pr.approaches, Approach.Reverse)) { e.costMul *= .6f; e.speed *= 1.2f; e.varMul *= .6f; if (pr.reverseComp < 0 || pr.reverseComp >= s.comps.Count) e.error = "Pick a rival to reverse engineer"; else if (s.comps[pr.reverseComp].status != 0) e.error = "That company no longer exists"; }
             if (Has(pr.approaches, Approach.Academic)) { e.costMul *= 1.35f; e.speed *= .85f; e.varMul *= .9f; e.knowMul *= 1.5f; capB += .25f; }
             if (Has(pr.approaches, Approach.Refine)) { e.costMul *= .7f; e.speed *= 1.2f; e.varMul *= .5f; e.gainMul *= .85f; if (pr.baseTech < 0) e.error = "Iterative refinement needs a base technology"; }
             if (Has(pr.approaches, Approach.AiSim)) { e.costMul *= 1.2f; e.speed *= 1.35f; e.varMul *= 1.2f; e.serendip += .15f; e.knowMul *= 1.1f; capB += .3f * Mathf.Log(1f + s.knowledge[(int)Domain.Software] / 50f); if (s.knowledge[(int)Domain.Software] < 20) e.error = "AI simulation needs Software knowledge 20+"; }
