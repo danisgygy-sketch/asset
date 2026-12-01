@@ -103,7 +103,7 @@ namespace SF
             UIM.UpdateHud(); if (Campus.I != null) Campus.I.Build(); yield return Shot("07_hub_late");
             Sheets.Products(); yield return Shot("08_products_late"); UIM.Close(); Sheets.Manufacturing(); yield return Shot("08_manufacturing_p0"); UIM.SetPage(UIM.Top, 1); yield return Shot("08_manufacturing_p1"); UIM.Close();
             Sheets.Research(); for (int i = 0; i < 2; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("08_research_late_p" + i); } UIM.Close();
-            UIM.MarketCat = 0; Sheets.Market(); for (int i = 0; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("09_market_p" + i); } UIM.MarketCat = 6; UIM.SetPage(UIM.Top, 0); UIM.RebuildTop(); yield return Shot("09_market_phone"); UIM.Close();
+            UIM.MarketCat = 0; Sheets.Market(); for (int i = 0; i < 5; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("09_market_p" + i); } UIM.MarketCat = 6; UIM.SetPage(UIM.Top, 0); UIM.RebuildTop(); yield return Shot("09_market_phone"); UIM.Close();
             Sheets.Company(0); for (int i = 0; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("10_company_p" + i); } UIM.Close();
             Game.S.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("11_event"); Designers.ClearOverlays(); Game.S.pendingEvent = -1;
             Designers.GameOver(); yield return Shot("12_gameover"); Designers.ClearOverlays();

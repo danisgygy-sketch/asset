@@ -48,6 +48,21 @@ namespace SF
             new EventDef { Title = "Data breach", Text = "Hackers leaked data from your support systems.", Choices = new[] {
                 C("Pay for a full audit", "-$200k, reputation -2", (s, r) => { s.cash -= 200000; s.rep = Mathf.Max(0, s.rep - 2); }),
                 C("Cover it up", "Free now, but 50% it leaks: reputation -15", (s, r) => { if (r.NextDouble() < .5) s.rep = Mathf.Max(0, s.rep - 15); }) } },
+            new EventDef { Title = "Tech expo", Text = "The biggest hardware expo of the year is open for booth bookings.", Choices = new[] {
+                C("Rent a showcase booth", "-$250k: hype +0.25 on your live products, brand +6", (s, r) => { s.cash -= 250000; s.brand = Mathf.Min(100, s.brand + 6); foreach (var p in s.products) if (p.state == (int)PState.OnMarket) p.hype += .25f; }),
+                C("Skip it", "Rivals soak up the attention: brand -1", (s, r) => { s.brand = Mathf.Max(0, s.brand - 1); }) } },
+            new EventDef { Title = "AI boom", Text = "AI labs are buying every accelerator and memory module they can find.", Choices = new[] {
+                C("Chase the AI market", "-$150k: GPU & RAM demand +35% for 6 months, brand +2", (s, r) => { s.cash -= 150000; s.brand = Mathf.Min(100, s.brand + 2); Mod(s, "demand1", 1.35f, 6); Mod(s, "demand2", 1.35f, 6); }),
+                C("Stay the course", "GPU & RAM demand +35% for 6 months, memory cost +10%", (s, r) => { Mod(s, "demand1", 1.35f, 6); Mod(s, "demand2", 1.35f, 6); Mod(s, "mem", 1.1f, 6); }) } },
+            new EventDef { Title = "Export controls", Text = "New trade rules restrict advanced fabrication equipment.", Choices = new[] {
+                C("Lobby for an exemption", "-$180k: chip costs +10% for 6 months", (s, r) => { s.cash -= 180000; Mod(s, "fab", 1.1f, 6); }),
+                C("Absorb it", "Chip costs +20% for 9 months", (s, r) => { Mod(s, "fab", 1.2f, 9); }) } },
+            new EventDef { Title = "Open standard", Text = "Major vendors are backing a new open interconnect standard.", Choices = new[] {
+                C("Join the consortium", "-$100k: reputation +3, memory & chip costs -10% for 12 months", (s, r) => { s.cash -= 100000; s.rep = Mathf.Min(100, s.rep + 3); Mod(s, "mem", .9f, 12); Mod(s, "fab", .9f, 12); }),
+                C("Ignore it", "Industry-wide savings still trickle in: memory cost -5% for 12 months", (s, r) => { Mod(s, "mem", .95f, 12); }) } },
+            new EventDef { Title = "Memory glut", Text = "Memory makers overproduced and prices are collapsing.", Choices = new[] {
+                C("Lock in long contracts", "-$100k: memory cost -20% for 12 months", (s, r) => { s.cash -= 100000; Mod(s, "mem", .8f, 12); }),
+                C("Buy on the spot market", "Memory cost -15% for 6 months", (s, r) => { Mod(s, "mem", .85f, 6); }) } },
         };
 
         static Employee Best(GameState s) { Employee b = null; foreach (var e in s.staff) if (e.dept == (int)Dept.RnD && (b == null || e.skill > b.skill)) b = e; return b; }
@@ -58,7 +73,7 @@ namespace SF
             {
                 int i = r.Next(All.Length);
                 if (i == Lawsuit || s.eventCooldown.Contains(i)) continue;
-                if (i == 2 && Best(s) == null) continue; if (i == 7 && s.stage < 1) continue;
+                if (i == 12 && !s.products.Exists(p => p.state == (int)PState.OnMarket)) continue; if (i == 2 && Best(s) == null) continue; if (i == 7 && s.stage < 1) continue;
                 s.eventCooldown.Add(i); if (s.eventCooldown.Count > 6) s.eventCooldown.RemoveAt(0);
                 if (i == 9) s.eventArg = r.Next(9);
                 return i;
@@ -70,7 +85,7 @@ namespace SF
 
         public static void Choose(GameState s, int idx, int choice)
         {
-            All[idx].Choices[choice].Do(s, Game.Rng()); s.pendingEvent = -1; Game.Recompute(); Game.Notify();
+            All[idx].Choices[choice].Do(s, Game.Rng()); s.pendingEvent = -1; Pulse.News(All[idx].Title + ": " + All[idx].Choices[choice].Label + "."); Game.Recompute(); Game.Notify();
         }
     }
 }

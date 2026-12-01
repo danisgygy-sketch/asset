@@ -45,7 +45,7 @@ namespace SF
         public int state; public float progress, devCost, devMonths, defects; public int qaRounds;
         public Stats st = new Stats(); public float price; public float target; public bool outsource;
         public bool auto = true; public float shortfall; public float prevSold; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
-        public int bornMonth, launchMonth; public float hype;
+        public int bornMonth, launchMonth, seeded; public float hype; public bool reviewed;
     }
 
     [Serializable] public class Competitor
@@ -59,7 +59,7 @@ namespace SF
     [Serializable] public class Deal   // supply contract (offer or active)
     {
         public int id; public string client; public int cat; public int qty, delivered; public float minPerf, price, penalty;
-        public int dueMonth; public bool active;
+        public int dueMonth, kind; public bool active; public float advance;   // kind 0 OEM, 1 government tender, 2 retail chain
     }
 
     [Serializable] public class LicenseDeal   // kind 0: license-in offer, 1: license-out request, 2: license-out active
@@ -94,6 +94,7 @@ namespace SF
         public List<string> log = new List<string>();
         public List<int> eventCooldown = new List<int>(); public int pendingEvent = -1, eventArg;
         public bool gameOver; public int negMonths; public float valuation;
+        public List<Post> feed = new List<Post>(); public float sentiment;
     }
 
     public class Field { public string name, unit; public float min, max, def, step; public Field(string n, string u, float a, float b, float d, float s) { name = n; unit = u; min = a; max = b; def = d; step = s; } }

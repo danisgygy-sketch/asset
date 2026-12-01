@@ -9,6 +9,7 @@ namespace SF
     // Deterministic given the game seed; no bailouts: a company that cannot pay its bills dies.
     public static class Corp
     {
+        static void Say(string m) { Game.Say(m); Pulse.News(m); }
         //                          Cost Leader  Premium  Aggr.Innov  Res.Pioneer  Fast Follower
         static readonly float[] Rd = { .05f, .09f, .15f, .20f, .03f }, Mk = { .04f, .12f, .08f, .03f, .05f }, Risk = { .10f, .12f, .30f, .22f, .08f }, Markup = { 1.15f, 1.5f, 1.3f, 1.25f, 1.18f };
         static float Opex(Competitor c) { return 150000f + 80000f * c.products.Count + 1.2f * c.cap; }
@@ -58,7 +59,7 @@ namespace SF
                     if (profit < 0 && c.loss >= 2) p.price *= 1.03f; float fair = Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, Calc.Yrs(s)), .8f); p.price = Mathf.Round(Mathf.Clamp(p.price, floor, Mathf.Max(floor * 1.2f, fair * 1.5f))); p.prevSold = p.lastSold;
                 }
                 // strategy adaptation: cut R&D when bleeding, expand when capacity-bound and cash rich
-                if (profit < -.02f * rev) { c.loss++; if (c.loss >= 3) c.rdMul = Mathf.Max(.4f, c.rdMul * .85f); if (c.loss >= 4 && c.products.Count > 3) { var w = c.products.OrderBy(x => x.lastSold * x.price).First(); c.products.Remove(w); c.loss = 2; Game.Say(c.name + " restructured and discontinued " + w.name + "."); } } else { c.loss = 0; c.rdMul = Mathf.Min(1.2f, c.rdMul * 1.02f); }
+                if (profit < -.02f * rev) { c.loss++; if (c.loss >= 3) c.rdMul = Mathf.Max(.4f, c.rdMul * .85f); if (c.loss >= 4 && c.products.Count > 3) { var w = c.products.OrderBy(x => x.lastSold * x.price).First(); c.products.Remove(w); c.loss = 2; Say(c.name + " restructured and discontinued " + w.name + "."); } } else { c.loss = 0; c.rdMul = Mathf.Min(1.2f, c.rdMul * 1.02f); }
                 if (util >= .97f && c.cash > 6 * Opex(c)) { float add = c.cap * .12f; c.cash -= add * 25f; c.cap += add; }
                 // new products: refresh stale lines if affordable; the risky personalities sometimes misjudge the market
                 foreach (int cat in Market.CoveredBy(a))
@@ -66,7 +67,7 @@ namespace SF
                     var cur = c.products.Find(x => x.cat == cat); int life = new[] { 24, 16, 14, 20, 22 }[a];
                     if (cur != null && Game.Month - cur.launchMonth <= life + r.Next(-3, 4)) continue; float dev = Defs.C[cat].devCost * .35f; if (c.cash < dev * 2) continue;
                     c.cash -= dev; bool flop = r.NextDouble() < Risk[a]; var np = Market.Design(s, c, cat, r, flop ? (r.NextDouble() < .5 ? -.28f : .28f) : 0f, flop ? .14f : .03f); c.products.Remove(cur); c.products.Add(np);
-                    if (flop && Game.Month > 3) Game.Say(c.name + " launched " + np.name + " with a questionable strategy.");
+                    if (flop && Game.Month > 3) Say(c.name + " launched " + np.name + " with a questionable strategy.");
                 }
                 // balance sheet: borrow against revenue; no bailouts, three months underwater means bankruptcy
                 if (c.cash < 0) { float line = Mathf.Max(0, 2.5f * rev + 500000f - c.debt), b = Mathf.Clamp(-c.cash + 200000f, 0, line); c.cash += b; c.debt += b; }
@@ -86,8 +87,8 @@ namespace SF
         {
             c.status = 1; c.endMonth = Game.Month; c.products.Clear(); c.partner = -1; float price = 2e6f + 3f * c.rev;
             var buyer = s.comps.Where(x => Alive(x) && x.cash > price * 2f).OrderByDescending(x => x.cash).FirstOrDefault();
-            if (buyer != null) { Acquire(s, buyer, c, price); Game.Say(buyer.name + " acquired the assets of bankrupt " + c.name + " for " + Game.Money(price) + "."); }
-            else Game.Say(c.name + " went bankrupt and was liquidated.");
+            if (buyer != null) { Acquire(s, buyer, c, price); Say(buyer.name + " acquired the assets of bankrupt " + c.name + " for " + Game.Money(price) + "."); }
+            else Say(c.name + " went bankrupt and was liquidated.");
         }
 
         static void Acquire(GameState s, Competitor buyer, Competitor target, float price)
@@ -101,19 +102,19 @@ namespace SF
             var live = s.comps.Where(Alive).ToList(); string news = "";
             // partnerships form between different personalities and break up now and then
             foreach (var c in live) if (c.partner >= 0 && r.NextDouble() < .3) c.partner = -1;
-            var free = live.Where(x => x.partner < 0).OrderBy(x => r.Next()).ToList(); for (int i = 0; i + 1 < free.Count; i += 2) if (free[i].arch != free[i + 1].arch && r.NextDouble() < .6) { free[i].partner = free[i + 1].id; free[i + 1].partner = free[i].id; Game.Say(free[i].name + " and " + free[i + 1].name + " announced a technology partnership."); }
+            var free = live.Where(x => x.partner < 0).OrderBy(x => r.Next()).ToList(); for (int i = 0; i + 1 < free.Count; i += 2) if (free[i].arch != free[i + 1].arch && r.NextDouble() < .6) { free[i].partner = free[i + 1].id; free[i + 1].partner = free[i].id; Say(free[i].name + " and " + free[i + 1].name + " announced a technology partnership."); }
             // M&A: a cash-rich company buys a weak rival; talent poaching moves know-how
             if (live.Count > 3 && r.NextDouble() < .35)
             {
                 var buyer = live.OrderByDescending(x => x.cash).First(); var target = live.Where(x => x != buyer && (x.profit < 0 || x.share < .02f)).OrderBy(x => x.share).FirstOrDefault(); float price = 4f * Mathf.Max(target != null ? target.rev : 0, 1e6f);
-                if (target != null && buyer.cash > price * 2f) { Acquire(s, buyer, target, price); target.status = 2; target.endMonth = Game.Month; target.products.Clear(); Game.Say(buyer.name + " acquired " + target.name + " for " + Game.Money(price) + "."); }
+                if (target != null && buyer.cash > price * 2f) { Acquire(s, buyer, target, price); target.status = 2; target.endMonth = Game.Month; target.products.Clear(); Say(buyer.name + " acquired " + target.name + " for " + Game.Money(price) + "."); }
             }
             live = s.comps.Where(Alive).ToList();
-            if (live.Count > 1 && r.NextDouble() < .5) { var a = live.OrderByDescending(x => x.cash).First(); var b = live.Where(x => x != a).OrderBy(x => r.Next()).First(); int d = r.Next(8); a.lvl[d] += .08f; b.lvl[d] = Mathf.Max(0, b.lvl[d] - .08f); Game.Say(a.name + " recruited senior engineers from " + b.name + "."); }
+            if (live.Count > 1 && r.NextDouble() < .5) { var a = live.OrderByDescending(x => x.cash).First(); var b = live.Where(x => x != a).OrderBy(x => r.Next()).First(); int d = r.Next(8); a.lvl[d] += .08f; b.lvl[d] = Mathf.Max(0, b.lvl[d] - .08f); Say(a.name + " recruited senior engineers from " + b.name + "."); }
             // new entrants keep the ecosystem alive when the industry thins out
             if (live.Count < 5 && r.NextDouble() < (live.Count <= 3 ? 1.0 : .6)) { var n = Market.NewEntrant(s, r); news = n.name + " entered the market."; }
             var top = live.OrderByDescending(x => x.rev).FirstOrDefault(); int dead = s.comps.Count(x => x.status != 0);
-            Game.Say("Industry report " + (2026 + Game.Month / 12) + ": " + (top != null ? top.name + " leads" : "no leader") + ", " + live.Count + " active rivals, " + dead + " exited. " + news);
+            Say("Industry report " + (2026 + Game.Month / 12) + ": " + (top != null ? top.name + " leads" : "no leader") + ", " + live.Count + " active rivals, " + dead + " exited. " + news);
         }
     }
 }

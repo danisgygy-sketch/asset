@@ -221,13 +221,17 @@ namespace SF
         }
 
         // ---------------- deals ----------------
-        public static void AcceptDeal(Deal d) { d.active = true; d.dueMonth = Month + 6; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
+        public static void AcceptDeal(Deal d) { d.active = true; d.dueMonth = Month + 6; S.cash += d.advance; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
         public static string Deliver(Deal d, Product p)
         {
             if (p.st.perf < d.minPerf) return "Product performance is below the contract minimum";
             float u = Mathf.Min(d.qty - d.delivered, p.inventory); if (u < 1) return "No inventory to deliver";
             p.inventory -= u; d.delivered += (int)u; S.cash += u * d.price; p.totalSold += u; p.totalProfit += u * (d.price - p.st.cost);
-            if (d.delivered >= d.qty) { S.deals.Remove(d); S.rep = Mathf.Min(100, S.rep + 2); S.brand = Mathf.Min(100, S.brand + 1); Say("Contract completed for " + d.client); }
+            if (d.delivered >= d.qty)
+            {
+                S.deals.Remove(d); S.rep = Mathf.Min(100, S.rep + (d.kind == 1 ? 6 : 2)); S.brand = Mathf.Min(100, S.brand + (d.kind == 2 ? 4 : 1));
+                float bonus = d.dueMonth - Month >= 3 ? .08f * d.qty * d.price : 0; S.cash += bonus; Say("Contract completed for " + d.client + (bonus > 0 ? " (early bonus " + Money(bonus) + ")" : "")); Pulse.News(d.client + " praises " + S.company + " for delivering on time.");
+            }
             Notify(); return null;
         }
         public static void AcceptLicense(LicenseDeal l)
@@ -294,8 +298,9 @@ namespace SF
             foreach (var p in S.products)
                 if (p.state == (int)PState.OnMarket && Month - p.launchMonth < 6 && p.defects > .05f && r.NextDouble() < p.defects * 1.2f)
                 {
-                    float cost = p.inventory * p.st.cost * .3f + .1f * p.devCost; S.cash -= cost; recall += cost; S.rep = Mathf.Max(0, S.rep - 8); p.defects = 0; Say("RECALL: " + p.name + " had defects. Cost " + Money(cost) + ", reputation -8");
+                    float cost = p.inventory * p.st.cost * .3f + .1f * p.devCost; S.cash -= cost; recall += cost; S.rep = Mathf.Max(0, S.rep - 8); p.defects = 0; Pulse.Recall(p); Say("RECALL: " + p.name + " had defects. Cost " + Money(cost) + ", reputation -8");
                 }
+            Pulse.Month(S, r);
             // costs
             foreach (var e in S.staff) rep.salaries += e.salary;
             rep.upkeep += 15000f * S.labLevel + 8000f * S.officeLevel + 5f * S.capacity + .01f * invVal;
@@ -325,7 +330,7 @@ namespace SF
                 if (d.dueMonth <= Month)
                 {
                     S.deals.Remove(d);
-                    if (d.active) { float pen = d.penalty; S.cash -= pen; S.rep = Mathf.Max(0, S.rep - 5); Say("Contract failed for " + d.client + ": penalty " + Money(pen)); }
+                    if (d.active) { float pen = d.penalty + d.advance; S.cash -= pen; S.rep = Mathf.Max(0, S.rep - 5); Say("Contract failed for " + d.client + ": penalty " + Money(pen)); Pulse.News(d.client + " publicly criticises " + S.company + " for missing a delivery."); S.sentiment = Mathf.Max(-1f, S.sentiment - .15f); }
                 }
             // world
             Market.StepWorld(S, r); RefreshCandidates(); GenOffers(r);
@@ -345,7 +350,11 @@ namespace SF
                 float scale = 1f + S.stage * 1.5f; float mp = Calc.PerfRef(1, y) * (.7f + .7f * (float)r.NextDouble());
                 float price = Defs.C[cat].priceRef * (.75f + .25f * (float)r.NextDouble()) * (1f + (mp / Calc.PerfRef(1, y) - 1f) * .5f) * (S.focus == 3 ? 1.25f : 1f);
                 int qty = (int)(Mathf.Round((2000 + r.Next(8000)) * scale / 100f) * 100f * (cat >= 6 ? .4f : 1f));
-                S.deals.Add(new Deal { id = S.nextId++, client = K.CompNames[r.Next(K.CompNames.Length)] + " OEM", cat = cat, qty = qty, minPerf = Mathf.Round(mp), price = Mathf.Round(price), penalty = Mathf.Round(qty * price * .12f), dueMonth = Month + 3 });
+                int kind = r.NextDouble() < .25 ? 1 : r.NextDouble() < .35 ? 2 : 0;
+                if (kind == 1) { qty = (int)(qty * 1.5f); price *= .88f; }
+                string client = kind == 1 ? new[] { "Ministry of Education", "National Health Service", "City Transit Authority" }[r.Next(3)] : kind == 2 ? new[] { "MegaMart Retail", "Voltage Outlet", "ShopHub" }[r.Next(3)] : K.CompNames[r.Next(K.CompNames.Length)] + " OEM";
+                if (kind == 2) mp *= .8f;
+                S.deals.Add(new Deal { id = S.nextId++, kind = kind, client = client, cat = cat, qty = qty, minPerf = Mathf.Round(mp), price = Mathf.Round(price), advance = kind == 2 ? Mathf.Round(.25f * qty * price) : 0, penalty = Mathf.Round(qty * price * (kind == 1 ? .18f : .12f)), dueMonth = Month + 3 });
             }
             S.licenses.RemoveAll(l => l.kind != 2 && l.monthsLeft <= 0);
             if (S.licenses.FindAll(l => l.kind == 0).Count < 2 && r.NextDouble() < .3)

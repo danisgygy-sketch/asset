@@ -75,6 +75,8 @@ namespace SF.Tools
             if (float.IsNaN(S.cash) || float.IsInfinity(S.cash)) throw new Exception("cash is NaN/Inf");
             foreach (var p in S.products) if (float.IsNaN(p.st.perf) || float.IsNaN(p.st.cost) || p.st.cost <= 0) throw new Exception("bad stats " + p.name);
             if (S.techs.FindAll(t => !t.baseline).Count == 0) throw new Exception("research produced no technology");
+            if (S.feed.Count == 0 || float.IsNaN(S.sentiment) || Mathf.Abs(S.sentiment) > 1.001f) throw new Exception("TECHPULSE feed/sentiment invalid");
+            Debug.Log("PULSE " + S.feed.Count + " posts, sentiment " + S.sentiment.ToString("0.00") + "\n" + string.Join("\n", S.feed.GetRange(0, Mathf.Min(8, S.feed.Count)).ConvertAll(f => f.who + ": " + f.text)));
             // save/load round trip
             Game.Save(); var cash = S.cash; var n = S.products.Count; if (!Game.Load()) throw new Exception("load failed");
             if (Mathf.Abs(Game.S.cash - cash) > 1 || Game.S.products.Count != n) throw new Exception("save/load mismatch");

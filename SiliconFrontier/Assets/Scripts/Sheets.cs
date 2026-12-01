@@ -187,7 +187,7 @@ namespace SF
                     foreach (var dl in S.deals.ToList())
                     {
                         var dd = dl; var cd = Card(c); var r = HRow(cd, 80); W.Icon(r, Ico.Cat[dl.cat], W.Yellow, 64); var t = W.Label(r, dl.client.ToUpper() + "  " + N(dl.qty) + " " + Defs.C[dl.cat].name.ToUpper(), 28); U.LE(t, -1, -1, 1);
-                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24);
+                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24); if (dl.kind > 0) Small(cd, (dl.kind == 1 ? "GOVERNMENT TENDER: reputation +6 on completion, harsher penalty" : "RETAIL CHAIN: " + Game.Money(dl.advance) + " paid upfront (refunded if you fail), brand +4") + " · early delivery bonus +8%", W.Yellow);
                         Small(cd, "$" + dl.price.ToString("0") + "/unit · min perf " + dl.minPerf.ToString("0") + " · penalty " + Game.Money(dl.penalty));
                         if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Good, 70, () => Game.AcceptDeal(dd), 30); }
                         else
@@ -213,7 +213,34 @@ namespace SF
                     Title(c, "University partnerships (25k/mo, 12 mo)");
                     var row = U.Obj("tiles", c); var gl = row.gameObject.AddComponent<GridLayoutGroup>(); gl.cellSize = new Vector2(230, 140); gl.spacing = new Vector2(12, 12);
                     for (int dm = 0; dm < 8; dm++) { int k = dm; bool has = S.partners.Exists(p => p.domain == k); W.Tile(row, Ico.Dom[dm], K.Dom[dm].Split(' ')[0].ToUpper() + (has ? " ✓" : ""), has, () => Err(Game.StartPartnership(k)), 230, 140, has ? (Color?)null : K.DomCol[dm]); }
-                } } }, null, true);
+                } },
+                new SheetPage { icon = "people", label = "Pulse", build = PulsePage } }, null, true);
+        }
+
+
+        static void PulsePage(RectTransform c)
+        {
+            var S = Game.S; Title(c, "TECHPULSE community");
+            W.Stat(c, "Sentiment", (S.sentiment + 1f) / 2f, (S.sentiment >= 0 ? "+" : "") + (S.sentiment * 100).ToString("0"), S.sentiment >= 0 ? U.Good : U.Bad);
+            Small(c, "Reviews and comments come from your real launches, prices, stock and recalls. Sentiment moves brand each month.");
+            foreach (var p in S.products.Where(x => !x.reviewed && x.state != (int)PState.Developing && x.state != (int)PState.Retired && x.seeded == 0).ToList())
+            {
+                var pp = p; var cd = Card(c); W.Label(cd, "SEND REVIEW UNITS: " + p.name.ToUpper(), 26); Small(cd, "$40k to four reviewers: scores +0.4, but a 25% chance a glowing review is exposed as sponsored.");
+                W.TextBtn(cd, "SEND UNITS", U.Accent, 62, () => Err(Pulse.Seed(pp)), 26, S.cash >= 40000, U.Hex("0B1220"));
+            }
+            foreach (var f in S.feed.ToList())
+            {
+                var ff = f; var cd = Card(c, -1, ff.reply && !ff.done ? .2f : .12f); var r = HRow(cd, 44);
+                var who = W.Label(r, ff.who.ToUpper(), 22, ff.kind == 1 ? W.Yellow : ff.tone >= 0 ? U.Good : U.Bad); U.LE(who, -1, -1, 1); W.Chip(r, Game.MonthStr(ff.month), new Color(1, 1, 1, .2f), 18);
+                var tx = Small(cd, ff.text);
+                if (ff.reply && !ff.done)
+                {
+                    float cost = 30000f * (1 + S.stage); var br = HRow(cd, 64);
+                    W.TextBtn(br, ff.topic == 1 ? "CUT PRICE 7% · " + Game.Money(cost) : ff.topic == 2 ? "FIX SUPPLY · " + Game.Money(cost) : "APOLOGISE · " + Game.Money(cost), U.Good, 60, () => Err(Pulse.Respond(ff, 0)), 22, S.cash >= cost);
+                    W.TextBtn(br, "STATEMENT", U.Accent, 60, () => Err(Pulse.Respond(ff, 1)), 22, true, U.Hex("0B1220"));
+                }
+            }
+            if (S.feed.Count == 0) Small(c, "Quiet for now. Launch a product and TECHPULSE will start talking.");
         }
 
         static void MarketPage(RectTransform c)
