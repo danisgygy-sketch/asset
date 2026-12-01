@@ -32,7 +32,7 @@ namespace SF
             // ---- top bar ----
             topBar = U.Img(Hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .97f), false).rectTransform; topBar.anchorMin = new Vector2(0, 1); topBar.anchorMax = new Vector2(1, 1); topBar.pivot = new Vector2(.5f, 1); topBar.sizeDelta = new Vector2(0, TopH);
             var ac = U.Img(topBar, new Color(U.Accent.r, U.Accent.g, U.Accent.b, .55f), false).rectTransform; ac.anchorMin = new Vector2(0, 0); ac.anchorMax = new Vector2(1, 0); ac.sizeDelta = new Vector2(0, 3); ac.anchoredPosition = Vector2.zero;
-            var logo = U.Img(topBar, U.Panel2); Anchor(logo.rectTransform, 0, 1, 22, -20, 60, 60); var li = W.Icon(logo.transform, "chip", U.Accent, 36); li.rectTransform.anchorMin = li.rectTransform.anchorMax = new Vector2(.5f, .5f); li.rectTransform.anchoredPosition = Vector2.zero;
+            var logo = U.Img(topBar, U.Panel2); Anchor(logo.rectTransform, 0, 1, 22, -20, 60, 60); var li = W.Icon(logo.transform, "chip", U.Accent, 36); li.rectTransform.anchorMin = li.rectTransform.anchorMax = new Vector2(.5f, .5f); li.rectTransform.sizeDelta = new Vector2(38, 38); li.rectTransform.anchoredPosition = Vector2.zero;
             txtName = U.T(topBar, "", 34, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtName.rectTransform, 0, 1, 96, -10, 420, 44); txtName.horizontalOverflow = HorizontalWrapMode.Overflow;
             starsRow = U.Row(topBar, 3, TextAnchor.MiddleLeft); Anchor(starsRow, 0, 1, 96, -56, 170, 30); txtStage = U.T(topBar, "", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(txtStage.rectTransform, 0, 1, 270, -56, 250, 30); txtStage.horizontalOverflow = HorizontalWrapMode.Overflow;
             txtCash = Kpi(topBar, 540, "CASH", "coin"); txtRev = Kpi(topBar, 800, "REVENUE / MO", "chart"); txtExp = Kpi(topBar, 1060, "EXPENSES / MO", "factory");
@@ -63,7 +63,7 @@ namespace SF
         static Text Kpi(RectTransform p, float x, string label, string icon)
         {
             var card = U.Img(p, U.Panel2); Anchor(card.rectTransform, 0, 1, x, -14, 244, 72);
-            var ic = W.Icon(card.transform, icon, U.Accent, 38).rectTransform; ic.anchorMin = ic.anchorMax = new Vector2(0, .5f); ic.pivot = new Vector2(.5f, .5f); ic.anchoredPosition = new Vector2(32, 0);
+            var ic = W.Icon(card.transform, icon, U.Accent, 38).rectTransform; ic.anchorMin = ic.anchorMax = new Vector2(0, .5f); ic.pivot = new Vector2(.5f, .5f); ic.sizeDelta = new Vector2(36, 36); ic.anchoredPosition = new Vector2(32, 0);
             var l = U.T(card.transform, label, 19, U.Dim, TextAnchor.UpperLeft, FontStyle.Bold); Anchor(l.rectTransform, 0, 1, 64, -8, 170, 24);
             var v = U.T(card.transform, "", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Bold); Anchor(v.rectTransform, 0, 1, 64, -28, 176, 42); v.horizontalOverflow = HorizontalWrapMode.Overflow; return v;
         }

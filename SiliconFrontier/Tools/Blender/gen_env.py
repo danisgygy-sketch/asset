@@ -63,8 +63,11 @@ def pond():
     m = Model("pond"); g = m.g(); g.cyl(0, 0, 0, 2.2, .12, "concrete", seg=14, bevel=.02); g.cyl(0, 0, .1, 1.9, .06, "glass_cyan", seg=14)
     g.cyl(0, 0, .12, .25, .4, "concrete", seg=8); g.cyl(0, 0, .5, .08, .5, "chrome", seg=8, r2=.04); exp(m, "pond")
 
+def base_island():
+    m = Model("base_island"); g = m.g(); g.box(0, 0, -.7, 70, 50, .7, "concrete_dark", bevel=.25); g.box(0, 0, -.02, 69, 49, .04, "slate_blue", bevel=.1); exp(m, "base_island")
+
 def pedestal():
     m = Model("pedestal"); g = m.g(); g.cyl(0, 0, 0, 1.7, .22, "concrete", seg=24, bevel=.04); g.cyl(0, 0, .22, 1.45, .14, "warm_white", seg=24, bevel=.03); g.cyl(0, 0, .36, 1.5, .03, "dept_cyan", seg=24); exp(m, "pedestal")
 
 if __name__ == "__main__":
-    for fn in (plot_plaza, plot_grass, road_straight, road_cross, pedestal, tree_a, tree_b, bush, bench, lamp, planter, sign_company, van, pond): sfm.reset(); fn()
+    for fn in (plot_plaza, plot_grass, road_straight, road_cross, base_island, pedestal, tree_a, tree_b, bush, bench, lamp, planter, sign_company, van, pond): sfm.reset(); fn()

@@ -42,7 +42,7 @@ namespace SF
         GameObject Put(string model, double px, double py, double h = 0, double yawDeg = 0, Transform parent = null, double scale = 1.0)
         {
             var go = CampusLibrary.Make(model, parent != null ? parent : root); if (go == null) { Debug.LogWarning("missing model " + model); return null; }
-            go.transform.position = P(px, py, h); go.transform.rotation = Quaternion.Euler(0, (float)yawDeg, 0) * go.transform.rotation; go.transform.localScale = Vector3.one * (float)scale; return go;
+            go.transform.position = P(px, py, h); go.transform.rotation = Quaternion.Euler(0, (float)yawDeg, 0) * go.transform.rotation; go.transform.localScale = go.transform.localScale * (float)scale; return go;
         }
 
         void Pickable(string key, GameObject go, double padd = 0)
@@ -56,7 +56,7 @@ namespace SF
             if (root != null) Destroy(root.gameObject); bounds.Clear(); anims.Clear(); spinners.Clear(); agents.Clear(); vans.Clear();
             root = new GameObject("World").transform; root.SetParent(transform, false); var S = Game.S; int stage = S != null ? S.stage : 0; builtStage = stage; builtStaff = S != null ? S.staff.Count : 0;
             // island base + plots
-            var bs = Put("plot_plaza", 0, 0, -.55f); bs.transform.localScale = new Vector3(4.18f, 2.6f, 3.0f);
+            Put("base_island", 0, 0, 0);
             string[] pk = { "lab", "hq", "studio", "park", "sign", "factory" }; float[,] pp = { { -20, 10 }, { 0, 10 }, { 20, 10 }, { -20, -10 }, { 0, -10 }, { 20, -10 } };
             for (int i = 0; i < 6; i++) Put(pk[i] == "park" ? "plot_grass" : "plot_plaza", pp[i, 0], pp[i, 1], 0);
             for (int x = -30; x <= 30; x += 4) Put(Mathf.Abs(x) == 10 ? "road_cross" : "road_straight", x, 0);
@@ -66,7 +66,7 @@ namespace SF
             var lab = Put("lab", -20, 10); Pickable("lab", lab, .5); anims["lab"] = lab.GetComponent<PartAnim>();
             var studio = Put("studio", 20, 10); Pickable("studio", studio, .5); anims["studio"] = studio.GetComponent<PartAnim>();
             var fac = Put("factory", 20, -10); Pickable("factory", fac, .5); anims["factory"] = fac.GetComponent<PartAnim>();
-            foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) { var pm = CampusLibrary.Make(t.name.Substring(5), root); if (pm != null) { pm.transform.position = t.position; pm.transform.localScale = Vector3.one * .42f; spinners.Add(pm.transform); } }
+            foreach (var t in studio.GetComponentsInChildren<Transform>()) if (t.name.StartsWith("slot_")) { var pm = CampusLibrary.Make(t.name.Substring(5), root); if (pm != null) { pm.transform.position = t.position; pm.transform.localScale = pm.transform.localScale * .42f; spinners.Add(pm.transform); } }
             var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
             // park
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
