@@ -81,8 +81,8 @@ namespace SF
             var head = T(card, label + ": <color=#35D0E8>" + fmt(val) + "</color>", 30);
             var r = Obj("Sld", card); LE(r, 72);
             var bg = Img(r, Panel2); var br = bg.rectTransform; br.anchorMin = new Vector2(0, .5f); br.anchorMax = new Vector2(1, .5f); br.sizeDelta = new Vector2(0, 16); br.anchoredPosition = Vector2.zero;
-            var fa = Obj("Fill Area", r); fa.anchorMin = new Vector2(0, .5f); fa.anchorMax = new Vector2(1, .5f); fa.sizeDelta = new Vector2(0, 16); fa.offsetMin = new Vector2(0, -8); fa.offsetMax = new Vector2(0, 8);
-            var fill = Img(fa, Accent); var ha = Obj("Handle Slide Area", r); Fill(ha); ha.offsetMin = new Vector2(30, 0); ha.offsetMax = new Vector2(-30, 0);
+            var fa = Obj("Fill Area", r); fa.anchorMin = new Vector2(0, .5f); fa.anchorMax = new Vector2(1, .5f); fa.offsetMin = new Vector2(0, -8); fa.offsetMax = new Vector2(0, 8);
+            var fill = Img(fa, Accent); fill.rectTransform.anchorMin = Vector2.zero; fill.rectTransform.anchorMax = Vector2.one; fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero; var ha = Obj("Handle Slide Area", r); Fill(ha); ha.offsetMin = new Vector2(30, 0); ha.offsetMax = new Vector2(-30, 0);
             var hd = Img(ha, Txt); hd.rectTransform.sizeDelta = new Vector2(60, 60);
             var s = r.gameObject.AddComponent<Slider>(); s.fillRect = fill.rectTransform; s.handleRect = hd.rectTransform; s.targetGraphic = hd; s.wholeNumbers = true;
             int steps = Mathf.Max(1, Mathf.RoundToInt((max - min) / step)); s.minValue = 0; s.maxValue = steps; s.value = Mathf.Clamp(Mathf.Round((val - min) / step), 0, steps);

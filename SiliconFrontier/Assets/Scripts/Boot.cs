@@ -62,15 +62,18 @@ namespace SF
             d.approaches = 1 << (int)Approach.Theory; UIM.RebuildTop(); yield return Shot("02_research_designer"); UIM.CloseAll(); yield return null;
             Debug.Log("SMOKE research start: " + (Game.StartResearch(d) ?? "ok"));
             // every product category through the designer
-            for (int c = 0; c < 9; c++) { var p = Game.NewProduct(c); Dialogs.ProductDesigner(p, true); if (c == 0 || c == 1 || c == 6 || c == 7) yield return Shot("03_design_cat" + c); else yield return null; UIM.CloseAll(); yield return null; Game.StartDev(p); }
+            for (int c = 0; c < 9; c++) { var p = Game.NewProduct(c); Dialogs.ProductDesigner(p, true); if (c == 0 || c == 1 || c == 6 || c == 7) yield return Shot("03_design_cat" + c); else yield return null; UIM.CloseAll(); yield return null; if (c == 0 || c == 2 || c == 6) Game.StartDev(p); }
             UIM.ShowTab(2); yield return null;
             // advance 3 years with UI rebuilds each month
             for (int day = 0; day < 1080; day++)
             {
                 Game.AdvanceDay(); if (Game.S.pendingEvent >= 0) { Dialogs.EventDialog(Game.S.pendingEvent); yield return null; Events.Choose(Game.S, Game.S.pendingEvent, 0); UIM.eventOpen = false; }
-                foreach (var p in Game.S.products.ToArray()) if (p.state == (int)PState.Testing) { Dialogs.LaunchDialog(p); yield return Shot("04_launch_" + p.id); UIM.CloseAll(); Game.Launch(p, Mathf.Round(p.st.cost * 1.6f), 1000, 50000); }
-                if (day % 30 == 0) { UIM.ShowTab((day / 30) % 5); Showcase.Rebuild(); if (day == 360 || day == 720 || day == 1050) yield return Shot("05_day" + day + "_tab" + ((day / 30) % 5)); else yield return null; }
+                foreach (var p in Game.S.products.ToArray()) if (p.state == (int)PState.Testing) { Dialogs.LaunchDialog(p); yield return Shot("04_launch_" + p.id); UIM.CloseAll(); Game.Launch(p, Mathf.Round(Mathf.Max(p.st.cost * 1.3f, Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, Calc.Yrs(Game.S)), .8f) * .95f)), 1000, 50000); }
+                if (day % 30 == 0) { UIM.ShowTab((day / 30) % 5); Showcase.Rebuild(); if (day == 360 || day == 720) yield return Shot("05_day" + day + "_tab" + ((day / 30) % 5)); else yield return null; }
             }
+            for (int t = 0; t < 5; t++) { UIM.ShowTab(t); yield return Shot("07_late_tab" + t); }
+            for (int sub = 1; sub < 4; sub++) { UIM.CompanySub = sub; UIM.ShowTab(4); yield return Shot("08_company_sub" + sub); }
+            UIM.MarketCat = 6; UIM.ShowTab(3); yield return Shot("09_market_phone");
             Dialogs.GameOver(); yield return Shot("06_gameover"); Game.Save(); Game.Load(); UIM.ShowTab(4); yield return null;
             Debug.Log("SMOKE done. errors=" + errors + " cash=" + Game.Money(Game.S.cash) + " products=" + Game.S.products.Count);
             Application.Quit(errors == 0 ? 0 : 3);

@@ -87,9 +87,9 @@ namespace SF
             U.Small(c, "Goal (what are you trying to achieve?)"); U.Input(c, d.goal, v => d.goal = v);
             U.Chooser(c, "Technology field", K.Dom, d.domain, i => { d.domain = i; d.baseTech = -1; d.comboTech = -1; UIM.RebuildTop(); });
             var inDom = S.techs.Where(t => t.domain == d.domain).ToList();
-            var bo = new List<string> { "None: fresh branch (starts at 60% of your best)" }; bo.AddRange(inDom.Select(t => t.name + " (gen " + t.gen + ")"));
+            var bo = new List<string> { "None (fresh branch)" }; bo.AddRange(inDom.Select(t => t.name + " (gen " + t.gen + ")"));
             int bi = d.baseTech < 0 ? 0 : Mathf.Max(0, inDom.FindIndex(t => t.id == d.baseTech) + 1);
-            U.Chooser(c, "Build on technology", bo.ToArray(), bi, i => { d.baseTech = i == 0 ? -1 : inDom[i - 1].id; UIM.RebuildTop(); }, bi > 0 ? U.Fx(inDom[bi - 1].fx) : null);
+            U.Chooser(c, "Build on technology", bo.ToArray(), bi, i => { d.baseTech = i == 0 ? -1 : inDom[i - 1].id; UIM.RebuildTop(); }, bi > 0 ? U.Fx(inDom[bi - 1].fx) : "A fresh branch starts at 60% of your best known values and can take a new direction.");
             var all = S.techs.Where(t => t.id != d.baseTech).ToList(); var co = new List<string> { "None" }; co.AddRange(all.Select(t => t.name + " (" + K.Dom[t.domain].Split(' ')[0] + ")"));
             int ci = d.comboTech < 0 ? 0 : Mathf.Max(0, all.FindIndex(t => t.id == d.comboTech) + 1);
             U.Chooser(c, "Combine with another technology", co.ToArray(), ci, i => { d.comboTech = i == 0 ? -1 : all[i - 1].id; UIM.RebuildTop(); }, ci > 0 ? "Blends both, with synergy where both are strong. " + U.Fx(all[ci - 1].fx) : "Optional: fuse two technologies, even from different fields.");

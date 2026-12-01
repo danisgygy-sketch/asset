@@ -40,7 +40,7 @@ namespace SF
             // content area
             area = U.Obj("Area", Root); area.anchorMin = Vector2.zero; area.anchorMax = Vector2.one; area.offsetMin = new Vector2(0, 140); area.offsetMax = new Vector2(0, -190);
             // toast
-            toastBox = U.Img(Root, new Color(.05f, .1f, .18f, .96f)).rectTransform; toastBox.anchorMin = new Vector2(.04f, 1); toastBox.anchorMax = new Vector2(.96f, 1); toastBox.pivot = new Vector2(.5f, 1); toastBox.sizeDelta = new Vector2(0, 110); toastBox.anchoredPosition = new Vector2(0, -200);
+            toastBox = U.Img(Root, new Color(.05f, .1f, .18f, .96f)).rectTransform; toastBox.anchorMin = new Vector2(.04f, 0); toastBox.anchorMax = new Vector2(.96f, 0); toastBox.pivot = new Vector2(.5f, 0); toastBox.sizeDelta = new Vector2(0, 110); toastBox.anchoredPosition = new Vector2(0, 156);
             toastText = U.T(toastBox, "", 28, U.Txt, TextAnchor.MiddleCenter); U.Fill(toastText.rectTransform); toastText.rectTransform.offsetMin = new Vector2(20, 0); toastText.rectTransform.offsetMax = new Vector2(-20, 0); toastBox.gameObject.SetActive(false);
             Game.Changed += OnChanged; Game.Toast += Toast;
             SetSpeed(1);
