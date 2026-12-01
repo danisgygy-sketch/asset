@@ -21,6 +21,7 @@ namespace SF.Tools
             var a = Ai.Get(S, id); a.inv[0] = 1.3f; a.inv[1] = 1.2f; a.inv[3] = 1.1f; a.inv[4] = 1.1f; a.units = 5; a.servers = 10; a.valid = 3;
             if (id < 0) { for (int d = 0; d < 8; d++) { var tc = new Technology { id = S.nextId++, name = "t" + d, domain = d, fx = new[] { .9f, .9f, .9f, .9f, .9f, .9f } }; S.techs.Add(tc); if (d == 7 || d == 1) S.researchLog.Add(new ResearchLog { name = "r" + d, outcome = "Success", techId = tc.id }); } }
         }
+        static void Draft(GameState S, int id) { var b = Ai.Best(S, id); var a = Ai.Get(S, id); a.logN = b.logN; a.logD = b.logD; a.moe = false; a.focus = 0; Debug.Log("PLAN " + Ai.Name(S, id) + " N=1e" + b.logN.ToString("0.00") + " D=1e" + b.logD.ToString("0.00") + " L=" + b.L.ToString("0.00") + " Q=" + b.Q.ToString("0.00") + " months=" + b.months.ToString("0.0") + " cost=" + b.cost.ToString("0") + " ok=" + b.ok); }
         static void Check(bool ok, string msg) { if (!ok) throw new Exception("AI scenario failed: " + msg); }
         static void Sane(GameState S) { foreach (var c in S.comps) if (float.IsNaN(c.cash) || float.IsNaN(c.ai.users[0]) || float.IsNaN(c.ai.quality)) throw new Exception("NaN in " + c.name); Check(!float.IsNaN(S.cash) && !float.IsNaN(S.aiw.shortage) && !float.IsNaN(S.me.users[0]), "NaN in player/world"); }
         static void Dump(string tag, GameState S)
@@ -35,20 +36,19 @@ namespace SF.Tools
         {
             foreach (int seed in new[] { 11, 22, 33, 44, 55, 66 })
             {
-                var S = New(seed); S.cash = 1e12f; var sb = new StringBuilder();
-                for (int y = 1; y <= 15 && !S.aiw.revolution; y++) { Step(12); sb.Append("y" + y + ": " + string.Join(" ", S.comps.Where(Corp.Alive).Select(c => c.name.Split(' ')[0] + ":" + Ai.Pillars(S, c.id).Select(x => x.ToString("0.0")).Aggregate((x, z) => x + "/" + z) + "s" + c.ai.stage)) + "\n"); }
-                Debug.Log("CALIB seed " + seed + " revolution month " + S.aiw.month + " by " + (S.aiw.pioneer == -9 ? "none" : Ai.Name(S, S.aiw.pioneer)) + "\n" + sb); Sane(S);
+                var S = New(seed); S.cash = 1e12f; Step(120); Debug.Log("CALIB seed " + seed + " revolution month " + S.aiw.month + " by " + (S.aiw.pioneer == -9 ? "none" : Ai.Name(S, S.aiw.pioneer)) + " waves " + string.Join("", S.aiw.wave.Select(w => w ? "1" : "0")) + " shortage " + S.aiw.shortage.ToString("0.00") + " supply " + S.aiw.supply.ToString("0") + " dataUsed " + (S.aiw.dataUsed / 1e12f).ToString("0.0") + "T");
+                foreach (var h in S.aiw.history.Take(8)) Debug.Log("CALIB   " + h); Sane(S);
             }
         }
 
         static void Scenarios()
         {
             // 1. the player triggers it
-            var S = New(5); Muzzle(S); MakeReady(S, -1); Check(Ai.Ready(S, -1), "player readiness"); Check(Ai.StartTraining(S, -1) == null, "start training"); Step(9); Check(S.me.stage == 2, "player model trained (q " + S.me.quality + ")");
+            var S = New(5); Muzzle(S); MakeReady(S, -1); Debug.Log("CONDS " + string.Join(",", Ai.Conds(S, -1).Select(x => x.ToString("0.00"))) + " best " + Ai.Best(S, -1).Q + " tok " + Ai.Tokens(S, -1)); Check(Ai.Ready(S, -1), "player readiness"); Draft(S, -1); var e1 = Ai.StartTraining(S, -1); Check(e1 == null, "start training: " + e1); Step(12); Check(S.me.stage == 2, "player model trained (q " + S.me.quality + ")");
             S.me.name = "Aurora"; S.me.strategy = 1; S.me.price = 20; S.me.avail = 2; S.me.limit = .6f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
             Check(S.aiw.revolution && S.aiw.pioneer == -1, "player should be the pioneer"); Check(S.aiw.history.Count > 0 && S.feed.Any(f => f.who.Contains("@")), "history + community voices"); Check(S.aiw.shortage >= 0, "world"); Sane(S);
             // 2. a large NPC corporation
-            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = 0; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
+            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = 0; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
             Check(S.aiw.revolution && S.aiw.pioneer == big.id, "large NPC should be the pioneer"); Check(S.comps.Any(c => c.id != big.id && (c.ai.stage > 0 || c.ai.units > 0)), "rivals reacted"); Sane(S);
             // 3. a small startup beats the giants
             S = New(7); S.cash = 1e12f; Muzzle(S); var st = Market.NewEntrant(S, Game.Rng()); st.ai.startup = true; st.ai.eff = 2.5f; MakeReady(S, st.id); st.cash = 1e8f; Step(48); Dump("S3 startup", S);
@@ -59,7 +59,7 @@ namespace SF.Tools
             S = New(9); S.cash = 1e12f; Muzzle(S); foreach (var c in S.comps.Take(3)) { MakeReady(S, c.id); c.cash = 3e8f; c.ai.eff = 1f; } Step(60); Dump("S5 race", S);
             Check(S.aiw.revolution && S.aiw.pioneer >= 0, "one pioneer emerges"); Check(S.comps.Count(c => c.ai.stage == 3) >= 2, "followers released their models"); Sane(S);
             // 6. technical success, commercial failure
-            S = New(10); Muzzle(S); MakeReady(S, -1); Ai.StartTraining(S, -1); Step(9); S.me.name = "Ledger"; S.me.strategy = 3; S.me.audience = 2; S.me.price = 60; S.me.avail = 0; S.me.limit = .3f; Ai.Release(S, -1); Step(36); Dump("S6 flop", S);
+            S = New(10); Muzzle(S); MakeReady(S, -1); Draft(S, -1); Check(Ai.StartTraining(S, -1) == null, "S6 train"); Step(12); S.me.name = "Ledger"; S.me.strategy = 3; S.me.audience = 2; S.me.price = 60; S.me.avail = 0; S.me.limit = .3f; Ai.Release(S, -1); Step(36); Dump("S6 flop", S);
             Check(S.me.stage == 3 && !S.aiw.revolution, "pricey enterprise-only product should not start a revolution"); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }

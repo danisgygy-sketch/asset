@@ -250,6 +250,29 @@ namespace SF
 
         // ================= LAUNCH =================
 
+
+        // training run designer: scaling-law preview (Chinchilla loss, 6ND compute, real GPU throughput, data limits)
+        public static void AiTrain()
+        {
+            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog(a.stage == 0 ? "Design training run" : "Train next generation", 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
+            Action again = () => { UnityEngine.Object.Destroy(o); AiTrain(); };
+            var pl = Ai.Evaluate(S, -1, a.logN, a.logD, a.moe, a.focus);
+            W.Stepper(r, "Model size", () => (Mathf.Pow(10f, a.logN) / 1e9f).ToString("0") + "B parameters", () => (a.logN - 9f) / 3f, () => { a.logN = Mathf.Max(9f, a.logN - .25f); again(); }, () => { a.logN = Mathf.Min(12f, a.logN + .25f); again(); });
+            W.Stepper(r, "Training tokens", () => (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T", () => (a.logD - 10f) / 3.5f, () => { a.logD = Mathf.Max(10f, a.logD - .1f); again(); }, () => { a.logD = Mathf.Min(13.5f, a.logD + .1f); again(); }, null, U.Accent);
+            U.Chooser(r, "Capability focus", Ai.Focus, a.focus, i => { a.focus = i; again(); });
+            var tg = U.Row(r, 16); U.LE(tg, 80);
+            W.TextBtn(tg, a.moe ? "MIXTURE OF EXPERTS: ON" : "DENSE MODEL", a.moe ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.moe = !a.moe; again(); }, 24);
+            W.TextBtn(tg, "AUTO (CHINCHILLA)", U.Accent, 76, () => { var b = Ai.Best(S, -1, a.moe, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 24, true, U.Hex("0B1220"));
+            Func<float, string> sci = v => v.ToString("0.0e+0");
+            U.T(r, "Compute " + sci(pl.C) + " FLOPs · " + pl.months.ToString("0.0") + " months · " + (a.units).ToString("0") + " own clusters" + (pl.rent > .05f ? " + " + pl.rent.ToString("0.0") + " rented" : "") + " · run cost " + Game.Money(pl.cost), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            U.T(r, "Data needed " + (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T of " + (pl.tokens / 1e12f).ToString("0.00") + "T tokens you can use" + (pl.tokOk ? "" : "  (NOT ENOUGH DATA)"), 26, pl.tokOk ? U.Good : U.Bad, TextAnchor.MiddleLeft, FontStyle.Normal);
+            float q = Ai.QFromLoss(S, -1, pl.L, a.focus, false);
+            W.Stat(r, "Predicted loss", Mathf.Clamp01((3.2f - pl.L) / 1.5f), pl.L.ToString("0.00") + " (floor 1.69)", U.Accent); W.Stat(r, "Predicted quality", Mathf.Clamp01(q / 2f), q.ToString("0.00") + (q < .9f ? "  TOO WEAK" : ""), q >= .9f ? U.Good : U.Bad);
+            W.Stat(r, "Inference cost / user", Mathf.Clamp01(pl.inferUser / 4f), "$" + pl.inferUser.ToString("0.00") + "/mo", W.Yellow);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            W.TextBtn(row, "START TRAINING", U.Good, 110, () => { var e = Ai.StartTraining(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
+        }
+
         public static void AiRelease()
         {
             var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);

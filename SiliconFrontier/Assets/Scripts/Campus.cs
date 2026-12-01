@@ -73,13 +73,15 @@ namespace SF
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
             Put("bench", -20, -5.2, 0, 0); Put("bench", -20, -14.8, 0, 180); Put("bench", -24.6, -10, 0, 90); Put("bench", -15.4, -10, 0, 270); foreach (var q in new[] { new Vector2(-24, -7), new Vector2(-16, -13), new Vector2(-24, -13) }) Put("bush", q.x, q.y);
             // sign plaza + hq plaza
-            Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); Put("planter", -3.4, -6.4, 0, 0); Put("planter", 3.4, -6.4, 0, 0); Put("tree_a", -7, -16.5); Put("tree_a", 7, -16.5); Put("tree_b", -7, -4); Put("tree_b", 7, -4);
+            if (S != null && S.me.units > 0) Put("datacenter", 0, -14.5, 0, 0, null, .85); else { Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); }   // your AI clusters get a real building
+            Put("planter", -3.4, -6.4, 0, 0); Put("planter", 3.4, -6.4, 0, 0); Put("tree_a", -7, -16.5); Put("tree_a", 7, -16.5); Put("tree_b", -7, -4); Put("tree_b", 7, -4);
             Put("planter", -3.6, 4.2); Put("planter", 3.6, 4.2); Put("tree_a", -7, 16.5); Put("tree_a", 7, 16.5); Put("tree_b", -7.2, 4); Put("tree_b", 7.2, 4);
             Put("tree_a", -27, 16.5); Put("tree_b", -27, 3.5); Put("tree_a", 27, 16.5); Put("tree_b", 12.8, 4); Put("tree_b", 27, -16.5); Put("tree_a", 12.8, -16.5);
             for (int x = -24; x <= 24; x += 8) { Lamp(x, 2.6, 180); Lamp(x + 4, -2.6, 0); }
             Lamp(-9.4, 7, 0); Lamp(9.4, 7, 0); Lamp(-9.4, -7, 180); Lamp(9.4, -7, 180);
             // outdoor life: fountain, cafe, bus stop, flower beds, parked cars
-            Put("fountain", 0, -12.4); Put("flower_bed", -4.2, -9.4); Put("flower_bed", 4.2, -9.4); Put("kiosk", -2.6, -16.3); Put("umbrella_table", 1.8, -16.0); Put("umbrella_table", -6.0, -13.6); Put("bike_rack", 6.4, -15.8, 0, 90);
+            Put("flower_bed", -4.2, -9.4); Put("flower_bed", 4.2, -9.4);
+            if (!(S != null && S.me.units > 0)) { Put("fountain", 0, -12.4); Put("kiosk", -2.6, -16.3); Put("umbrella_table", 1.8, -16.0); Put("umbrella_table", -6.0, -13.6); Put("bike_rack", 6.4, -15.8, 0, 90); }   // the datacenter takes the plaza
             Put("bus_stop", -4.5, 3.4); Put("flower_bed", -24, 3.7); Put("flower_bed", -16, 3.7); Put("flower_bed", 14.5, 3.7); Put("flower_bed", 25.5, 3.7); Put("tree_c", -27.2, 3.8); Put("tree_c", 27.2, -3.8); Put("tree_c", -13.2, -16.8);
             Put("car_blue", -6.8, -3.4); Put("car_red", 5.0, -3.4); Put("car_white", 7.4, 3.4); Put("car_blue", 18.5, 3.4, 0, 180);
             // life: staff at their desks, walkers, traffic, conveyor goods
@@ -136,7 +138,7 @@ namespace SF
             }
         }
 
-        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
+        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0); foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
 
         void FillPedestals(GameObject studio)
         {
