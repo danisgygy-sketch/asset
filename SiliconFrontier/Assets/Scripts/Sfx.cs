@@ -101,6 +101,8 @@ namespace SF
         static AudioClip Clip(string name, float[] data, bool loop) { var c = AudioClip.Create(name, data.Length, 1, SR, false); c.SetData(data, 0); return c; }
         public static void Init(GameObject host, bool enable)
         {
+            // nothing is audible without an AudioListener, and the cameras are created in code: this was the reason for total silence on a device
+            if (UnityEngine.Object.FindFirstObjectByType<AudioListener>() == null) host.AddComponent<AudioListener>();
             Enabled = enable; if (!enable) return;
             fx = host.AddComponent<AudioSource>(); fx.playOnAwake = false; fx.spatialBlend = 0;
             foreach (var n in new[] { "click", "back", "confirm", "error", "coin", "notify", "research", "launch", "alert", "stinger", "fail" }) clips[n] = Clip(n, Synth(n), false);

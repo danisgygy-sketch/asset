@@ -102,6 +102,7 @@ namespace SF
 
         IEnumerator Smoke()
         {
+            if (UnityEngine.Object.FindFirstObjectByType<AudioListener>() == null) Debug.LogError("SMOKE no AudioListener: the game would be silent"); else Debug.Log("SMOKE audio listener present");
             int errors = 0; Application.logMessageReceived += (c, s, t) => { if (t == LogType.Error || t == LogType.Exception) { errors++; Debug.Log("SMOKE-ERR " + c + "\n" + s); } };
             yield return null; Designers.TitleScreen(); yield return Shot("00_title");
             Designers.NewGame(); yield return Shot("00_newgame");
