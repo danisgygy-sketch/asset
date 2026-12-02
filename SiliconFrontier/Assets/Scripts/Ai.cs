@@ -15,7 +15,7 @@ namespace SF
         public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
         public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
-        public float feeRate = .12f, pressure; public int cases, blockUntil; public int openMask, decisions, planUntil; public string plan = ""; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+        public float feeRate = .12f, pressure, osIncome; public int cases, blockUntil; public int openMask, decisions, planUntil; public string plan = ""; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
 
     [Serializable] public class AiWorld

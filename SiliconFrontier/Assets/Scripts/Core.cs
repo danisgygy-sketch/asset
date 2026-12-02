@@ -53,7 +53,7 @@ namespace SF
         public int id; public string name; public int arch; public float[] lvl = new float[8]; public float reach = 0.1f;
         public List<Product> products = new List<Product>(); public float[] bias = new float[6]; public float share;
         // corporate state (see Corp.cs)
-        public bool mega; public AiCo ai = new AiCo(); public float cash, debt, rev, profit, rdSpend, rdMul = 1f, cap; public int status, neg, loss, partner = -1, bornMonth, endMonth;
+        public bool mega, osLicense; public AiCo ai = new AiCo(); public float cash, debt, rev, profit, rdSpend, rdMul = 1f, cap; public int status, neg, loss, partner = -1, bornMonth, endMonth;
     }
 
     [Serializable] public class Deal   // supply contract (offer or active)

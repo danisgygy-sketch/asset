@@ -306,6 +306,7 @@ namespace SF
             // costs
             foreach (var e in S.staff) rep.salaries += e.salary;
             rep.upkeep += 15000f * S.labLevel + 8000f * S.officeLevel + 5f * S.capacity + .01f * invVal;
+            Mega.Step(S, r); float osInc = S.me.osIncome; S.me.osIncome = 0; S.cash += osInc; rep.revenue += osInc;
             float plat = Mega.PlayerFee(S); Mega.Receive(S, plat); rep.platform = plat; rep.upkeep += aiCost + plat; rep.marketing = S.marketing;
             float interest = 0; foreach (var l in new List<Loan>(S.loans)) { float pr = l.amount / l.monthsLeft; interest += l.amount * l.rate; S.cash -= pr; l.amount -= pr; if (--l.monthsLeft <= 0) S.loans.Remove(l); }
             rep.interest = interest;

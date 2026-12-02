@@ -127,10 +127,17 @@ namespace SF.Tools
             float adsNow = Mega.Ads(S, big2); Check(adsNow >= 5e8f, "its ads machine alone earns hundreds of millions a month (" + adsNow + ")");
             var ph = new Product { id = S.nextId++, name = "Fee Phone", cat = (int)Cat.Phone, state = (int)PState.OnMarket, lastRevenue = 1e6f, lastSold = 1000, price = 400 }; ph.st.cost = 100; S.products.Add(ph);
             float fee = Mega.PlayerFee(S); Check(Mathf.Abs(fee - 1e6f * big2.ai.feeRate) < 1f, "the player pays the platform fee on phone revenue (" + fee + ")"); float gc = big2.cash; Mega.Receive(S, fee); Check(big2.cash >= gc && Mathf.Abs(big2.profit - fee) < 1f, "the fee goes to Gulugulu");
-            S.osBase[0] = 5e5f; S.products.Add(new Product { id = S.nextId++, name = "Own OS", cat = (int)Cat.OS, state = (int)PState.OnMarket }); Check(Mega.PlayerFee(S) < fee * .6f, "owning a real platform halves the fee");
+            S.osBase[0] = 5e5f; S.products.Add(new Product { id = S.nextId++, name = "Own OS", cat = (int)Cat.OS, state = (int)PState.OnMarket }); Check(Mega.PlayerFee(S) < fee * .75f, "owning a real platform cuts the fee");
             big2.share = .5f; big2.ai.pressure = 9.9f; float cashBeforeCase = big2.cash, oldFee = big2.ai.feeRate; Mega.Regulate(S, big2, 1.2e10f); Check(big2.ai.cases == 1 && big2.ai.feeRate < oldFee && big2.cash < cashBeforeCase && Mega.Blocked(S, big2), "dominance brings a fine, a lower fee and frozen acquisitions");
             Check(Corp.Takeover(S, big2, S.comps.First(x => !x.mega).id) == "Blocked by regulators", "regulators block takeovers during the freeze");
             S.aiw.revolution = true; S.aiw.month = Game.Month - 36; float adsBefore = Mega.Ads(S, big2); S.me.stage = 3; S.me.users[0] = 5e6f; float adsAfter = Mega.Ads(S, big2); Check(adsAfter < adsBefore * .85f, "a rival AI taking consumers erodes search ads (" + adsBefore + " -> " + adsAfter + ")");
+            // 18. escaping Gulugulu: a multiplatform OS ecosystem lowers the fee further and rivals start licensing it
+            S = New(25); S.cash = 1e10f; var os2 = new Product { id = S.nextId++, name = "Orbit OS", cat = (int)Cat.OS, state = (int)PState.OnMarket }; S.products.Add(os2);
+            var ph2 = new Product { id = S.nextId++, name = "Orbit Phone", cat = (int)Cat.Phone, state = (int)PState.OnMarket, lastRevenue = 1e6f, parts = new[] { new PartRef { pid = os2.id } } }; var lt2 = new Product { id = S.nextId++, name = "Orbit Laptop", cat = (int)Cat.Laptop, state = (int)PState.OnMarket, lastRevenue = 1e6f, parts = new[] { new PartRef { pid = os2.id } } }; S.products.Add(ph2); S.products.Add(lt2);
+            float fee0 = Mega.PlayerFee(S); var parts0 = new float[5]; Check(Mega.Independence(S, parts0) < .25f && parts0[1] == 1f, "a two-device OS counts as multiplatform even before it has users");
+            S.osBase[0] = 8e5f; S.me.users[1] = 2e5f; float ind = Mega.Independence(S); float fee1 = Mega.PlayerFee(S); Check(ind > .6f && fee1 < fee0 * .5f, "a real ecosystem (OS base, devices, developers) halves the fee or better (" + ind + ": " + fee0 + " -> " + fee1 + ")");
+            float incomeBefore = S.me.osIncome; Step(36); Check(S.comps.Any(c => c.osLicense), "rivals adopt the player's OS once it is big enough"); Check(S.comps.Count(c => c.osLicense) >= 1 && Mega.Independence(S) > ind, "licensees raise independence further");
+            Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

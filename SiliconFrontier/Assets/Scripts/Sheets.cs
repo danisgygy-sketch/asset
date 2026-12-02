@@ -309,6 +309,19 @@ namespace SF
             foreach (var h in w.history.Take(12)) Small(c, h);
         }
 
+
+        static void EcosystemPage(RectTransform c)
+        {
+            var S = Game.S; var parts = new float[5]; float ind = Mega.Independence(S, parts); var g = Mega.Get(S);
+            Title(c, "Ecosystem");
+            var top = Card(c); W.Stat(top, "Independence from Gulugulu", ind, Mathf.Round(ind * 100) + "%", ind > .5f ? U.Good : ind > .2f ? U.Warn : U.Bad);
+            Small(top, g != null ? "Gulugulu takes " + Mathf.Round(g.ai.feeRate * 100) + "% of phone and laptop revenue. Your effective fee: " + Mathf.Round(g.ai.feeRate * (1f - .9f * ind) * 100) + "%. Build your own platform to stop paying it." : "Gulugulu is gone: no platform fee to pay.");
+            string[] hint = { "Ship an OS product and put it in your devices: installed base " + S.osBase[0].ToString("N0") + " of 500,000.", "Run your OS on both phones and laptops.", "Developers follow users and your AI: dev users and OS base count.", "Put AI features in your products; needs a live or licensed model.", "Rivals adopt your OS once it has 300,000 users, paying you a 3% royalty instead of Gulugulu's fee." };
+            for (int i = 0; i < 5; i++) { var cd = Card(c, -1, .12f); W.Stat(cd, Mega.EcoName[i], parts[i], Mathf.Round(parts[i] * 100) + "%", W.Grade(parts[i] * .6f)); Small(cd, hint[i]); }
+            var lic = S.comps.Where(x => x.osLicense && Corp.Alive(x)).ToList();
+            Small(c, lic.Count > 0 ? "OS licensees: " + string.Join(", ", lic.Select(x => x.name)) + " · royalties flow to you every month." : "No rival runs your OS yet.", lic.Count > 0 ? U.Good : (Color?)null);
+        }
+
         static void PulsePage(RectTransform c)
         {
             var S = Game.S; Title(c, "TECHPULSE community");
@@ -372,7 +385,7 @@ namespace SF
                 W.Stat(left, "Team", S.staff.Count / (float)Game.StaffCap, S.staff.Count + "/" + Game.StaffCap, U.Accent);
             }, new List<SheetPage> {
                 new SheetPage { icon = "coin", label = "Finance", build = FinancePage }, new SheetPage { icon = "people", label = "Team", build = TeamPage },
-                new SheetPage { icon = "factory", label = "Facilities", build = FacilityPage }, new SheetPage { icon = "gear", label = "System", build = SystemPage } }, null, true);
+                new SheetPage { icon = "factory", label = "Facilities", build = FacilityPage }, new SheetPage { icon = "link", label = "Ecosystem", build = EcosystemPage }, new SheetPage { icon = "gear", label = "System", build = SystemPage } }, null, true);
             if (page > 0) UIM.SetPage(sh, page);
         }
 

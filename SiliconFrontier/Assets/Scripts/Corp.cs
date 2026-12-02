@@ -44,7 +44,7 @@ namespace SF
                 if (c.cap <= 0) c.cap = need * 1.3f + 1000f; float util = need > 0 ? Mathf.Min(1f, c.cap / need) : 1f; rev = rev * util + lic; cogs *= util;   // capacity shortfall = lost sales
                 float fee = 0, ads = 0;   // the multinational earns ads income and a platform fee; everyone else pays the fee on phones and laptops
                 if (c.mega) { ads = Mega.Ads(s, c); rev += ads; cogs += ads * .3f; }
-                else { float pl = 0; foreach (var p in c.products) if (p.cat == 6 || p.cat == 7) pl += p.lastSold * p.price * util; fee = Mega.Fee(s, pl, c.products.Any(p => p.cat == 8 && p.lastSold > 0)); Mega.Receive(s, fee); }
+                else { float pl = 0; foreach (var p in c.products) if (p.cat == 6 || p.cat == 7) pl += p.lastSold * p.price * util; if (c.osLicense) { fee = pl * .03f; Mega.PayPlayer(s, fee); } else { fee = Mega.Fee(s, pl, c.products.Any(p => p.cat == 8 && p.lastSold > 0)); Mega.Receive(s, fee); } }
                 float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * c.ai.mkMul * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
                 float profit = rev - cogs - opex - rd - mk - interest - fee; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? (rev - ads) / tot : 0; if (c.mega) Mega.Regulate(s, c, rev * 12f);
                 // R&D: funded research moves technology; Fast Followers close the gap to the leaders (rivals and the player) instead
