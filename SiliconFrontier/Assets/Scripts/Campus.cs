@@ -84,7 +84,7 @@ namespace SF
         void MakeRain()
         {
             var lib = CampusLibrary.I; if (lib == null) return; var go = new GameObject("Rain"); go.transform.SetParent(transform, false); go.transform.rotation = Quaternion.Euler(90, 0, 0); rain = go.AddComponent<ParticleSystem>();
-            var m = rain.main; m.loop = true; m.startLifetime = .7f; m.startSpeed = 24f; m.startSize = .05f; m.maxParticles = 1500; m.simulationSpace = ParticleSystemSimulationSpace.World; m.startColor = new Color(.78f, .88f, 1f, .5f);
+            var m = rain.main; m.loop = true; m.startLifetime = .7f; m.startSpeed = 24f; m.startSize = .09f; m.maxParticles = 1500; m.simulationSpace = ParticleSystemSimulationSpace.World; m.startColor = new Color(.42f, .58f, .85f, .8f);
             var sh = rain.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(46, 34, 1); var em = rain.emission; em.rateOverTime = 0;
             var r = go.GetComponent<ParticleSystemRenderer>(); r.renderMode = ParticleSystemRenderMode.Stretch; r.lengthScale = 2.5f; r.velocityScale = .02f; var t = new Texture2D(2, 2); t.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white }); t.Apply();
             var mat = new Material(lib.shadow); mat.SetTexture("_BaseMap", t); mat.SetColor("_BaseColor", Color.white); mat.renderQueue = 3200; r.sharedMaterial = mat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
