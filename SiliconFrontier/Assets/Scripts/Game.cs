@@ -19,7 +19,7 @@ namespace SF
         static readonly string[] Mon = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
         public static string DateStr() { return Mon[Month % 12] + " " + (2026 + Month / 12) + " · d" + (S.day % 30 + 1); }
         public static string MonthStr(int m) { return Mon[m % 12] + " " + (2026 + m / 12); }
-        public static void Say(string m) { S.log.Insert(0, "[" + Mon[Month % 12] + " " + (2026 + Month / 12) + "] " + m); if (S.log.Count > 60) S.log.RemoveAt(60); if (Toast != null) Toast(m); }
+        public static void Say(string m) { Sfx.Play("notify"); S.log.Insert(0, "[" + Mon[Month % 12] + " " + (2026 + Month / 12) + "] " + m); if (S.log.Count > 60) S.log.RemoveAt(60); if (Toast != null) Toast(m); }
         public static string Money(float v)
         {
             float a = Mathf.Abs(v); string sg = v < 0 ? "-" : "";
@@ -104,6 +104,7 @@ namespace SF
 
         static void FinishResearch(ResearchProject pr, System.Random r)
         {
+            Sfx.Play("research");
             var e = Research.Evaluate(S, pr);
             var res = Research.Resolve(S, pr, e, r);
             Technology a = pr.baseTech >= 0 ? Tech(pr.baseTech) : null, b = pr.comboTech >= 0 ? Tech(pr.comboTech) : null;
@@ -172,7 +173,7 @@ namespace SF
 
         public static void Launch(Product p, float price, float target, float campaign)
         {
-            p.price = price; p.target = target; p.state = (int)PState.OnMarket; p.launchMonth = Month; p.hype = .15f + .4f * campaign / (campaign + 200000f);
+            Sfx.Play("launch"); p.price = price; p.target = target; p.state = (int)PState.OnMarket; p.launchMonth = Month; p.hype = .15f + .4f * campaign / (campaign + 200000f);
             S.cash -= campaign; S.brand = Mathf.Min(100, S.brand + 8f * campaign / (campaign + 400000f));
             foreach (int id in p.techIds) { var t = Tech(id); if (t != null) t.uses++; }
             Say("Launched " + p.name); Ai.Announce(S, p); Notify();
@@ -221,7 +222,7 @@ namespace SF
         }
 
         // ---------------- deals ----------------
-        public static void AcceptDeal(Deal d) { d.active = true; d.dueMonth = Month + 6; S.cash += d.advance; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
+        public static void AcceptDeal(Deal d) { Sfx.Play("coin"); d.active = true; d.dueMonth = Month + 6; S.cash += d.advance; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
         public static string Deliver(Deal d, Product p)
         {
             if (p.st.perf < d.minPerf) return "Product performance is below the contract minimum";

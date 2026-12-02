@@ -34,7 +34,7 @@ namespace SF
 
         public static void EventDialog(int idx)
         {
-            var S = Game.S; var ev = Events.All[idx]; GameObject o; ClearOverlays(); var r = Dialog(ev.Title, 1200, out o);
+            Sfx.Play("alert"); var S = Game.S; var ev = Events.All[idx]; GameObject o; ClearOverlays(); var r = Dialog(ev.Title, 1200, out o);
             U.T(r, Events.TextFor(S, idx), 34, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             for (int i = 0; i < ev.Choices.Length; i++)
             {
@@ -46,6 +46,7 @@ namespace SF
 
         public static void GameOver()
         {
+            Sfx.Play("fail");
             ClearOverlays(); GameObject o; var r = Dialog("Bankruptcy", 1000, out o);
             U.T(r, "Your company ran out of money. It peaked as a " + Game.S.stage + "-star " + K.Stage[Game.S.stage] + ".", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             if (Game.HasSave()) W.TextBtn(r, "LOAD LAST SAVE", U.Accent, 96, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } }, 34, true, U.Hex("0B1220"));

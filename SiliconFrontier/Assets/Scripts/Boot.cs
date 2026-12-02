@@ -27,13 +27,13 @@ namespace SF
             var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sfgallery") >= 0) { Application.runInBackground = true; StartCoroutine(Gallery()); return; }
             Campus.Init(); Showcase.Init(); UIM.Build(canvas);
-            smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0;
+            smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0; Sfx.Init(gameObject, !smoke);
             if (smoke) { Application.runInBackground = true; Debug.Log("SMOKE boot ok"); StartCoroutine(Smoke()); } else Designers.TitleScreen();
         }
 
         void Update()
         {
-            UIM.Tick(Time.unscaledDeltaTime);
+            UIM.Tick(Time.unscaledDeltaTime); Sfx.Tick(Time.unscaledDeltaTime);
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) UIM.Close();
             if (Game.S == null || UIM.ModalOpen || UIM.Speed == 0 || smoke) return;
             acc += Time.unscaledDeltaTime * UIM.SpeedMul[UIM.Speed];

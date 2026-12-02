@@ -61,7 +61,7 @@ namespace SF
         public static Button Btn(Transform p, string label, UnityAction on, Color? col = null, int size = 32, float h = 92, bool enabled = true)
         {
             Color c = col ?? Accent; var i = Img(p, enabled ? c : Panel2); var r = i.rectTransform; LE(r, h, -1, 1);
-            var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.interactable = enabled; if (on != null) b.onClick.AddListener(on);
+            var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.onClick.AddListener(Sfx.Click); b.interactable = enabled; if (on != null) b.onClick.AddListener(on);
             var cb = b.colors; cb.pressedColor = new Color(.7f, .7f, .7f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white; b.colors = cb;
             float lum = c.r * .3f + c.g * .6f + c.b * .1f;
             var t = T(r, label, size, enabled ? (lum > .45f ? Hex("0B1220") : Txt) : Dim, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(8, 0); t.rectTransform.offsetMax = new Vector2(-8, 0);

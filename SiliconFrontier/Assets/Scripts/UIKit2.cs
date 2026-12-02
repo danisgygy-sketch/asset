@@ -50,7 +50,7 @@ namespace SF
         public static Button RoundBtn(Transform p, string icon, Color bg, float size, Action on, Color? ic = null, bool enabled = true)
         {
             var img = U.Img(p, enabled ? bg : new Color(.2f, .25f, .33f, .8f)); var r = img.rectTransform; U.LE(r, size, size, 0);
-            var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.interactable = enabled; if (on != null) b.onClick.AddListener(() => on());
+            var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(Sfx.Click); b.interactable = enabled; if (on != null) b.onClick.AddListener(() => on());
             var cb = b.colors; cb.pressedColor = new Color(.7f, .7f, .7f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white; b.colors = cb;
             var ico = U.Obj("I", r); U.Fill(ico); ico.offsetMin = new Vector2(size * .2f, size * .2f); ico.offsetMax = new Vector2(-size * .2f, -size * .2f);
             var ii = ico.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = ic ?? Color.white; ii.raycastTarget = false; return b;
@@ -114,7 +114,7 @@ namespace SF
         public static Button Tile(Transform p, string icon, string label, bool on, Action cb, float w = 190, float h = 150, Color? tint = null, Color? acc = null)
         {
             var img = U.Img(p, on ? (acc ?? U.Accent) : new Color(1, 1, 1, .1f)); U.LE(img.rectTransform, h, w, 0);
-            var b = img.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(() => cb());
+            var b = img.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(Sfx.Click); b.onClick.AddListener(() => cb());
             var ic = U.Obj("I", img.rectTransform); ic.anchorMin = new Vector2(.5f, 1); ic.anchorMax = new Vector2(.5f, 1); ic.pivot = new Vector2(.5f, 1); ic.sizeDelta = new Vector2(h * .52f, h * .52f); ic.anchoredPosition = new Vector2(0, -h * .1f);
             var ii = ic.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = on ? U.Panel : (tint ?? Color.white); ii.raycastTarget = false;
             var t = U.T(img.transform, label, 22, on ? U.Panel : White, TextAnchor.LowerCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(6, 8); t.rectTransform.offsetMax = new Vector2(-6, 0); return b;

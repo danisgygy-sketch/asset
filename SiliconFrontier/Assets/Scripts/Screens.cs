@@ -166,6 +166,7 @@ namespace SF
 
         public static void Close()
         {
+            Sfx.Play("back");
             if (stack.Count == 0) return; var s = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1); UnityEngine.Object.Destroy(s.root.gameObject);
             if (stack.Count == 0) { if (Game.S == null) Designers.TitleScreen(); else { SetNavVisual(0); SetHud(true); UpdateHud(); } }
         }

@@ -626,7 +626,7 @@ namespace SF
 
         static void Trigger(GameState s, System.Random r, int id, float users)
         {
-            var w = s.aiw; var a = Get(s, id); w.revolution = true; w.pioneer = Own(id); w.month = Game.Month; w.pioneerName = Name(s, id); w.product = a.name; w.hype = 1f; w.wave[0] = true; w.waveMonth = Game.Month;
+            Sfx.Play("stinger"); var w = s.aiw; var a = Get(s, id); w.revolution = true; w.pioneer = Own(id); w.month = Game.Month; w.pioneerName = Name(s, id); w.product = a.name; w.hype = 1f; w.wave[0] = true; w.waveMonth = Game.Month;
             Hist(s, "THE GENERATIVE AI REVOLUTION: " + w.pioneerName + "'s " + a.name + " (" + Strat[a.strategy] + ") reached " + Mathf.Round(users / 1000f) + "k active users. The industry will never be the same.");
             Chorus(s, r, "revolution", w.pioneerName, a.name, users); if (id < 0) s.brand = Mathf.Min(100, s.brand + 15);
         }
