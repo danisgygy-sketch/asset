@@ -15,13 +15,13 @@ namespace SF
         public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
         public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
-        public int openMask, decisions, planUntil; public string plan = ""; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+        public float feeRate = .12f, pressure; public int cases, blockUntil; public int openMask, decisions, planUntil; public string plan = ""; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
 
     [Serializable] public class AiWorld
     {
         public bool revolution; public int pioneer = -9, month = -1; public string pioneerName = "", product = "";
-        public float hype, supply = 40f, demand, shortage, gpuIdx = 1f, gridMW = 60f, gridDemand, gridIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth; public float dataUsed;
+        public float hype, supply = 130f, demand, shortage, gpuIdx = 1f, gridMW = 60f, gridDemand, gridIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth; public float dataUsed;
     }
 
 
@@ -68,7 +68,7 @@ namespace SF
         static float Cash(GameState s, int id) { return id < 0 ? s.cash : s.comps[id % 1000].cash; }
         static IEnumerable<int> Ids(GameState s) { yield return -1; foreach (var c in s.comps) if (Corp.Alive(c)) yield return c.id; }
         public static void Init(Competitor c, System.Random r, bool startup) { c.ai.eff = startup ? .9f + 1.3f * (float)r.NextDouble() : .75f + .9f * (float)r.NextDouble(); c.ai.path = r.Next(3); c.ai.startup = startup; }
-        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f) * c.ai.shareMul * (c.mega ? .12f : 1f); }   // the multinational spreads its R&D over nine sectors
+        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f) * c.ai.shareMul * (c.mega ? .3f : 1f); }
         static float Hype(GameState s) { return s.aiw.revolution ? .3f + .7f * s.aiw.hype : .1f; }
 
         static float Lv(GameState s, int id, Domain d, P p) { return id < 0 ? Research.Frontier(s, (int)d, (int)p) : s.comps[id % 1000].lvl[(int)d] * s.comps[id % 1000].bias[(int)p]; }
@@ -538,7 +538,7 @@ namespace SF
                 var mdl = Get(s, lid);
                 if (mdl.stage == 2)
                 {
-                    bool wait = !w.revolution && ((ar == 4 && m < 60) || (ar == 0 && mdl.quality < 1.2f) || (ar == 1 && mdl.quality < 1.05f));
+                    bool wait = !w.revolution && ((c.mega && mdl.quality < 1.4f) || (ar == 4 && m < 60) || (ar == 0 && mdl.quality < 1.2f) || (ar == 1 && mdl.quality < 1.05f));
                     if (!wait)
                     {
                         mdl.strategy = ar == 3 ? (w.revolution ? 1 : (r.NextDouble() < .25 ? 5 : 0)) : ar == 2 ? 1 : ar == 1 ? 2 : ar == 0 ? (w.revolution && r.NextDouble() < .4 ? 5 : 4) : (w.revolution ? 1 : 3);

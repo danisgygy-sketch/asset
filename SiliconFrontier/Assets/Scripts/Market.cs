@@ -22,9 +22,11 @@ namespace SF
         // Gulugulu Corporation: a multinational with enormous resources in nearly every sector; its CEO is Gemini (or its offline rules)
         public static Competitor AddMega(GameState s, System.Random r)
         {
-            var c = new Competitor { id = s.comps.Count, name = "Gulugulu Corporation", arch = 3, mega = true, reach = .05f, bornMonth = s.day / 30 };
-            for (int d = 0; d < 8; d++) c.lvl[d] = .35f + .2f * (float)r.NextDouble(); for (int p = 0; p < 6; p++) c.bias[p] = 1f;
-            Corp.InitFinance(c, 4e9f); Ai.Init(c, r, false); c.ai.eff = .6f; s.comps.Add(c);
+            var c = new Competitor { id = s.comps.Count, name = "Gulugulu Corporation", arch = 3, mega = true, reach = .12f, bornMonth = s.day / 30 };
+            for (int d = 0; d < 8; d++) c.lvl[d] = .45f + .25f * (float)r.NextDouble(); for (int p = 0; p < 6; p++) c.bias[p] = 1f;
+            Corp.InitFinance(c, 3e10f); Ai.Init(c, r, false); c.ai.eff = .9f; s.comps.Add(c);
+            c.ai.inv[1] = 1.0f; c.ai.units = 40; c.ai.servers = 80;   // search-scale data, a TPU-style fleet and datacenters on three continents on day one
+            c.ai.sites.Add(new AiSite { id = s.nextId++, name = "Texas DC1", region = 1, source = 0, cooling = 1, mw = 120, buildLeft = 0 }); c.ai.sites.Add(new AiSite { id = s.nextId++, name = "Nordics DC2", region = 0, source = 2, cooling = 1, mw = 80, buildLeft = 0 }); c.ai.sites.Add(new AiSite { id = s.nextId++, name = "Singapore DC3", region = 2, source = 0, cooling = 1, mw = 60, buildLeft = 0 });
             foreach (int cat in CoveredBy(c)) { var p = Design(s, c, cat, r); p.launchMonth = -r.Next(0, 10); c.products.Add(p); }
             return c;
         }

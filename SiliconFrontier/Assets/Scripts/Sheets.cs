@@ -398,6 +398,7 @@ namespace SF
                 cell("Interest + tax", Game.Money(-(h.interest + h.tax)), U.Dim); cell("Net profit", Game.Money(h.profit), h.profit >= 0 ? U.Good : U.Bad); cell("Cash flow", Game.Money(h.cashFlow), h.cashFlow >= 0 ? U.Good : U.Bad); cell("Margin", h.revenue > 0 ? (h.profit / h.revenue * 100).ToString("0.0") + "%" : "-", W.White);
                 Title(c, "Balance and market"); var g2 = Grid(c, 3, 100);
                 cell2(g2, "Cash", Game.Money(S.cash), S.cash >= 0 ? W.White : U.Bad); cell2(g2, "Debt", Game.Money(Game.LoanTotal()), Game.LoanTotal() > 0 ? U.Warn : U.Dim); cell2(g2, "Inventory value", Game.Money(Game.InventoryValue()), W.White);
+                if (S.history.Count > 0 && S.history[S.history.Count - 1].platform > 0) cell2(g2, "Gulugulu platform fee", Game.Money(S.history[S.history.Count - 1].platform) + "/mo", U.Warn);
                 cell2(g2, "Market share (revenue)", (Game.PlayerShare() * 100).ToString("0.0") + "%", U.Accent); cell2(g2, "Valuation", Game.Money(S.valuation), W.White); cell2(g2, "Industry rank", "#" + (1 + S.comps.Count(x => Corp.Alive(x) && x.rev > h.revenue)) + " of " + (1 + Corp.AliveCount(S)), U.Accent);
             }
             Title(c, "Loans  ·  debt " + Game.Money(Game.LoanTotal()) + "  ·  limit " + Game.Money(Game.CreditLimit()));

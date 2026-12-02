@@ -70,7 +70,7 @@ namespace SF
     [Serializable] public class Partnership { public int domain, monthsLeft; public float fee; }
     [Serializable] public class Loan { public float amount, rate; public int monthsLeft; }
     [Serializable] public class Modifier { public string key; public float value; public int monthsLeft; public bool ai; }
-    [Serializable] public class Report { public int month; public float revenue, cogs, salaries, rd, marketing, upkeep, interest, tax, profit, cash, cashFlow; }
+    [Serializable] public class Report { public int month; public float platform, revenue, cogs, salaries, rd, marketing, upkeep, interest, tax, profit, cash, cashFlow; }
 
     [Serializable] public class GameState
     {

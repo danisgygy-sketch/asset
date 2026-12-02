@@ -15,7 +15,7 @@ namespace SF.Tools
 
         static GameState New(int seed) { Game.FixedSeed = seed; Game.NewGame("T", 0, 0, 1); var S = Game.S; S.cash = 5e7f; return S; }
         static void Step(int months) { for (int d = 0; d < 30 * months; d++) { Game.AdvanceDay(); var S = Game.S; if (S.pendingEvent >= 0) Events.Choose(S, S.pendingEvent, 0); if (S.gameOver) { S.gameOver = false; S.cash = 5e7f; S.negMonths = 0; } } }
-        static void Muzzle(GameState S) { foreach (var c in S.comps) { c.ai.eff = 0; if (c.mega) { c.cash = 2e6f; c.ai.planUntil = 1 << 20; } } }   // the multinational is benched too: otherwise it buys the lab under test
+        static void Muzzle(GameState S) { foreach (var c in S.comps) { c.ai.eff = 0; if (c.mega) { c.ai.planUntil = 1 << 20; c.ai.blockUntil = 1 << 20; } } }   // the multinational is benched too: otherwise it buys the lab under test
         static void MakeReady(GameState S, int id)
         {
             var a = Ai.Get(S, id); a.inv[0] = 1.3f; a.inv[1] = 1.2f; a.inv[3] = 1.1f; a.inv[4] = 1.1f; a.units = 5; a.servers = 10; a.valid = 3;
@@ -44,7 +44,7 @@ namespace SF.Tools
         // follows the multinational's finances through ten years to expose any burn the economy cannot carry
         public static void Trace()
         {
-            Exec(() => { var S = New(11); S.cash = 1e12f; var mg = S.comps.First(x => x.mega); for (int mo = 0; mo < 120; mo += 6) { Step(6); var top = Ai.Top(S, mg.id); Debug.Log("TRACE m" + (mo + 6) + " cash " + Game.Money(mg.cash) + " debt " + Game.Money(mg.debt) + " rev " + Game.Money(mg.rev) + " profit " + Game.Money(mg.profit) + " rd " + Game.Money(mg.rdSpend) + " products " + mg.products.Count + " units " + mg.ai.units.ToString("0") + " srv " + mg.ai.servers.ToString("0") + " sites " + mg.ai.sites.Count + " mw " + mg.ai.sites.Sum(x => x.mw).ToString("0") + " | ai rev " + Game.Money(top.rev) + " cost " + Game.Money(top.cost) + " users " + top.users[0].ToString("0") + " strat " + top.strategy + " alive " + Corp.Alive(mg)); } });
+            Exec(() => { var S = New(11); S.cash = 1e12f; var mg = S.comps.First(x => x.mega); for (int mo = 0; mo < 120; mo += 6) { Step(6); var top = Ai.Top(S, mg.id); Debug.Log("TRACE m" + (mo + 6) + " cash " + Game.Money(mg.cash) + " debt " + Game.Money(mg.debt) + " rev " + Game.Money(mg.rev) + " profit " + Game.Money(mg.profit) + " rd " + Game.Money(mg.rdSpend) + " products " + mg.products.Count + " units " + mg.ai.units.ToString("0") + " srv " + mg.ai.servers.ToString("0") + " sites " + mg.ai.sites.Count + " mw " + mg.ai.sites.Sum(x => x.mw).ToString("0") + " | ai rev " + Game.Money(top.rev) + " cost " + Game.Money(top.cost) + " users " + top.users[0].ToString("0") + " strat " + top.strategy + " alive " + Corp.Alive(mg) + " share " + (mg.share * 100).ToString("0") + "% fee " + (mg.ai.feeRate * 100).ToString("0") + "% cases " + mg.ai.cases + " alive rivals " + S.comps.Count(Corp.Alive)); } });
         }
 
         static void Scenarios()
@@ -54,7 +54,7 @@ namespace SF.Tools
             S.me.name = "Aurora"; S.me.strategy = 0; S.me.price = 0; S.me.avail = 2; S.me.limit = .8f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
             Check(S.aiw.revolution && S.aiw.pioneer == -1, "player should be the pioneer"); Check(S.aiw.history.Count > 0 && S.feed.Any(f => f.who.Contains("@")), "history + community voices"); Check(S.aiw.shortage >= 0, "world"); Sane(S);
             // 2. a large NPC corporation
-            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = 0; S.comps.First(c => c.mega).cash = 2e6f; S.comps.First(c => c.mega).ai.planUntil = 1 << 20; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
+            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = 0; S.comps.First(c => c.mega).ai.blockUntil = 1 << 20; S.comps.First(c => c.mega).ai.planUntil = 1 << 20; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
             Check(S.aiw.revolution && S.aiw.pioneer == big.id, "large NPC should be the pioneer"); Check(S.comps.Any(c => c.id != big.id && (c.ai.stage > 0 || c.ai.units > 0)), "rivals reacted"); Sane(S);
             // 3. a small startup beats the giants
             S = New(7); S.cash = 1e12f; Muzzle(S); var st = Market.NewEntrant(S, Game.Rng()); st.ai.startup = true; st.ai.eff = 2.5f; MakeReady(S, st.id); st.cash = 1e8f; Step(48); Dump("S3 startup", S);
@@ -122,6 +122,15 @@ namespace SF.Tools
             var small = S.comps.First(x => !x.mega); small.cash = 1e6f; small.rev = 2e6f; var victim = small.id; gg.cash = 1e9f; Check(Corp.Takeover(S, gg, victim) == null && small.status == 2, "a valid takeover goes through at a price"); Check(Corp.Takeover(S, S.comps.First(x => !x.mega && x.status == 0), gg.id) != null, "nobody can take over the multinational");
             gg.cash = 1e9f; float cashBefore = gg.cash; Check(Corp.Push(S, gg, 6, new System.Random(4)) && gg.cash < cashBefore, "a sector push redesigns the product and costs money");
             S = New(23); S.cash = 1e12f; Step(120); var g2 = S.comps.First(x => x.mega); Dump("S16 ten years", S); Check(Corp.Alive(g2) && g2.cash > 0, "the multinational is still solvent after ten years"); Sane(S);
+            // 17. Google-scale power and its brakes: ads income, platform fee on everyone, antitrust, search erosion by rival AI
+            S = New(24); S.cash = 1e10f; var big2 = S.comps.First(x => x.mega); Check(big2.cash >= 2e10f && big2.reach >= .1f && big2.ai.sites.Count == 3 && big2.ai.units >= 40, "Gulugulu starts with Google-scale cash, reach, accelerators and three datacenters");
+            float adsNow = Mega.Ads(S, big2); Check(adsNow >= 5e8f, "its ads machine alone earns hundreds of millions a month (" + adsNow + ")");
+            var ph = new Product { id = S.nextId++, name = "Fee Phone", cat = (int)Cat.Phone, state = (int)PState.OnMarket, lastRevenue = 1e6f, lastSold = 1000, price = 400 }; ph.st.cost = 100; S.products.Add(ph);
+            float fee = Mega.PlayerFee(S); Check(Mathf.Abs(fee - 1e6f * big2.ai.feeRate) < 1f, "the player pays the platform fee on phone revenue (" + fee + ")"); float gc = big2.cash; Mega.Receive(S, fee); Check(big2.cash >= gc && Mathf.Abs(big2.profit - fee) < 1f, "the fee goes to Gulugulu");
+            S.osBase[0] = 5e5f; S.products.Add(new Product { id = S.nextId++, name = "Own OS", cat = (int)Cat.OS, state = (int)PState.OnMarket }); Check(Mega.PlayerFee(S) < fee * .6f, "owning a real platform halves the fee");
+            big2.share = .5f; big2.ai.pressure = 9.9f; float cashBeforeCase = big2.cash, oldFee = big2.ai.feeRate; Mega.Regulate(S, big2, 1.2e10f); Check(big2.ai.cases == 1 && big2.ai.feeRate < oldFee && big2.cash < cashBeforeCase && Mega.Blocked(S, big2), "dominance brings a fine, a lower fee and frozen acquisitions");
+            Check(Corp.Takeover(S, big2, S.comps.First(x => !x.mega).id) == "Blocked by regulators", "regulators block takeovers during the freeze");
+            S.aiw.revolution = true; S.aiw.month = Game.Month - 36; float adsBefore = Mega.Ads(S, big2); S.me.stage = 3; S.me.users[0] = 5e6f; float adsAfter = Mega.Ads(S, big2); Check(adsAfter < adsBefore * .85f, "a rival AI taking consumers erodes search ads (" + adsBefore + " -> " + adsAfter + ")");
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

@@ -1,0 +1,51 @@
+using System;
+using System.Linq;
+using UnityEngine;
+
+namespace SF
+{
+    // What makes Gulugulu Corporation as powerful as the real thing, and what keeps that power in check:
+    //  - a search/ads machine that funds everything (and erodes when someone else's AI takes the consumers),
+    //  - a platform fee on every phone and laptop sold (a cut of the whole industry),
+    //  - a head start in data, accelerators and datacenters,
+    //  - and regulators who fine it and force remedies as its dominance grows.
+    public static class Mega
+    {
+        public static Competitor Get(GameState s) { return s.comps.Find(c => c.mega && Corp.Alive(c)); }
+        static float ConsumerUsers(GameState s, int owner) { return Ai.Lines(s, owner).Sum(l => Ai.Get(s, l).users[0]); }
+
+        // monthly search/ads income: grows with the digital economy, shrinks when rivals' AI answers replace search
+        public static float Ads(GameState s, Competitor c)
+        {
+            float growth = Mathf.Pow(1.008f, Game.Month), erosion = 0;
+            if (s.aiw.revolution)
+            {
+                float mine = ConsumerUsers(s, c.id), others = ConsumerUsers(s, -1) + s.comps.Where(x => x != c && Corp.Alive(x)).Sum(x => ConsumerUsers(s, x.id));
+                erosion = .5f * others / (others + mine + 1e5f) * Mathf.Clamp01((Game.Month - s.aiw.month) / 24f);
+            }
+            return 6e8f * growth * (1f - erosion);
+        }
+        // the platform's cut of phone and laptop revenue, owned stores and default settings in one number
+        public static float Fee(GameState s, float phoneLaptopRevenue, bool ownPlatform)
+        {
+            var g = Get(s); if (g == null || phoneLaptopRevenue <= 0) return 0; return phoneLaptopRevenue * g.ai.feeRate * (ownPlatform ? .5f : 1f);
+        }
+        public static float PlayerFee(GameState s)
+        {
+            float rev = 0; foreach (var p in s.products) if (p.state == (int)PState.OnMarket && (p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop)) rev += p.lastRevenue;
+            bool own = s.osBase[0] > 2e5f && s.products.Any(p => p.cat == (int)Cat.OS && p.state == (int)PState.OnMarket); return Fee(s, rev, own);
+        }
+        public static void Receive(GameState s, float fee) { var g = Get(s); if (g != null) { g.cash += fee; g.profit += fee; } }
+
+        // dominance draws regulators: fines, a lower platform fee, a shrinking footprint and a freeze on takeovers
+        public static void Regulate(GameState s, Competitor c, float annualRevenue)
+        {
+            var a = c.ai; a.pressure += Mathf.Max(0, c.share - .2f) * 3f;   // real antitrust cases take years to build
+            if (a.pressure < 10f) return;
+            a.pressure = 0; a.cases++; float fine = .04f * annualRevenue; c.cash -= fine; float old = a.feeRate; a.feeRate = Mathf.Max(.04f, a.feeRate * .75f); a.blockUntil = Game.Month + 18; c.reach *= .88f;
+            Pulse.News("Regulators fined " + c.name + " " + Game.Money(fine) + " for abusing its dominance, cut its platform fee from " + Mathf.Round(old * 100) + "% to " + Mathf.Round(a.feeRate * 100) + "% and froze its acquisitions for 18 months.");
+            Game.Say("Antitrust ruling against " + c.name + ": platform fee now " + Mathf.Round(a.feeRate * 100) + "%");
+        }
+        public static bool Blocked(GameState s, Competitor c) { return c.mega && Game.Month < c.ai.blockUntil; }
+    }
+}

@@ -42,8 +42,11 @@ namespace SF
                 foreach (var p in c.products) { rev += p.lastSold * p.price; cogs += p.lastSold * p.st.cost; need += p.lastSold * Defs.C[p.cat].capCost; }
                 float lic = 0; if (a == 3) for (int d = 0; d < 8; d++) { float avg = s.comps.Where(Alive).Average(x => x.lvl[d]); lic += Mathf.Max(0, c.lvl[d] - avg); } lic *= 1.5e6f;   // research pioneers license their lead to others
                 if (c.cap <= 0) c.cap = need * 1.3f + 1000f; float util = need > 0 ? Mathf.Min(1f, c.cap / need) : 1f; rev = rev * util + lic; cogs *= util;   // capacity shortfall = lost sales
+                float fee = 0, ads = 0;   // the multinational earns ads income and a platform fee; everyone else pays the fee on phones and laptops
+                if (c.mega) { ads = Mega.Ads(s, c); rev += ads; cogs += ads * .3f; }
+                else { float pl = 0; foreach (var p in c.products) if (p.cat == 6 || p.cat == 7) pl += p.lastSold * p.price * util; fee = Mega.Fee(s, pl, c.products.Any(p => p.cat == 8 && p.lastSold > 0)); Mega.Receive(s, fee); }
                 float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * c.ai.mkMul * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
-                float profit = rev - cogs - opex - rd - mk - interest; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? rev / tot : 0;
+                float profit = rev - cogs - opex - rd - mk - interest - fee; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? (rev - ads) / tot : 0; if (c.mega) Mega.Regulate(s, c, rev * 12f);
                 // R&D: funded research moves technology; Fast Followers close the gap to the leaders (rivals and the player) instead
                 float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f) * (1f - .5f * Mathf.Min(1f, Ai.ShareOf(s, c))) * (c.mega ? .55f : 1f);   // AI programmes crowd out other R&D
                 for (int i = 0; i < 2; i++) { int d = PickDomain(c, a, r); c.lvl[d] += k * (.5f + (float)r.NextDouble()) / (1f + .12f * c.lvl[d]); }
@@ -95,6 +98,7 @@ namespace SF
         // an acquisition ordered by a CEO (rules or Gemini): same economics as the yearly M&A, validated here
         public static string Takeover(GameState s, Competitor buyer, int targetId)
         {
+            if (Mega.Blocked(s, buyer)) return "Blocked by regulators";
             if (targetId < 0 || targetId >= s.comps.Count) return "No such company"; var t = s.comps[targetId]; if (t == buyer || t.mega || !Alive(t) || !Alive(buyer)) return "Not a valid target";
             float price = 5f * Mathf.Max(t.rev, 1e6f); if (buyer.cash < price * 2f) return "Not enough cash"; Acquire(s, buyer, t, price); t.status = 2; t.endMonth = Game.Month; t.products.Clear(); Say(buyer.name + " acquired " + t.name + " for " + Game.Money(price) + "."); return null;
         }
@@ -121,7 +125,7 @@ namespace SF
             if (live.Count > 3 && r.NextDouble() < .35)
             {
                 var buyer = live.OrderByDescending(x => x.cash).First(); var target = live.Where(x => x != buyer && !x.mega && (x.profit < 0 || x.share < .02f)).OrderBy(x => x.share).FirstOrDefault(); float price = 4f * Mathf.Max(target != null ? target.rev : 0, 1e6f);
-                if (target != null && buyer.cash > price * 2f) { Acquire(s, buyer, target, price); target.status = 2; target.endMonth = Game.Month; target.products.Clear(); Say(buyer.name + " acquired " + target.name + " for " + Game.Money(price) + "."); }
+                if (target != null && !Mega.Blocked(s, buyer) && buyer.cash > price * 2f) { Acquire(s, buyer, target, price); target.status = 2; target.endMonth = Game.Month; target.products.Clear(); Say(buyer.name + " acquired " + target.name + " for " + Game.Money(price) + "."); }
             }
             live = s.comps.Where(Alive).ToList();
             if (live.Count > 1 && r.NextDouble() < .5) { var a = live.OrderByDescending(x => x.cash).First(); var b = live.Where(x => x != a).OrderBy(x => r.Next()).First(); int d = r.Next(8); a.lvl[d] += .08f; b.lvl[d] = Mathf.Max(0, b.lvl[d] - .08f); Say(a.name + " recruited senior engineers from " + b.name + "."); }
