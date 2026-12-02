@@ -21,7 +21,7 @@ namespace SF.Tools
             var a = Ai.Get(S, id); a.inv[0] = 1.3f; a.inv[1] = 1.2f; a.inv[3] = 1.1f; a.inv[4] = 1.1f; a.units = 5; a.servers = 10; a.valid = 3;
             if (id < 0) { for (int d = 0; d < 8; d++) { var tc = new Technology { id = S.nextId++, name = "t" + d, domain = d, fx = new[] { .9f, .9f, .9f, .9f, .9f, .9f } }; S.techs.Add(tc); if (d == 7 || d == 1) S.researchLog.Add(new ResearchLog { name = "r" + d, outcome = "Success", techId = tc.id }); } }
         }
-        static void Draft(GameState S, int id) { var b = Ai.Best(S, id); var a = Ai.Get(S, id); a.logN = b.logN; a.logD = b.logD; a.arch = 0; a.focus = 0; Debug.Log("PLAN " + Ai.Name(S, id) + " N=1e" + b.logN.ToString("0.00") + " D=1e" + b.logD.ToString("0.00") + " L=" + b.L.ToString("0.00") + " Q=" + b.Q.ToString("0.00") + " months=" + b.months.ToString("0.0") + " cost=" + b.cost.ToString("0") + " ok=" + b.ok); }
+        static void Draft(GameState S, int id) { var b = Ai.Viable(S, id); var a = Ai.Get(S, id); a.logN = b.logN; a.logD = b.logD; a.arch = 0; a.focus = 0; Debug.Log("PLAN " + Ai.Name(S, id) + " N=1e" + b.logN.ToString("0.00") + " D=1e" + b.logD.ToString("0.00") + " L=" + b.L.ToString("0.00") + " Q=" + b.Q.ToString("0.00") + " months=" + b.months.ToString("0.0") + " cost=" + b.cost.ToString("0") + " ok=" + b.ok); }
         static void Check(bool ok, string msg) { if (!ok) throw new Exception("AI scenario failed: " + msg); }
         static void Sane(GameState S) { foreach (var c in S.comps) if (float.IsNaN(c.cash) || float.IsNaN(c.ai.users[0]) || float.IsNaN(c.ai.quality)) throw new Exception("NaN in " + c.name); Check(!float.IsNaN(S.cash) && !float.IsNaN(S.aiw.shortage) && !float.IsNaN(S.me.users[0]), "NaN in player/world"); }
         static void Dump(string tag, GameState S)
@@ -44,7 +44,7 @@ namespace SF.Tools
         static void Scenarios()
         {
             // 1. the player triggers it
-            var S = New(5); Muzzle(S); MakeReady(S, -1); Debug.Log("CONDS " + string.Join(",", Ai.Conds(S, -1).Select(x => x.ToString("0.00"))) + " best " + Ai.Best(S, -1).Q + " tok " + Ai.Tokens(S, -1)); Check(Ai.Ready(S, -1), "player readiness"); Draft(S, -1); var e1 = Ai.StartTraining(S, -1); Check(e1 == null, "start training: " + e1); Step(12); Check(S.me.stage == 2, "player model trained (q " + S.me.quality + ")");
+            var S = New(5); Muzzle(S); MakeReady(S, -1); Debug.Log("CONDS " + string.Join(",", Ai.Conds(S, -1).Select(x => x.ToString("0.00"))) + " best " + Ai.Best(S, -1).Q + " tok " + Ai.Tokens(S, -1)); Check(Ai.Ready(S, -1), "player readiness"); Draft(S, -1); var e1 = Ai.StartTraining(S, -1); Check(e1 == null, "start training: " + e1); Step(16); Check(S.me.stage == 2, "player model trained (q " + S.me.quality + ")");
             S.me.name = "Aurora"; S.me.strategy = 1; S.me.price = 20; S.me.avail = 2; S.me.limit = .6f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
             Check(S.aiw.revolution && S.aiw.pioneer == -1, "player should be the pioneer"); Check(S.aiw.history.Count > 0 && S.feed.Any(f => f.who.Contains("@")), "history + community voices"); Check(S.aiw.shortage >= 0, "world"); Sane(S);
             // 2. a large NPC corporation
@@ -59,7 +59,7 @@ namespace SF.Tools
             S = New(9); S.cash = 1e12f; Muzzle(S); foreach (var c in S.comps.Take(3)) { MakeReady(S, c.id); c.cash = 3e8f; c.ai.eff = 1f; } Step(60); Dump("S5 race", S);
             Check(S.aiw.revolution && S.aiw.pioneer >= 0, "one pioneer emerges"); Check(S.comps.Count(c => c.ai.stage == 3) >= 2, "followers released their models"); Sane(S);
             // 6. technical success, commercial failure
-            S = New(10); Muzzle(S); MakeReady(S, -1); Draft(S, -1); Check(Ai.StartTraining(S, -1) == null, "S6 train"); Step(12); S.me.name = "Ledger"; S.me.strategy = 3; S.me.audience = 2; S.me.price = 60; S.me.avail = 0; S.me.limit = .3f; Ai.Release(S, -1); Step(36); Dump("S6 flop", S);
+            S = New(10); Muzzle(S); MakeReady(S, -1); Draft(S, -1); Check(Ai.StartTraining(S, -1) == null, "S6 train"); Step(16); S.me.name = "Ledger"; S.me.strategy = 3; S.me.audience = 2; S.me.price = 60; S.me.avail = 0; S.me.limit = .3f; Ai.Release(S, -1); Step(36); Dump("S6 flop", S);
             Check(S.me.stage == 3 && !S.aiw.revolution, "pricey enterprise-only product should not start a revolution"); Sane(S);
             // 7. free design choices change the physics: precision, architecture, data strategy
             S = New(12); MakeReady(S, -1); var me = S.me; var dense = Ai.Evaluate(S, -1, 10.5f, 11.8f, 0, 0); var moe = Ai.Evaluate(S, -1, 10.5f, 11.8f, 1, 0);
@@ -73,8 +73,13 @@ namespace SF.Tools
             Check(Ai.License(S, lab.id) == null && Ai.SetTier(S, phone, 1) == null && Ai.Bonus(S, phone) > 0, "licensed model powers the phone"); lab.ai.onDevice = true; Check(Ai.SetTier(S, phone, 2) == null, "licensed on-device edition"); float c0 = lab.cash; Step(2); Check(lab.cash != c0 && !float.IsNaN(S.cash), "royalties flow to the licensor"); Sane(S);
             // 9. player-designed features: reusable, capped at three per product, fit depends on the backing model, deleting cleans up
             float before = Ai.Bonus(S, phone); Check(Ai.CreateFeature(S, "Lens", 1, 2, .8f) == null && Ai.CreateFeature(S, "Scribe", 3, 1, .5f) == null && Ai.CreateFeature(S, "Vault", 7, 2, .6f) == null && Ai.CreateFeature(S, "Guide", 0, 1, .4f) == null, "create features"); 
-            foreach (var f in S.features.Take(3)) Check(Ai.Attach(S, phone, f.id) == null, "attach"); Check(Ai.Attach(S, phone, S.features[3].id) != null, "fourth feature refused"); float after = Ai.Bonus(S, phone); Check(after > before, "features add appeal (" + before + " -> " + after + ")");
+            foreach (var f in S.features.Take(3)) Check(Ai.Attach(S, phone, f.id) == null, "attach"); float with3 = Ai.Bonus(S, phone); Check(Ai.Attach(S, phone, S.features[3].id) == null && phone.feats.Count == 4, "no cap on features per product"); Check(Ai.Bonus(S, phone) >= with3 * .9f, "an extra feature never wrecks the product"); float after = with3; Check(after > before, "features add appeal (" + before + " -> " + after + ")");
             Check(Ai.UnitExtra(phone) > 2f, "on-device features cost hardware"); int fid = S.features[0].id; Ai.DeleteFeature(S, fid); Check(!phone.feats.Contains(fid) && S.features.All(f => f.id != fid), "delete cleans products"); Step(3); Sane(S);
+            // 10. datacenters: power throttles clusters until sites come online; physics-based costs; no feature cap
+            S = New(14); S.cash = 1e10f; var m0 = Ai.SiteMW(S); S.me.units = 40; S.me.servers = 20; float fr0 = Ai.PowerFrac(S, -1); Check(fr0 < 1f && Ai.Need(S) > m0, "40 clusters exceed the 2 MW campus connection (frac " + fr0 + ")");
+            Check(Ai.BuildSite(S, 0, 0, 1, 20f) == null, "build site"); Check(Ai.SiteMW(S) == m0, "site is under construction"); Step(8); Check(Ai.SiteMW(S) > m0 && Ai.PowerFrac(S, -1) > fr0, "site online raises power and frac");
+            Check(Ai.BuildSite(S, 1, 3, 2, 50f) == null && Ai.SiteCost(3, 2, 50f) > Ai.SiteCost(0, 0, 50f), "nuclear immersion costs more"); Check(Ai.Pue(S) < 1.5f && Ai.PowerCost(S) > 0, "liquid cooling in a cold region lowers PUE"); Step(60); Check(Ai.SiteMW(S) > 60f, "nuclear online after years");
+            var huge = Ai.Evaluate(S, -1, 13f, 13.5f, 0, 0); Check(!float.IsNaN(huge.L) && huge.months > 240f && !huge.ok, "a 10T-parameter run is simply impractical, not forbidden"); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

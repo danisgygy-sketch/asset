@@ -21,8 +21,12 @@ namespace SF
     [Serializable] public class AiWorld
     {
         public bool revolution; public int pioneer = -9, month = -1; public string pioneerName = "", product = "";
-        public float hype, supply = 40f, demand, shortage, gpuIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth; public float dataUsed;
+        public float hype, supply = 40f, demand, shortage, gpuIdx = 1f, gridMW = 60f, gridDemand, gridIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth; public float dataUsed;
     }
+
+
+    // a datacenter you own: where it is, how it is powered and cooled, how much power it can deliver (MW)
+    [Serializable] public class AiSite { public int id, region, source, cooling, buildLeft; public float mw; public string name = ""; }
 
     // a feature the player invented: what it does (cap), how it runs (tier 1 cloud, 2 on-device, 3 NPU) and how deep the integration goes
     [Serializable] public class AiFeature { public int id, cap, tier; public float depth; public string name = ""; }
@@ -61,15 +65,32 @@ namespace SF
         // six capability pillars from the company's actual state
         public static float[] Pillars(GameState s, int id)
         {
-            var a = Get(s, id); float st = id < 0 ? Staff(s) : 0, lab = id < 0 ? .04f * s.labLevel : 0; var p = new float[6];
+            var a = Get(s, id); float st = id < 0 ? Staff(s) : 0, lab = id < 0 ? .04f * s.labLevel : 0, fr = PowerFrac(s, id); var p = new float[6];
             p[0] = .6f * Lv(s, id, Domain.Software, P.Perf) + .4f * Lv(s, id, Domain.Architecture, P.Perf) + .3f * st + lab + a.inv[0];
             p[1] = a.inv[1] + .2f * Lv(s, id, Domain.Memory, P.Dens);
-            p[2] = .5f * Lv(s, id, Domain.Fabrication, P.Perf) + .5f * Lv(s, id, Domain.Memory, P.Band) + .25f * a.units * (1f + .3f * Lv(s, id, Domain.Fabrication, P.Perf));
+            p[2] = .5f * Lv(s, id, Domain.Fabrication, P.Perf) + .5f * Lv(s, id, Domain.Memory, P.Band) + .25f * a.units * fr * (1f + .3f * Lv(s, id, Domain.Fabrication, P.Perf));
             p[3] = .6f * Lv(s, id, Domain.Software, P.Eff) + .4f * Lv(s, id, Domain.Architecture, P.Eff) + .2f * st + a.inv[3];
             p[4] = Lv(s, id, Domain.Software, P.Rel) + .2f * st + a.inv[4];
-            p[5] = .5f * Lv(s, id, Domain.Thermal, P.Therm) + .5f * Lv(s, id, Domain.Power, P.Eff) + .25f * a.servers;
+            p[5] = .5f * Lv(s, id, Domain.Thermal, P.Therm) + .5f * Lv(s, id, Domain.Power, P.Eff) + .25f * a.servers * fr;
             return p;
         }
+        // ---------- datacenters, power and cooling ----------
+        public static readonly string[] RegionName = { "Nordics (cold, cheap hydro)", "US Texas (big grid)", "Singapore (hot, dear)", "Gulf (cheap power, very hot)" }, SourceName = { "Grid connection", "On-site gas turbines", "Solar + storage", "Nuclear (SMR)" }, CoolName = { "Air cooling", "Liquid cooling", "Immersion" };
+        static readonly float[] RegPue = { -.12f, 0f, .15f, .2f }, RegPrice = { .8f, 1f, 1.3f, .6f }, SrcCost = { 6e6f, 9e6f, 12e6f, 30e6f }, SrcMonths = { 6, 10, 9, 48 }, SrcPrice = { 70f, 90f, 30f, 25f }, SrcAvail = { 1f, 1f, .45f, 1f }, CoolPue = { 1.5f, 1.2f, 1.08f }, CoolCost = { 0f, 1.5e6f, 3e6f };
+        public const float MwPerUnit = .14f, MwPerServer = .06f;
+        public static float SiteMW(GameState s) { float m = 2f; foreach (var x in s.sites) if (x.buildLeft <= 0) m += x.mw * SrcAvail[x.source]; return m; }   // 2 MW: the campus' own connection
+        public static float Need(GameState s) { return s.me.units * MwPerUnit + s.me.servers * MwPerServer; }
+        public static float PowerFrac(GameState s, int id) { if (id >= 0) return 1f; float n = Need(s); return n <= 0 ? 1f : Mathf.Min(1f, SiteMW(s) / n); }
+        public static float Pue(GameState s) { float m = 0, v = 0; foreach (var x in s.sites) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * (CoolPue[x.cooling] + RegPue[x.region]); } return m > 0 ? (v / m * m + 1.5f * 2f) / (m + 2f) : 1.5f; }
+        public static float PowerPrice(GameState s) { float m = 0, v = 0; foreach (var x in s.sites) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * SrcPrice[x.source] * RegPrice[x.region] * (x.source <= 1 ? s.aiw.gridIdx : 1f); } return (v + 2f * 70f * s.aiw.gridIdx) / (m + 2f); }
+        public static float PowerCost(GameState s) { return Mathf.Min(Need(s), SiteMW(s)) * Pue(s) * 720f * PowerPrice(s); }   // MW x PUE x hours x $/MWh
+        public static float SiteCost(int source, int cooling, float mw) { return mw * (SrcCost[source] + CoolCost[cooling]); }
+        public static string BuildSite(GameState s, int region, int source, int cooling, float mw)
+        {
+            if (mw <= 0) return "Choose a capacity"; var e = Spend(s, SiteCost(source, cooling, mw)); if (e != null) return e;
+            s.sites.Add(new AiSite { id = s.nextId++, name = RegionName[region].Split(' ')[0] + " DC" + (s.sites.Count + 1), region = region, source = source, cooling = cooling, mw = mw, buildLeft = (int)SrcMonths[source] + (int)(mw / 40f) }); Game.Notify(); return null;
+        }
+
         static float Validated(GameState s, int id)
         {
             if (id >= 0) return s.comps[id].ai.valid;
@@ -109,20 +130,21 @@ namespace SF
             pl.L = 1.69f + 406.4f / Mathf.Pow(Ne, .34f) + 410.7f / Mathf.Pow(De, .28f) + new[] { 0f, .015f, .05f }[pr] + (pr == 1 && Lv(s, id, Domain.Fabrication, P.Perf) < .5f ? .04f : 0f) + (ds == 2 ? .03f : 0f);   // low precision needs fab know-how; synthetic data risks collapse
             pl.C = 6f * N * D * new[] { 1f, .3f, .7f }[arch] * new[] { 1f, .6f, .45f }[pr];
             float rate = FlopsPerUnit(s, id) * SecMonth, need = pl.C / (rate * 6f), rentable = Mathf.Max(0, w.supply - w.demand) * .6f;
-            pl.rent = Mathf.Clamp(need - a.units, 0, rentable); float use = Mathf.Max(.01f, a.units + pl.rent);
+            float ownU = a.units * PowerFrac(s, id); pl.rent = Mathf.Clamp(need - ownU, 0, rentable); float use = Mathf.Max(.01f, ownU + pl.rent);
             pl.months = pl.C / (rate * use); pl.cost = pl.rent * pl.months * RentPrice(s) + 200000f + pl.months * 120000f + a.align * 1.2e6f + (ds == 1 ? D / 1e12f * 400000f : 0f);   // run cost: rented compute + researchers
             pl.tokens = Tokens(s, id) * new[] { 1f, .4f, 2.5f }[ds]; pl.tokOk = D <= pl.tokens * 1.001f; pl.Q = QFromLoss(s, id, pl.L, focus, false, a.align);
             pl.inferUser = 1.8f * Mathf.Pow(Mathf.Max(.02f, Active(logN, arch, pr)), .8f) / (1f + .6f * (p[3] + p[5]) / 2f);
-            pl.ok = pl.tokOk && pl.months <= 18f; return pl;
+            pl.ok = pl.tokOk && pl.months <= 240f; return pl;   // no hard cap: a run that takes decades is simply not worth starting
         }
         // the best affordable plan for this company: Chinchilla-style D = 20N, limited by data, compute and cash
         public static Plan Best(GameState s, int id, int arch = 0, int focus = 0)
         {
             Plan best = default(Plan); bool have = false; float budget = Cash(s, id) * .45f, tok = Tokens(s, id);
-            for (float ln = 9f; ln <= 11.75f; ln += .25f)
+            for (float ln = 9f; ln <= 13.5f; ln += .25f)
             {
                 float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, arch, focus);
-                if (!have || (pl.ok && pl.cost <= budget && (!best.ok || best.cost > budget || pl.Q > best.Q)) || (!best.ok && pl.months < best.months)) { best = pl; have = true; }
+                bool prac = pl.ok && pl.months <= 24f, bprac = have && best.ok && best.months <= 24f;   // the auto-planner stays practical; you can still choose longer runs by hand
+                if (!have || (prac && pl.cost <= budget && (!bprac || best.cost > budget || pl.Q / (1f + pl.inferUser / 4f) > best.Q / (1f + best.inferUser / 4f))) || (!bprac && pl.months < best.months)) { best = pl; have = true; }
             }
             return best;
         }
@@ -130,7 +152,7 @@ namespace SF
         public static Plan Viable(GameState s, int id)
         {
             float tok = Tokens(s, id);
-            for (float ln = 9f; ln <= 11.75f; ln += .25f) { float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, 0, 0); if (pl.ok && pl.Q >= .95f) return pl; }
+            for (float ln = 9f; ln <= 13.5f; ln += .25f) { float ld = Mathf.Min(Mathf.Log10(20f * Mathf.Pow(10f, ln)), Mathf.Log10(tok)); var pl = Evaluate(s, id, ln, ld, 0, 0); if (pl.ok && pl.Q >= .95f) return pl; }
             return Best(s, id);
         }
         public static float TrainCost(GameState s, int id) { return Viable(s, id).cost; }
@@ -181,7 +203,7 @@ namespace SF
             var a = Get(s, id); if (a.trainLeft > 0) return "Training already running"; if (a.stage == 0 && !Ready(s, id)) return "Breakthrough conditions are not met";
             var pl = Evaluate(s, id, a.logN, a.logD, a.arch, a.focus);
             if (!pl.tokOk) return "Not enough training data: need " + (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.0") + "T tokens, you have " + (pl.tokens / 1e12f).ToString("0.0") + "T";
-            if (pl.months > 18f) return "This run would take " + pl.months.ToString("0") + " months: add clusters or shrink the model";
+            if (pl.months > 240f) return "This run would take " + (pl.months / 12f).ToString("0") + " years: add clusters or shrink the model";
             if (Cash(s, id) < pl.cost) return "Not enough cash for this run (" + Game.Money(pl.cost) + ")";
             if (id < 0) s.cash -= pl.cost; else s.comps[id].cash -= pl.cost;
             a.tN = a.logN; a.tArch = a.arch; a.tPrec = a.prec; a.tDstrat = a.dstrat; a.tAlign = a.align; a.tFocus = a.focus; a.tLoss = pl.L; a.trainLeft = Mathf.Max(1f, Mathf.Ceil(pl.months)); s.aiw.dataUsed += Mathf.Pow(10f, a.logD);
@@ -237,7 +259,7 @@ namespace SF
                 float b = f.tier == 1 ? .25f * q : f.tier == 2 ? (od ? .3f * q * .9f : 0f) : .12f + (od ? .12f : q > 0 ? .04f : 0f);
                 tot += f.depth * b * CapFit(f.cap, fo, f.tier, al) * CapCat[f.cap][p.cat];
             }
-            return tot * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f) * Mathf.Min(1f, 1.2f / Mathf.Max(1f, p.feats.Count));   // diminishing returns: three half-baked features beat nothing, not one great one
+            return tot * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f) * Mathf.Min(1f, 1.5f / Mathf.Max(1f, Mathf.Sqrt(p.feats.Count)));   // each extra feature adds less; there is no hard cap
         }
         public static float FitPreview(GameState s, int cap, int tier) { float al; int fo = ModelFocus(s, out al); return CapFit(cap, fo, tier, al); }
         public static float DesignCost(float depth, int tier) { return 120000f + 500000f * depth * (tier == 3 ? 1.5f : 1f); }
@@ -248,7 +270,7 @@ namespace SF
         }
         public static string Attach(GameState s, Product p, int fid)
         {
-            if (p.feats.Contains(fid)) { p.feats.Remove(fid); Game.Notify(); return null; } if (p.feats.Count >= 3) return "A product carries at most three AI features";
+            if (p.feats.Contains(fid)) { p.feats.Remove(fid); Game.Notify(); return null; }
             p.feats.Add(fid); if (p.state == (int)PState.OnMarket) Announce(s, p); Game.Notify(); return null;
         }
         public static void DeleteFeature(GameState s, int fid) { s.features.RemoveAll(f => f.id == fid); foreach (var p in s.products) p.feats.Remove(fid); Game.Notify(); }
@@ -287,7 +309,7 @@ namespace SF
         }
 
         // ---------- monthly simulation ----------
-        public static float Cap(GameState s, int id) { var a = Get(s, id); return Mathf.Max(5000f, (a.servers + .4f * a.units) * 80000f * (1f + .4f * Pillars(s, id)[5]) / Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mArch, a.mPrec)), .8f)); }
+        public static float Cap(GameState s, int id) { var a = Get(s, id); return Mathf.Max(5000f, (a.servers + .4f * a.units) * PowerFrac(s, id) * 80000f * (1f + .4f * Pillars(s, id)[5]) / Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mArch, a.mPrec)), .8f)); }
 
         public static void Month(GameState s, System.Random r, out float pRev, out float pCost)
         {
@@ -295,10 +317,13 @@ namespace SF
             // global compute market: demand from every company's clusters vs. a slowly growing, lagging supply
             w.demand = ids.Sum(i => Get(s, i).units + .8f * Get(s, i).servers); w.supply += w.supply * .012f + Mathf.Max(0, w.demand * 1.1f - w.supply) * .05f; w.shortage = w.demand / w.supply;
             float elec = 1f + .3f * Mathf.Clamp(w.shortage, 0, 2);
+            w.gridDemand = ids.Sum(i => { var g = Get(s, i); return g.units * MwPerUnit + g.servers * MwPerServer; }); w.gridMW += w.gridMW * .01f + Mathf.Max(0, w.gridDemand * 1.2f - w.gridMW) * .04f; w.gridIdx = 1f + 1.2f * Mathf.Max(0, w.gridDemand / w.gridMW - .5f);
+            if (w.gridIdx > 1.4f && s.aiw.revolution && (Game.Month + 3) % 9 == 0) Pulse.Voice("Business Owner", "Electricity for data centers is now a bottleneck: grid prices are up " + Mathf.Round((w.gridIdx - 1f) * 100) + "%.", -.5f);
+            foreach (var x in s.sites) if (x.buildLeft > 0 && --x.buildLeft <= 0) { Game.Say(x.name + " is online: " + x.mw.ToString("0") + " MW"); Pulse.News(s.company + " opened a " + x.mw.ToString("0") + " MW datacenter (" + SourceName[x.source].ToLower() + ")."); }
             foreach (int id in ids)
             {
-                var a = Get(s, id); float opex = (a.units * 30000f + a.servers * 12000f) * elec + (a.stage == 3 && a.devTools ? 30000f : 0);
-                float rent = a.stage == 1 ? 0 : a.units * .85f * RentPrice(s) * Mathf.Min(1f, w.shortage * 1.3f);
+                var a = Get(s, id); float opex = (id < 0 ? PowerCost(s) + a.units * 6000f + a.servers * 3000f : (a.units * 30000f + a.servers * 12000f) * Mathf.Max(elec, w.gridIdx)) + (a.stage == 3 && a.devTools ? 30000f : 0);
+                float rent = a.stage == 1 ? 0 : a.units * PowerFrac(s, id) * .85f * RentPrice(s) * Mathf.Min(1f, w.shortage * 1.3f);
                 if (id < 0) { pRev += rent; pCost += opex; } else s.comps[id].cash += rent - opex;
                 if (a.trainLeft > 0 && --a.trainLeft <= 0) Finish(s, id, r);
             }

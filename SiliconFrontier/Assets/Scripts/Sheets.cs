@@ -236,6 +236,11 @@ namespace SF
             W.TextBtn(br, "DATA " + Game.Money(Ai.DataCost(S)), U.Accent, 66, () => Err(Ai.BuyData(S)), 22, S.cash >= Ai.DataCost(S), U.Hex("0B1220"));
             W.TextBtn(br, "CLUSTER " + Game.Money(Ai.UnitCost(S, -1)), U.Accent, 66, () => Err(Ai.BuildCluster(S)), 22, S.cash >= Ai.UnitCost(S, -1), U.Hex("0B1220"));
             W.TextBtn(br, "SERVERS " + Game.Money(Ai.ServerCost), U.Accent, 66, () => Err(Ai.BuildServers(S)), 22, S.cash >= Ai.ServerCost, U.Hex("0B1220"));
+            Title(c, "Datacenters and power");
+            cd = Card(c); float need = Ai.Need(S), have = Ai.SiteMW(S); W.Stat(cd, "Power: need vs available", Mathf.Clamp01(need / Mathf.Max(.1f, have)), need.ToString("0.0") + " / " + have.ToString("0.0") + " MW" + (need > have ? "  THROTTLED " + Mathf.Round((1f - have / need) * 100) + "%" : ""), need > have ? U.Bad : U.Good);
+            Small(cd, "PUE " + Ai.Pue(S).ToString("0.00") + " · power " + Game.Money(Ai.PowerCost(S)) + "/mo at $" + Ai.PowerPrice(S).ToString("0") + "/MWh · grid price x" + S.aiw.gridIdx.ToString("0.00") + " (world AI load " + S.aiw.gridDemand.ToString("0") + " of " + S.aiw.gridMW.ToString("0") + " MW)");
+            foreach (var st in S.sites) Small(cd, st.name + " · " + st.mw.ToString("0") + " MW · " + Ai.SourceName[st.source] + " · " + Ai.CoolName[st.cooling] + (st.buildLeft > 0 ? " · online in " + st.buildLeft + " mo" : " · online"), st.buildLeft > 0 ? U.Warn : U.Good);
+            W.TextBtn(cd, "BUILD A DATACENTER", U.Good, 62, Designers.AiSite, 22);
             Title(c, "Model");
             cd = Card(c);
             float fl = Ai.FlopsPerUnit(S, -1); Small(cd, "Cluster = 100 accelerators from your best GPU (perf " + Ai.GpuPerf(S, -1).ToString("0") + ") = " + (fl / 1e15f).ToString("0.0") + " PFLOP/s effective · own GPU products cut cluster cost · training data available " + (Ai.Tokens(S, -1) / 1e12f).ToString("0.00") + "T tokens of " + (Ai.DataCap(S) / 1e12f).ToString("0") + "T on the internet.");
