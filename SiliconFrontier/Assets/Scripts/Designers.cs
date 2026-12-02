@@ -19,7 +19,7 @@ namespace SF
         static RectTransform Dialog(string title, float width, out GameObject overlay)
         {
             overlays.RemoveAll(x => x == null);
-            var o = U.Img(UIM.Root, new Color(0, 0, 0, .7f), false); U.Fill(o.rectTransform); o.rectTransform.SetAsLastSibling(); overlay = o.gameObject; overlays.Add(o.gameObject);
+            var o = U.Img(UIM.Root, new Color(.9f, .94f, .98f, .55f), false); U.Fill(o.rectTransform); o.rectTransform.SetAsLastSibling(); overlay = o.gameObject; overlays.Add(o.gameObject);
             var bp = W.Blueprint(o.rectTransform); var r = bp.rectTransform; r.anchorMin = r.anchorMax = new Vector2(.5f, .5f); r.pivot = new Vector2(.5f, .5f); r.sizeDelta = new Vector2(width, 100);
             var v = r.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(40, 40, 30, 36); v.spacing = 16; v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false;
             r.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -29,7 +29,7 @@ namespace SF
         public static void Confirm(string msg, Action yes)
         {
             GameObject o; var r = Dialog("Are you sure?", 1000, out o); U.T(r, msg, 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
-            var row = U.Row(r, 16); U.LE(row, 96); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 96, () => UnityEngine.Object.Destroy(o), 34); W.TextBtn(row, "CONFIRM", U.Good, 96, () => { UnityEngine.Object.Destroy(o); yes(); }, 34);
+            var row = U.Row(r, 16); U.LE(row, 96); W.TextBtn(row, "CANCEL", U.Ghost(.2f), 96, () => UnityEngine.Object.Destroy(o), 34); W.TextBtn(row, "CONFIRM", U.Good, 96, () => { UnityEngine.Object.Destroy(o); yes(); }, 34);
         }
 
         public static void EventDialog(int idx)
@@ -39,7 +39,7 @@ namespace SF
             for (int i = 0; i < ev.Choices.Length; i++)
             {
                 int k = i; var ch = ev.Choices[i]; var row = U.Row(r, 16, TextAnchor.MiddleLeft); U.LE(row, 110);
-                var b = W.TextBtn(row, ch.Label.ToUpper(), i == 0 ? U.Accent : new Color(1, 1, 1, .22f), 100, () => { UnityEngine.Object.Destroy(o); UIM.eventOpen = false; Events.Choose(S, idx, k); UIM.CheckPending(); }, 30, true, i == 0 ? U.Hex("0B1220") : (Color?)null);
+                var b = W.TextBtn(row, ch.Label.ToUpper(), i == 0 ? U.Accent : U.Ghost(.22f), 100, () => { UnityEngine.Object.Destroy(o); UIM.eventOpen = false; Events.Choose(S, idx, k); UIM.CheckPending(); }, 30, true, i == 0 ? U.OnAccent : (Color?)null);
                 U.LE(b.transform, -1, 520, 0); var d = U.T(row, ch.Desc, 26, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(d, -1, -1, 1);
             }
         }
@@ -49,7 +49,7 @@ namespace SF
             Sfx.Play("fail");
             ClearOverlays(); GameObject o; var r = Dialog("Bankruptcy", 1000, out o);
             U.T(r, "Your company ran out of money. It peaked as a " + Game.S.stage + "-star " + K.Stage[Game.S.stage] + ".", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
-            if (Game.HasSave()) W.TextBtn(r, "LOAD LAST SAVE", U.Accent, 96, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } }, 34, true, U.Hex("0B1220"));
+            if (Game.HasSave()) W.TextBtn(r, "LOAD LAST SAVE", U.Accent, 96, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } }, 34, true, U.OnAccent);
             W.TextBtn(r, "NEW COMPANY", U.Good, 96, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 34);
         }
 
@@ -59,7 +59,7 @@ namespace SF
         {
             ClearOverlays(); UIM.SetHud(false); GameObject o; var r = Dialog("Silicon Frontier", 1000, out o);
             W.Label(r, "TECH EMPIRE", 56, W.White, TextAnchor.MiddleLeft); U.T(r, "Technology should be created by your decisions, not unlocked from a list.", 28, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Italic);
-            if (Game.HasSave()) W.TextBtn(r, "CONTINUE", U.Accent, 110, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } else UIM.Toast("Save could not be loaded"); }, 40, true, U.Hex("0B1220"));
+            if (Game.HasSave()) W.TextBtn(r, "CONTINUE", U.Accent, 110, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } else UIM.Toast("Save could not be loaded"); }, 40, true, U.OnAccent);
             W.TextBtn(r, "NEW COMPANY", U.Good, 110, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 40);
         }
 
@@ -188,7 +188,7 @@ namespace SF
                 if (isNew)
                 {
                     var row = U.Row(l, 6, TextAnchor.MiddleCenter); U.LE(row, 70);
-                    for (int i = 0; i < 9; i++) { int k = i; W.RoundBtn(row, Ico.Cat[i], b.p.cat == i ? W.Yellow : new Color(1, 1, 1, .16f), 62, () => { var n = Game.NewProduct(k); b.p = n; Showcase.Preview(k); UIM.Rebuild(sh, false); }, b.p.cat == i ? U.Hex("0B1220") : Color.white); }
+                    for (int i = 0; i < 9; i++) { int k = i; W.RoundBtn(row, Ico.Cat[i], b.p.cat == i ? W.Yellow : U.Ghost(.16f), 62, () => { var n = Game.NewProduct(k); b.p = n; Showcase.Preview(k); UIM.Rebuild(sh, false); }, b.p.cat == i ? U.OnAccent : Color.white); }
                 }
                 var raw = U.Obj("3D", l).gameObject.AddComponent<RawImage>(); raw.texture = Showcase.ModelRT; U.LE(raw, 420); raw.gameObject.AddComponent<DragRotate>(); Showcase.Preview(b.p.cat);
                 U.Input(l, b.p.name, v => b.p.name = v, 34); info = U.T(l, "", 24, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold); refreshInfo();
@@ -236,7 +236,7 @@ namespace SF
                     var p = b.p; Game.Refresh(p); var st = p.st; float y = Calc.Yrs(S());
                     W.Stat(c, "Performance", st.perf / Calc.PerfRef(1, y) / 2f, st.perf.ToString("0"), null); W.Stat(c, "Features", st.feat / Calc.FeatRef(1, y) / 2f, st.feat.ToString("0"), null);
                     W.Stat(c, "Efficiency", st.eff / Calc.EffRef(1, y) / 2f, st.eff.ToString("0"), null); W.Stat(c, "Reliability", Calc.Rel(p) / 100f, Calc.Rel(p).ToString("0"), null);
-                    var r = U.Row(c, 10, TextAnchor.MiddleLeft); U.LE(r, 60); W.Chip(r, "COST $" + st.cost.ToString("0.00"), new Color(1, 1, 1, .25f), 26); W.Chip(r, "POWER " + st.power.ToString("0.0") + "W", new Color(1, 1, 1, .25f), 26);
+                    var r = U.Row(c, 10, TextAnchor.MiddleLeft); U.LE(r, 60); W.Chip(r, "COST $" + st.cost.ToString("0.00"), U.Ghost(.25f), 26); W.Chip(r, "POWER " + st.power.ToString("0.0") + "W", U.Ghost(.25f), 26);
                     U.T(c, st.info, 26, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold);
                     W.Label(c, "FIT PER SEGMENT (vs expected performance)", 24, W.White);
                     var g = U.Row(c, 10); U.LE(g, 70);
@@ -262,11 +262,11 @@ namespace SF
             W.Stepper(r, "Training tokens", () => (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T", () => (a.logD - 9f) / 6f, () => { a.logD = Mathf.Max(9f, a.logD - .1f); again(); }, () => { a.logD = a.logD + .1f; again(); }, null, U.Accent);
             W.Stepper(r, "Alignment effort", () => Mathf.Round(a.align * 100) + "%", () => a.align, () => { a.align = Mathf.Max(0, a.align - .1f); again(); }, () => { a.align = Mathf.Min(1, a.align + .1f); again(); }, null, U.Good);
             var r1 = U.Row(r, 12); U.LE(r1, 76);
-            W.TextBtn(r1, Ai.ArchName[a.arch].ToUpper(), U.Accent, 72, () => { a.arch = (a.arch + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
-            W.TextBtn(r1, Ai.PrecName[a.prec].ToUpper(), U.Accent, 72, () => { a.prec = (a.prec + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
-            W.TextBtn(r1, Ai.DataName[a.dstrat].ToUpper(), U.Accent, 72, () => { a.dstrat = (a.dstrat + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
+            W.TextBtn(r1, Ai.ArchName[a.arch].ToUpper(), U.Accent, 72, () => { a.arch = (a.arch + 1) % 3; again(); }, 20, true, U.OnAccent);
+            W.TextBtn(r1, Ai.PrecName[a.prec].ToUpper(), U.Accent, 72, () => { a.prec = (a.prec + 1) % 3; again(); }, 20, true, U.OnAccent);
+            W.TextBtn(r1, Ai.DataName[a.dstrat].ToUpper(), U.Accent, 72, () => { a.dstrat = (a.dstrat + 1) % 3; again(); }, 20, true, U.OnAccent);
             var r2 = U.Row(r, 12); U.LE(r2, 76);
-            W.TextBtn(r2, ("FOCUS: " + Ai.Focus[a.focus]).ToUpper(), new Color(1, 1, 1, .25f), 72, () => { a.focus = (a.focus + 1) % 4; again(); }, 22);
+            W.TextBtn(r2, ("FOCUS: " + Ai.Focus[a.focus]).ToUpper(), U.Ghost(.25f), 72, () => { a.focus = (a.focus + 1) % 4; again(); }, 22);
             W.TextBtn(r2, "AUTO (CHINCHILLA)", U.Good, 72, () => { var b = Ai.Best(S, mid, a.arch, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 22);
             Func<float, string> sci = v => v.ToString("0.0e+0");
             U.T(r, "Compute " + sci(pl.C) + " FLOPs · " + pl.months.ToString("0.0") + " months · " + (a.units).ToString("0") + " own clusters" + (pl.rent > .05f ? " + " + pl.rent.ToString("0.0") + " rented" : "") + " · run cost " + Game.Money(pl.cost), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
@@ -274,7 +274,7 @@ namespace SF
             float q = Ai.QFromLoss(S, mid, pl.L, a.focus, false, a.align);
             W.Stat(r, "Predicted loss", Mathf.Clamp01((3.2f - pl.L) / 1.5f), pl.L.ToString("0.00") + " (floor 1.69)", U.Accent); W.Stat(r, "Predicted quality", Mathf.Clamp01(q / 2f), q.ToString("0.00") + (q < .9f ? "  TOO WEAK" : ""), q >= .9f ? U.Good : U.Bad);
             W.Stat(r, "Inference cost / user", Mathf.Clamp01(pl.inferUser / 4f), "$" + pl.inferUser.ToString("0.00") + "/mo", W.Yellow);
-            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", U.Ghost(.2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, "START TRAINING", U.Good, 110, () => { var e = Ai.StartTraining(S, mid); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
@@ -290,7 +290,7 @@ namespace SF
             W.Stepper(r, "Capacity", () => sMw.ToString("0") + " MW", () => Mathf.Clamp01(Mathf.Log10(sMw) / 4f), () => { sMw = Mathf.Max(1f, sMw > 100 ? sMw - 100 : sMw > 10 ? sMw - 10 : sMw - 1); again(); }, () => { sMw = sMw >= 100 ? sMw + 100 : sMw >= 10 ? sMw + 10 : sMw + 1; again(); });
             float cost = Ai.SiteCost(sSrc, sCool, sMw); int months = new[] { 6, 10, 9, 48 }[sSrc] + (int)(sMw / 40f); float pue = new[] { 1.5f, 1.2f, 1.08f }[sCool] + new[] { -.12f, 0f, .15f, .2f }[sReg];
             U.T(r, "Cost " + Game.Money(cost) + " · online in " + months + " months · PUE " + pue.ToString("0.00") + " · supports about " + Mathf.Floor(sMw * new[] { 1f, 1f, .45f, 1f }[sSrc] / Ai.MwPerUnit) + " clusters\nNow: " + Ai.Need(S).ToString("0.0") + " MW needed, " + Ai.SiteMW(S).ToString("0.0") + " MW available." + (Ai.Need(S) > Ai.SiteMW(S) ? " Short of power: your clusters are throttled." : ""), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
-            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", U.Ghost(.2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, Ai.RegionOpen(S, sReg) ? "BUILD" : "LOCKED", U.Good, 110, () => { var e = Ai.BuildSite(S, sReg, sSrc, sCool, sMw); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
         }
 
@@ -306,7 +306,7 @@ namespace SF
             W.Stepper(r, "Integration depth", () => Mathf.Round(fDepth * 100) + "%", () => fDepth, () => { fDepth = Mathf.Max(.1f, fDepth - .1f); again(); }, () => { fDepth = Mathf.Min(1f, fDepth + .1f); again(); });
             float fit = Ai.FitPreview(S, fCap, fTier); float unit = fTier == 2 ? 1f + 3f * fDepth : fTier == 3 ? 3f + 5f * fDepth : 0f;
             U.T(r, "Fit with your model: " + Mathf.Round(fit * 100) + "%" + (fit < .7f ? "  (your model is not built for this: train a matching focus)" : "") + "\nDesign cost " + Game.Money(Ai.DesignCost(fDepth, fTier)) + " · +$" + unit.ToString("0.0") + " per unit" + (fTier == 1 ? " · cloud inference per active device" : ""), 26, fit < .7f ? U.Warn : W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
-            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", U.Ghost(.2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, "CREATE FEATURE", U.Good, 110, () => { var e = Ai.CreateFeature(S, fName, fCap, fTier, fDepth); if (e != null) UIM.Toast(e); else { fName = ""; UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
@@ -317,7 +317,7 @@ namespace SF
             foreach (var line in Ai.LocalAdvice(S)) U.T(r, "• " + line, 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             var g = U.T(r, Gemini.Key.Length > 10 ? "Asking Gemini..." : "Add a Gemini API key in Company > System for adaptive advice from the model.", 26, U.Accent, TextAnchor.MiddleLeft, FontStyle.Normal);
             if (Gemini.Key.Length > 10) Gemini.Advise(S, t => { if (g != null) g.text = t != null ? "Gemini: " + t : "Gemini unavailable (" + Gemini.LastError + "). The offline advice above still applies."; });
-            var row = U.Row(r, 16); U.LE(row, 100); W.TextBtn(row, "CLOSE", U.Accent, 96, () => UnityEngine.Object.Destroy(o), 36, true, U.Hex("0B1220"));
+            var row = U.Row(r, 16); U.LE(row, 100); W.TextBtn(row, "CLOSE", U.Accent, 96, () => UnityEngine.Object.Destroy(o), 36, true, U.OnAccent);
         }
 
         public static void AiRelease(int mid = -1)
@@ -331,12 +331,12 @@ namespace SF
             W.Stepper(r, "Price ($/user/month)", () => "$" + a.price.ToString("0"), () => a.price / 100f, () => { a.price = Mathf.Max(0, a.price - 5); again(); }, () => { a.price = Mathf.Min(100, a.price + 5); again(); });
             W.Stepper(r, "Usage limits (100% = unlimited)", () => Mathf.Round(a.limit * 100) + "%", () => a.limit, () => { a.limit = Mathf.Max(0, a.limit - .1f); again(); }, () => { a.limit = Mathf.Min(1, a.limit + .1f); again(); }, null, U.Accent);
             var tg = U.Row(r, 16); U.LE(tg, 80);
-            W.TextBtn(tg, "API ACCESS: " + (a.api ? "ON" : "OFF"), a.api ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.api = !a.api; again(); }, 26);
-            W.TextBtn(tg, "DEV TOOLS: " + (a.devTools ? "ON ($30k/mo)" : "OFF"), a.devTools ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.devTools = !a.devTools; again(); }, 26);
+            W.TextBtn(tg, "API ACCESS: " + (a.api ? "ON" : "OFF"), a.api ? U.Good : U.Ghost(.2f), 76, () => { a.api = !a.api; again(); }, 26);
+            W.TextBtn(tg, "DEV TOOLS: " + (a.devTools ? "ON ($30k/mo)" : "OFF"), a.devTools ? U.Good : U.Ghost(.2f), 76, () => { a.devTools = !a.devTools; again(); }, 26);
             var ap = Ai.Appeal(S, mid, a); float[] pool = { .6f, .3f, .1f }; float score = 0; for (int k = 0; k < 3; k++) score += pool[k] * ap[k] / (ap[k] + .6f);
             U.T(r, "Consumers " + Mathf.Round(ap[0] / (ap[0] + .6f) * 100) + "%  ·  Developers " + Mathf.Round(ap[1] / (ap[1] + .6f) * 100) + "%  ·  Enterprises " + Mathf.Round(ap[2] / (ap[2] + .6f) * 100) + "%", 26, U.Accent, TextAnchor.MiddleLeft, FontStyle.Normal);
             W.Stat(r, "Market disruption score", score, Mathf.Round(score * 100) + "", W.Yellow);
-            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "LATER", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "LATER", U.Ghost(.2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, "RELEASE", U.Good, 110, () => { var e = Ai.Release(S, mid); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
         }
 
@@ -357,7 +357,7 @@ namespace SF
             W.Stepper(r, "Price", () => "$" + price.ToString("0"), () => (price - min) / (max - min), () => price = Mathf.Max(min, price - pm), () => price = Mathf.Min(max, price + pm), upd);
             W.Stepper(r, "Launch campaign", () => Game.Money(camp), () => camp / 1500000f, () => camp = Mathf.Max(0, camp - 50000), () => camp = Mathf.Min(1500000, camp + 50000), upd, U.Accent);
             upd();
-            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", U.Ghost(.2f), 110, () => UnityEngine.Object.Destroy(o), 36);
             W.TextBtn(row, "LAUNCH", U.Good, 110, () => { if (S.cash < camp) { UIM.Toast("Not enough cash for the campaign"); return; } Game.Launch(p, price, Mathf.Max(500, Market.Forecast(S, p)), camp); UnityEngine.Object.Destroy(o); }, 40);
         }
     }

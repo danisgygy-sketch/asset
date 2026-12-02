@@ -13,7 +13,7 @@ namespace SF
         public static void Build(RectTransform hud)
         {
             var img = U.Img(hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .97f)); panel = img.rectTransform; panel.anchorMin = new Vector2(1, 0); panel.anchorMax = new Vector2(1, 1); panel.pivot = new Vector2(1, .5f);
-            panel.offsetMin = new Vector2(-W_ - 24, UIM.NavH + 20); panel.offsetMax = new Vector2(-24, -(UIM.TopH + 20)); var o = img.gameObject.AddComponent<Outline>(); o.effectColor = new Color(1, 1, 1, .08f); o.effectDistance = new Vector2(2, -2);
+            panel.offsetMin = new Vector2(-W_ - 24, UIM.NavH + 20); panel.offsetMax = new Vector2(-24, -(UIM.TopH + 20)); var o = img.gameObject.AddComponent<Outline>(); o.effectColor = U.Ghost(.08f); o.effectDistance = new Vector2(2, -2);
             body = U.Obj("Body", panel); U.Fill(body); var v = body.gameObject.AddComponent<VerticalLayoutGroup>(); v.padding = new RectOffset(26, 26, 22, 22); v.spacing = 12; v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false;
             panel.gameObject.SetActive(false); Slide(false, true);
         }
@@ -34,7 +34,7 @@ namespace SF
         {
             var b = U.Obj("blk", p); var vl = b.gameObject.AddComponent<VerticalLayoutGroup>(); vl.spacing = 4; vl.childControlWidth = vl.childControlHeight = true; vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
             var r = U.Row(b, 10, TextAnchor.MiddleLeft); U.LE(r, 30); var l = W.Label(r, label.ToUpper(), 22, U.Dim); U.LE(l, -1, -1, 1); l.horizontalOverflow = HorizontalWrapMode.Overflow; W.Label(r, val, 26, W.White, TextAnchor.MiddleRight);
-            var bg = U.Img(b, new Color(1, 1, 1, .09f)); U.LE(bg.rectTransform, 14); var f = U.Img(bg.transform, c); f.rectTransform.anchorMin = Vector2.zero; f.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(v), 1); f.rectTransform.offsetMin = f.rectTransform.offsetMax = Vector2.zero;
+            var bg = U.Img(b, U.Ghost(.09f)); U.LE(bg.rectTransform, 14); var f = U.Img(bg.transform, c); f.rectTransform.anchorMin = Vector2.zero; f.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(v), 1); f.rectTransform.offsetMin = f.rectTransform.offsetMax = Vector2.zero;
         }
 
         static void Header(string icon, string title, Color c, int stars = -1)
@@ -42,8 +42,8 @@ namespace SF
             var r = U.Row(body, 14, TextAnchor.MiddleLeft); U.LE(r, 74); var ic = U.Img(r, new Color(c.r, c.g, c.b, .2f)); U.LE(ic.rectTransform, 66, 66, 0); var i2 = W.Icon(ic.transform, icon, c, 42); i2.rectTransform.anchorMin = i2.rectTransform.anchorMax = new Vector2(.5f, .5f); i2.rectTransform.sizeDelta = new Vector2(42, 42); i2.rectTransform.anchoredPosition = Vector2.zero;
             var col = U.Obj("c", r); var cv = col.gameObject.AddComponent<VerticalLayoutGroup>(); cv.childControlWidth = cv.childControlHeight = true; cv.childForceExpandHeight = false; U.LE(col, -1, -1, 1);
             var t = W.Label(col, title.ToUpper(), title.Length > 18 ? 27 : 32, W.White); t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            if (stars >= 0) { var sr = U.Row(col, 2, TextAnchor.MiddleLeft); U.LE(sr, 28); for (int i = 0; i < 5; i++) W.Icon(sr, "star", i < stars ? c : new Color(1, 1, 1, .18f), 24); }
-            W.RoundBtn(r, "close", new Color(1, 1, 1, .12f), 56, () => Campus.Deselect());
+            if (stars >= 0) { var sr = U.Row(col, 2, TextAnchor.MiddleLeft); U.LE(sr, 28); for (int i = 0; i < 5; i++) W.Icon(sr, "star", i < stars ? c : U.Ghost(.18f), 24); }
+            W.RoundBtn(r, "close", U.Ghost(.12f), 56, () => Campus.Deselect());
         }
 
         static void Btn(string label, Color c, System.Action a, bool en = true) { W.TextBtn(body, label, c, 76, a, 26, en, en ? (Color?)U.Panel : null); }
@@ -63,7 +63,7 @@ namespace SF
                     Sub("Active projects (" + S.projects.Count + ")");
                     if (S.projects.Count == 0) { var t = U.T(body, "No research running. Start one to improve your technology.", 24, U.Dim, TextAnchor.UpperLeft, FontStyle.Normal); }
                     foreach (var p in S.projects.Take(3)) Block(body, p.name, p.progress, (p.progress * 100).ToString("0") + "%", K.DomCol[p.domain]);
-                    U.Space(body, 4); Btn("OPEN RESEARCH", c, () => UIM.NavTo(1)); Btn(S.labLevel >= 5 ? "LAB MAX LEVEL" : "UPGRADE LAB  " + Game.Money(Game.LabCost()), new Color(1, 1, 1, .85f), () => { var e = Game.UpgradeLab(); if (e != null) UIM.Toast(e); }, S.labLevel < 5 && S.cash >= Game.LabCost()); break;
+                    U.Space(body, 4); Btn("OPEN RESEARCH", c, () => UIM.NavTo(1)); Btn(S.labLevel >= 5 ? "LAB MAX LEVEL" : "UPGRADE LAB  " + Game.Money(Game.LabCost()), U.Ghost(.85f), () => { var e = Game.UpgradeLab(); if (e != null) UIM.Toast(e); }, S.labLevel < 5 && S.cash >= Game.LabCost()); break;
                 }
                 case "factory":
                 {
@@ -73,7 +73,7 @@ namespace SF
                     Block(body, "Current production", Mathf.Clamp01(sold / Mathf.Max(1, Game.Capacity)), Fmt(sold) + " units / mo", c); Block(body, "Inventory", Mathf.Clamp01(inv / Mathf.Max(1, Game.Capacity * 1.5f)), Fmt(inv) + " units", U.Accent);
                     string st = live.Count == 0 ? "IDLE" : live.Exists(p => p.shortfall > 1) ? "OVER CAPACITY" : live.Exists(p => p.outsource) ? "OUTSOURCING" : "RUNNING"; Color sc = st == "RUNNING" ? U.Good : st == "IDLE" ? U.Dim : st == "OVER CAPACITY" ? U.Bad : U.Warn;
                     Sub("Operational status"); var r = U.Row(body, 8, TextAnchor.MiddleLeft); U.LE(r, 48); W.Chip(r, st, sc, 24);
-                    U.Space(body, 4); Btn("OPEN MANUFACTURING", c, () => UIM.NavTo(3)); Btn("EXPAND +3000  " + Game.Money(250000), new Color(1, 1, 1, .85f), () => { var e = Game.BuyCapacity(); if (e != null) UIM.Toast(e); }, S.capacityQueued <= 0 && S.cash >= 250000); break;
+                    U.Space(body, 4); Btn("OPEN MANUFACTURING", c, () => UIM.NavTo(3)); Btn("EXPAND +3000  " + Game.Money(250000), U.Ghost(.85f), () => { var e = Game.BuyCapacity(); if (e != null) UIM.Toast(e); }, S.capacityQueued <= 0 && S.cash >= 250000); break;
                 }
                 case "studio":
                 {
@@ -82,7 +82,7 @@ namespace SF
                     Sub("In development (" + dev.Count + ")"); foreach (var p in dev.Take(3)) Block(body, p.name, p.progress, ((1 - p.progress) * p.devMonths).ToString("0.0") + " mo", c);
                     if (qa.Count > 0) { Sub("Ready for QA / launch"); foreach (var p in qa.Take(2)) { var t = W.Label(body, p.name.ToUpper(), 26, U.Good); } }
                     Block(body, "Released products", Mathf.Clamp01(S.products.Count(p => p.state == (int)PState.OnMarket) / 9f), S.products.Count(p => p.state == (int)PState.OnMarket) + " live", U.Accent);
-                    U.Space(body, 4); Btn("DESIGN NEW PRODUCT", c, () => Designers.ProductDesigner(Game.NewProduct(0), true)); Btn("OPEN PRODUCTS", new Color(1, 1, 1, .85f), () => UIM.NavTo(2)); break;
+                    U.Space(body, 4); Btn("DESIGN NEW PRODUCT", c, () => Designers.ProductDesigner(Game.NewProduct(0), true)); Btn("OPEN PRODUCTS", U.Ghost(.85f), () => UIM.NavTo(2)); break;
                 }
                 case "hq":
                 {
@@ -90,7 +90,7 @@ namespace SF
                     if (S.stage + 1 < K.StageVal.Length) Block(body, "Progress to " + K.Stage[S.stage + 1], Mathf.Clamp01((S.valuation - K.StageVal[S.stage]) / (K.StageVal[S.stage + 1] - K.StageVal[S.stage])), Game.Money(S.valuation), c);
                     Block(body, "Staff", S.staff.Count / (float)Game.StaffCap, S.staff.Count + " / " + Game.StaffCap, U.Accent); Block(body, "Office level", S.officeLevel / 5f, "Lv " + S.officeLevel + " / 5", c);
                     Block(body, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
-                    U.Space(body, 4); Btn("OPEN COMPANY", c, () => UIM.NavTo(5)); Btn(S.officeLevel >= 5 ? "OFFICE MAX LEVEL" : "UPGRADE OFFICE  " + Game.Money(Game.OfficeCost()), new Color(1, 1, 1, .85f), () => { var e = Game.UpgradeOffice(); if (e != null) UIM.Toast(e); }, S.officeLevel < 5 && S.cash >= Game.OfficeCost()); break;
+                    U.Space(body, 4); Btn("OPEN COMPANY", c, () => UIM.NavTo(5)); Btn(S.officeLevel >= 5 ? "OFFICE MAX LEVEL" : "UPGRADE OFFICE  " + Game.Money(Game.OfficeCost()), U.Ghost(.85f), () => { var e = Game.UpgradeOffice(); if (e != null) UIM.Toast(e); }, S.officeLevel < 5 && S.cash >= Game.OfficeCost()); break;
                 }
                 case "sign":
                 {

@@ -9,7 +9,11 @@ namespace SF
     public static class U
     {
         public static Color Hex(string h) { Color c; ColorUtility.TryParseHtmlString("#" + h, out c); return c; }
-        public static readonly Color Bg = Hex("0B1220"), Panel = Hex("141E33"), Panel2 = Hex("1F2E4D"), Accent = Hex("35D0E8"), Good = Hex("4ADE80"), Bad = Hex("F87171"), Warn = Hex("FBBF24"), Txt = Hex("E8EEF8"), Dim = Hex("8FA0BF");
+        // Calm frosted-light theme: translucent white panels over the 3D world, dark ink text, muted accents and no glow.
+        // Hierarchy: Txt (primary) > Dim (secondary) > Faint (hints); colour only carries meaning (state, category), never decoration.
+        public static readonly Color Bg = Hex("EEF2F6"), Panel = Hex("F7F9FC"), Panel2 = Hex("E6ECF3"), Accent = Hex("1B8499"), Good = Hex("2F8F5B"), Bad = Hex("C4514B"), Warn = Hex("C98A1B"), Txt = Hex("1C2A39"), Dim = Hex("5E6E7F"), Faint = Hex("8A98A8"), OnAccent = Color.white;
+        public static Color Ghost(float a) { return new Color(.11f, .2f, .3f, a * .75f); }   // translucent ink: the light-theme replacement for translucent white fills
+        public static Color TextOn(Color bg) { float lum = bg.r * .3f + bg.g * .6f + bg.b * .1f; lum = Mathf.Lerp(.95f, lum, bg.a); return lum > .55f ? Txt : Color.white; }
         static Font font; public static Font F { get { if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); return font; } }
         static Sprite round;
         public static Sprite Round
@@ -60,11 +64,10 @@ namespace SF
 
         public static Button Btn(Transform p, string label, UnityAction on, Color? col = null, int size = 32, float h = 92, bool enabled = true)
         {
-            Color c = col ?? Accent; var i = Img(p, enabled ? c : Panel2); var r = i.rectTransform; LE(r, h, -1, 1);
+            Color c = col ?? Accent; var i = Img(p, enabled ? c : Ghost(.12f)); var r = i.rectTransform; LE(r, h, -1, 1);
             var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.onClick.AddListener(Sfx.Click); b.interactable = enabled; if (on != null) b.onClick.AddListener(on);
             var cb = b.colors; cb.pressedColor = new Color(.7f, .7f, .7f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white; b.colors = cb;
-            float lum = c.r * .3f + c.g * .6f + c.b * .1f;
-            var t = T(r, label, size, enabled ? (lum > .45f ? Hex("0B1220") : Txt) : Dim, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(8, 0); t.rectTransform.offsetMax = new Vector2(-8, 0);
+            var t = T(r, label, size, enabled ? TextOn(c) : Dim, TextAnchor.MiddleCenter, FontStyle.Bold); Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(8, 0); t.rectTransform.offsetMax = new Vector2(-8, 0);
             return b;
         }
 

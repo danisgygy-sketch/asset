@@ -18,7 +18,7 @@ namespace SF
     // Game-style widgets: blueprint panels, round icon buttons, steppers, stat bars.
     public static class W
     {
-        public static readonly Color Blue = U.Hex("1D3250"), BlueDark = U.Hex("142239"), Line = U.Hex("34567D"), Yellow = U.Hex("42C6D5") /* value/heading accent = Active Cyan */, Glass = new Color(.08f, .14f, .23f, .96f), White = U.Hex("F4F7FB");
+        public static readonly Color Blue = U.Hex("1D3250"), BlueDark = U.Hex("142239"), Line = U.Hex("34567D"), Yellow = U.Hex("17788A") /* headings and accent values */, Glass = new Color(.97f, .98f, 1f, .84f), White = U.Hex("1C2A39") /* primary ink */;
         static Sprite grid;
         public static Sprite Grid
         {
@@ -38,8 +38,8 @@ namespace SF
 
         public static Image Blueprint(Transform p)
         {
-            var r = U.Obj("Blueprint", p); var i = r.gameObject.AddComponent<Image>(); i.sprite = Grid; i.type = Image.Type.Tiled; i.pixelsPerUnitMultiplier = 1.6f;
-            var o = r.gameObject.AddComponent<Outline>(); o.effectColor = new Color(.6f, .8f, 1f, .5f); o.effectDistance = new Vector2(3, -3); return i;
+            var r = U.Obj("Panel", p); var i = r.gameObject.AddComponent<Image>(); i.sprite = U.Round; i.type = Image.Type.Sliced; i.color = new Color(.97f, .98f, 1f, .88f);   // frosted glass: translucent, soft shadow, hairline border
+            var o = r.gameObject.AddComponent<Outline>(); o.effectColor = new Color(.1f, .2f, .3f, .14f); o.effectDistance = new Vector2(2, -2); var sh = r.gameObject.AddComponent<Shadow>(); sh.effectColor = new Color(0, 0, 0, .16f); sh.effectDistance = new Vector2(0, -8); return i;
         }
 
         public static Image Icon(Transform p, string name, Color c, float size)
@@ -53,7 +53,7 @@ namespace SF
             var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(Sfx.Click); b.interactable = enabled; if (on != null) b.onClick.AddListener(() => on());
             var cb = b.colors; cb.pressedColor = new Color(.7f, .7f, .7f); cb.highlightedColor = Color.white; cb.selectedColor = Color.white; b.colors = cb;
             var ico = U.Obj("I", r); U.Fill(ico); ico.offsetMin = new Vector2(size * .2f, size * .2f); ico.offsetMax = new Vector2(-size * .2f, -size * .2f);
-            var ii = ico.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = ic ?? Color.white; ii.raycastTarget = false; return b;
+            var ii = ico.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = ic ?? U.TextOn(bg); ii.raycastTarget = false; return b;
         }
 
         public static Button TextBtn(Transform p, string label, Color bg, float h, Action on, int size = 32, bool enabled = true, Color? tc = null)
@@ -72,11 +72,11 @@ namespace SF
             Color c = col ?? Yellow;
             var box = U.Obj("Stepper", p); var v = box.gameObject.AddComponent<VerticalLayoutGroup>(); v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandWidth = true; v.childForceExpandHeight = false;
             var row = U.Row(box, 10, TextAnchor.MiddleCenter); U.LE(row, 76);
-            var lt = Label(row, label.ToUpper(), 28, White, TextAnchor.MiddleLeft); U.LE(lt, -1, -1, 1);
-            var lb = RoundBtn(row, "left", new Color(1, 1, 1, .16f), 72, null);
+            var lt = Label(row, label, 26, White, TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(lt, -1, -1, 1);
+            var lb = RoundBtn(row, "left", U.Ghost(.16f), 72, null, White);
             var vt = Label(row, val(), 34, c, TextAnchor.MiddleCenter); U.LE(vt, -1, valW, 0);
-            var rb = RoundBtn(row, "right", new Color(1, 1, 1, .16f), 72, null);
-            var bar = U.Img(box, new Color(0, 0, 0, .35f)); U.LE(bar.rectTransform, 8); var fill = U.Img(bar.transform, c); var fr = fill.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(Mathf.Clamp01(frac()), 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
+            var rb = RoundBtn(row, "right", U.Ghost(.16f), 72, null, White);
+            var bar = U.Img(box, U.Ghost(.18f)); U.LE(bar.rectTransform, 8); var fill = U.Img(bar.transform, c); var fr = fill.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(Mathf.Clamp01(frac()), 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
             Action refresh = () => { vt.text = val(); fr.anchorMax = new Vector2(Mathf.Clamp01(frac()), 1); if (changed != null) changed(); };
             lb.gameObject.AddComponent<Repeater>().act = () => { dec(); refresh(); };
             rb.gameObject.AddComponent<Repeater>().act = () => { inc(); refresh(); };
@@ -85,21 +85,21 @@ namespace SF
         public static void Stat(Transform p, string label, float v01, string val, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(360, label.Length * 20 + 14), 0);
-            var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
+            var lt = Label(row, label, 25, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(lt, -1, Mathf.Min(380, label.Length * 15 + 24), 0);
+            var bg = U.Img(row, U.Ghost(.2f)); U.LE(bg.rectTransform, 16, -1, 1);
             float f = Mathf.Clamp01(v01); Color cc = c ?? Grade(f);
             var fl = U.Img(bg.transform, cc); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(f, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
-            var vt = Label(row, val, 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, Mathf.Max(60, val.Length * 15 + 14), 0);
+            var vt = Label(row, val, 26, White, TextAnchor.MiddleRight); U.LE(vt, -1, Mathf.Max(60, val.Length * 15 + 14), 0);
         }
 
         // live-updatable stat bar: returns setter(value01, text)
         public static Action<float, string> StatLive(Transform p, string label, Color? c = null)
         {
             var row = U.Row(p, 14, TextAnchor.MiddleCenter); U.LE(row, 52);
-            var lt = Label(row, label.ToUpper(), 26, White, TextAnchor.MiddleLeft); U.LE(lt, -1, Mathf.Min(360, label.Length * 20 + 14), 0);
-            var bg = U.Img(row, new Color(0, 0, 0, .38f)); U.LE(bg.rectTransform, 22, -1, 1);
+            var lt = Label(row, label, 25, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(lt, -1, Mathf.Min(380, label.Length * 15 + 24), 0);
+            var bg = U.Img(row, U.Ghost(.2f)); U.LE(bg.rectTransform, 16, -1, 1);
             var fl = U.Img(bg.transform, c ?? Yellow); var fr = fl.rectTransform; fr.anchorMin = Vector2.zero; fr.anchorMax = new Vector2(0, 1); fr.offsetMin = fr.offsetMax = Vector2.zero;
-            var vt = Label(row, "", 26, Yellow, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
+            var vt = Label(row, "", 26, White, TextAnchor.MiddleRight); U.LE(vt, -1, 150, 0);
             return (v, t) => { fr.anchorMax = new Vector2(Mathf.Clamp01(v), 1); vt.text = t; if (!c.HasValue) fl.color = Grade(v); };
         }
 
@@ -107,17 +107,17 @@ namespace SF
 
         public static Image Chip(Transform p, string text, Color c, int size = 24)
         {
-            var i = U.Img(p, c); var t = U.T(i.transform, text, size, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(14, 0); t.rectTransform.offsetMax = new Vector2(-14, 0);
+            var i = U.Img(p, c); var t = U.T(i.transform, text, size, U.TextOn(c), TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(14, 0); t.rectTransform.offsetMax = new Vector2(-14, 0);
             t.horizontalOverflow = HorizontalWrapMode.Overflow; U.LE(i.rectTransform, size + 22, Mathf.Max(80, text.Length * size * .74f + 34), 0); return i;
         }
 
         public static Button Tile(Transform p, string icon, string label, bool on, Action cb, float w = 190, float h = 150, Color? tint = null, Color? acc = null)
         {
-            var img = U.Img(p, on ? (acc ?? U.Accent) : new Color(1, 1, 1, .1f)); U.LE(img.rectTransform, h, w, 0);
+            var img = U.Img(p, on ? (acc ?? U.Accent) : U.Ghost(.1f)); U.LE(img.rectTransform, h, w, 0);
             var b = img.gameObject.AddComponent<Button>(); b.targetGraphic = img; b.onClick.AddListener(Sfx.Click); b.onClick.AddListener(() => cb());
             var ic = U.Obj("I", img.rectTransform); ic.anchorMin = new Vector2(.5f, 1); ic.anchorMax = new Vector2(.5f, 1); ic.pivot = new Vector2(.5f, 1); ic.sizeDelta = new Vector2(h * .52f, h * .52f); ic.anchoredPosition = new Vector2(0, -h * .1f);
-            var ii = ic.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = on ? U.Panel : (tint ?? Color.white); ii.raycastTarget = false;
-            var t = U.T(img.transform, label, 22, on ? U.Panel : White, TextAnchor.LowerCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(6, 8); t.rectTransform.offsetMax = new Vector2(-6, 0); return b;
+            var ii = ic.gameObject.AddComponent<Image>(); ii.sprite = Ico.Get(icon); ii.color = on ? Color.white : (tint.HasValue ? Color.Lerp(tint.Value, U.Txt, .35f) : U.Txt); ii.raycastTarget = false;
+            var t = U.T(img.transform, label, 22, on ? Color.white : White, TextAnchor.LowerCenter, FontStyle.Bold); U.Fill(t.rectTransform); t.rectTransform.offsetMin = new Vector2(6, 8); t.rectTransform.offsetMax = new Vector2(-6, 0); return b;
         }
     }
 }

@@ -113,6 +113,7 @@ namespace SF
                 if (c == 0 || c == 6 || c == 7) for (int i = 1; i < 4; i++) { UIM.SetPage(UIM.Top, i); yield return Shot("05_pd_cat" + c + "_p" + i); }
                 UIM.CloseAll_NoRefresh(); UIM.SetHud(true); if (c == 0 || c == 2 || c == 6) Game.StartDev(p); yield return null;
             }
+            if (Environment.GetEnvironmentVariable("SF_UITOUR") != null) { yield return AiBlock(); Debug.Log("SMOKE done. errors=" + errors); Application.Quit(errors == 0 ? 0 : 3); yield break; }
             // simulate 3 years, launching products as they finish
             for (int day = 0; day < 1080; day++)
             {
