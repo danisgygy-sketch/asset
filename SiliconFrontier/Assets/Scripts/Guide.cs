@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -23,6 +24,12 @@ namespace SF
             int g = Goals.Next(S); return g >= 0 ? "Goal: " + Goals.Name[g] : "Every goal done: keep growing";
         }
 
+        // December: one line that sums up the year (revenue, best seller, biggest rival)
+        public static void YearReview(GameState S)
+        {
+            if (Game.Month < 11) return; float rev = Game.YearRevenue(S); var best = S.products.Where(p => p.state == (int)PState.OnMarket).OrderByDescending(p => p.lastRevenue).FirstOrDefault(); var rival = S.comps.Where(Corp.Alive).OrderByDescending(c => c.share).FirstOrDefault();
+            Game.Celebrate("YEAR " + (2026 + Game.Month / 12) + " IN REVIEW", Game.Money(rev) + " revenue" + (best != null ? " · best seller " + best.name : "") + (rival != null ? " · top rival " + rival.name : ""));
+        }
         static RectTransform card, dim; static Text title, sub; static float t; static readonly List<RectTransform> bits = new List<RectTransform>(); static readonly List<Vector3> vel = new List<Vector3>();
         public static void Build(RectTransform root)
         {

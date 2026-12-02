@@ -185,15 +185,16 @@ namespace SF
                 } },
                 new SheetPage { icon = "truck", label = "Orders", build = c =>
                 {
-                    if (S.deals.Count == 0) Small(c, "No contract offers right now. New offers appear monthly.");
+                    if (S.deals.Count == 0) Small(c, "No contract offers right now. New offers appear monthly.");   // kind 4 = framework contract
                     foreach (var dl in S.deals.ToList())
                     {
                         var dd = dl; var cd = Card(c); var r = HRow(cd, 80); W.Icon(r, Ico.Cat[dl.cat], W.Yellow, 64); var t = W.Label(r, dl.client.ToUpper() + "  " + N(dl.qty) + " " + Defs.C[dl.cat].name.ToUpper(), 28); U.LE(t, -1, -1, 1);
-                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24); if (dl.kind > 0) Small(cd, (dl.kind == 3 ? "AI LAB ORDER: priced from the live compute shortage" : dl.kind == 1 ? "GOVERNMENT TENDER: reputation +6 on completion, harsher penalty" : "RETAIL CHAIN: " + Game.Money(dl.advance) + " paid upfront (refunded if you fail), brand +4") + " · early delivery bonus +8%", W.Yellow);
+                        W.Chip(r, Game.Money(dl.price * dl.qty), U.Good, 24); if (dl.kind > 0) Small(cd, (dl.kind == 4 ? "FRAMEWORK CONTRACT: " + N(dl.qty) + " units delivered automatically every month for 12 months" : dl.kind == 3 ? "AI LAB ORDER: priced from the live compute shortage" : dl.kind == 1 ? "GOVERNMENT TENDER: reputation +6 on completion, harsher penalty" : "RETAIL CHAIN: " + Game.Money(dl.advance) + " paid upfront (refunded if you fail), brand +4") + " · early delivery bonus +8%", W.Yellow);
                         Small(cd, "$" + dl.price.ToString("0") + "/unit · min perf " + dl.minPerf.ToString("0") + " · penalty " + Game.Money(dl.penalty));
-                        if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + " · 6 months to deliver"); W.TextBtn(cd, "ACCEPT", U.Good, 70, () => Game.AcceptDeal(dd), 30); }
+                        if (!dl.active) { Small(cd, "Offer until " + Game.MonthStr(dl.dueMonth) + (dl.kind == 4 ? " · runs 12 months, shortages cost half the price" : " · 6 months to deliver")); W.TextBtn(cd, "ACCEPT", U.Good, 70, () => Game.AcceptDeal(dd), 30); }
                         else
                         {
+                            if (dl.kind == 4) { Small(cd, "Delivered so far: " + N(dl.delivered) + " units · ends " + Game.MonthStr(dl.dueMonth)); continue; }
                             W.Stat(cd, "Delivered", (float)dl.delivered / dl.qty, dl.delivered + "/" + dl.qty, U.Good);
                             var cand = S.products.Where(p => p.cat == dl.cat && p.state == (int)PState.OnMarket && p.inventory >= 1 && p.st.perf >= dl.minPerf).OrderByDescending(p => p.inventory).FirstOrDefault();
                             if (cand != null) W.TextBtn(cd, "DELIVER " + N(Mathf.Min(dl.qty - dl.delivered, cand.inventory)) + " FROM " + cand.name.ToUpper(), U.Accent, 70, () => Err(Game.Deliver(dd, cand)), 24, true, U.OnAccent);
@@ -405,7 +406,15 @@ namespace SF
 
         static void FinancePage(RectTransform c)
         {
-            var S = Game.S; Title(c, "Profit by month");
+            var S = Game.S; Title(c, "Capital and supply");
+            var kc = Card(c, -1, .12f); W.Label(kc, "FUNDING · YOU OWN " + Mathf.Round(S.owner * 100) + "%", 24);
+            Small(kc, S.round >= 4 ? "You are public. Buy shares back to regain control." : Capital.RoundName[S.round] + ": sell " + Mathf.Round(new[] { 12, 15, 15, 25 }[S.round]) + "% for about " + Game.Money(Capital.Proceeds(S)) + (Capital.RoundOpen(S) ? "" : " (needs stage " + S.round + ")") + ". Investors take a share of profit and expect yearly growth.");
+            var kr = HRow(kc, 64); if (S.round < 4) W.TextBtn(kr, "RAISE " + Capital.RoundName[S.round].ToUpper(), U.Good, 60, () => Err(Capital.Raise(S)), 22, Capital.RoundOpen(S)); W.TextBtn(kr, "BUY BACK 5% · " + Game.Money(Capital.BuybackCost(S)), U.Ghost(.2f), 60, () => Err(Capital.Buyback(S)), 20, S.owner < .99f);
+            if (S.round > 0) Small(kc, "Investor patience: " + S.missYears + " missed year(s)" + (S.owner < .5f ? " · with under 50% ownership two misses cost you the company" : ""), S.missYears > 0 ? U.Warn : (Color?)null);
+            var sc = Card(c, -1, .12f); W.Label(sc, "SUPPLY CHAIN · " + (S.sourcing == 1 ? "TWO SOURCES" : "ONE SOURCE"), 24);
+            Small(sc, S.disruptLeft > 0 ? "Disruption: " + S.disruptName + ". Parts cost x" + Capital.CostMul(S).ToString("0.00") + " for " + S.disruptLeft + " more months." : "No disruption. Two sources cost 6% more but cut a shock's damage by 70%.", S.disruptLeft > 0 ? U.Bad : (Color?)null);
+            W.TextBtn(sc, S.sourcing == 1 ? "SWITCH TO ONE SOURCE (CHEAPER)" : "SWITCH TO TWO SOURCES (SAFER)", U.Accent, 60, () => { S.sourcing = 1 - S.sourcing; UIM.RebuildTop(); }, 20, true, U.OnAccent);
+            Title(c, "Profit by month");
             var hist = S.history.Skip(Mathf.Max(0, S.history.Count - 14)).ToList(); float mx = Mathf.Max(50000f, hist.Count > 0 ? hist.Max(h => Mathf.Abs(h.profit)) : 0);
             var row = U.Row(c, 8, TextAnchor.MiddleCenter); U.LE(row, 300); row.GetComponent<HorizontalLayoutGroup>().childForceExpandHeight = true;
             if (hist.Count == 0) Small(row, "No monthly report yet.");

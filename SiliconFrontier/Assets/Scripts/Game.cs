@@ -224,7 +224,8 @@ namespace SF
         }
 
         // ---------------- deals ----------------
-        public static void AcceptDeal(Deal d) { Sfx.Play("coin"); d.active = true; d.dueMonth = Month + 6; S.cash += d.advance; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
+        public static float YearRevenue(GameState s) { float t = 0; for (int i = Mathf.Max(0, s.history.Count - 12); i < s.history.Count; i++) t += s.history[i].revenue; return t; }
+        public static void AcceptDeal(Deal d) { Sfx.Play("coin"); d.active = true; d.dueMonth = Month + (d.kind == 4 ? 12 : 6); S.cash += d.advance; Say("Accepted contract: " + d.qty + " " + Defs.C[d.cat].name + " for " + d.client); Notify(); }
         public static string Deliver(Deal d, Product p)
         {
             if (p.st.perf < d.minPerf) return "Product performance is below the contract minimum";
@@ -288,7 +289,7 @@ namespace SF
                 if (p.state != (int)PState.OnMarket || p.cat == (int)Cat.OS) continue;
                 p.shortfall = 0;
                 float want = p.auto ? Mathf.Max(0, Market.Forecast(S, p) * 1.1f - p.inventory) : p.target; if (want <= 0) continue;
-                float unit = (p.st.cost + Ai.UnitExtra(p)) * (p.outsource ? 1.3f : 1f); float cc = Defs.C[p.cat].capCost;
+                float unit = (p.st.cost + Ai.UnitExtra(p)) * (p.outsource ? 1.3f : 1f) * Capital.CostMul(S); float cc = Defs.C[p.cat].capCost;
                 float units = want; if (!p.outsource) units = Mathf.Min(units, capLeft / Mathf.Max(.01f, cc));
                 units = Mathf.Min(units, Mathf.Max(0, S.cash) / unit); units = Mathf.Floor(units); p.shortfall = Mathf.Max(0, want - units);
                 if (!p.outsource) capLeft -= units * cc;
@@ -297,6 +298,7 @@ namespace SF
             foreach (var p in S.products) if (p.state == (int)PState.OnMarket) invVal += p.inventory * p.st.cost;
             // sales
             float revenue, cogs; Market.SellMonth(S, out revenue, out cogs); S.cash += revenue; rep.revenue = revenue; rep.cogs = cogs;
+            float cRev, cPen; Capital.Contracts(S, out cRev, out cPen); S.cash += cRev; rep.revenue += cRev; rep.upkeep += cPen;   // framework contracts are paid first; a shortage is paid as upkeep below
             // recalls
             float recall = 0;
             foreach (var p in S.products)
@@ -319,7 +321,7 @@ namespace SF
             S.licenses.RemoveAll(l => l.monthsLeft <= 0); rep.revenue += roy;
             S.cash += roy - rep.salaries - rep.upkeep - rep.marketing - interest;   // R&D, recalls and loan principal were paid above
             float profit = rep.revenue - rep.cogs - rep.salaries - rep.rd - rep.marketing - rep.upkeep - interest - recall;
-            if (profit > 0) { rep.tax = profit * (.15f + S.investorShare); S.cash -= rep.tax; }
+            if (profit > 0) { rep.tax = profit * (.15f + S.investorShare + (1f - S.owner) * .3f); S.cash -= rep.tax; }
             rep.profit = profit - rep.tax;
             // brand & reputation
             float mkStaff = Count(Dept.Marketing); float bonus = (1f + .12f * Mathf.Sqrt(mkStaff)) * (S.focus == 2 ? 1.5f : 1f);
@@ -336,10 +338,11 @@ namespace SF
                 if (d.dueMonth <= Month)
                 {
                     S.deals.Remove(d);
+                    if (d.kind == 4 && d.active) { S.rep = Mathf.Min(100, S.rep + 2); Say("Framework contract with " + d.client + " completed (" + d.delivered + " units)"); continue; }
                     if (d.active) { float pen = d.penalty + d.advance; S.cash -= pen; S.rep = Mathf.Max(0, S.rep - 5); Say("Contract failed for " + d.client + ": penalty " + Money(pen)); Pulse.News(d.client + " publicly criticises " + S.company + " for missing a delivery."); S.sentiment = Mathf.Max(-1f, S.sentiment - .15f); }
                 }
             // world
-            Market.StepWorld(S, r); RefreshCandidates(); GenOffers(r);
+            Market.StepWorld(S, r); RefreshCandidates(); GenOffers(r); var cr0 = new System.Random(Month * 7919 + 13); Capital.Offer(S, cr0); Capital.Supply(S, cr0);   // own RNG: the main sequence keeps its seeded outcomes if (Month % 12 == 11) { Capital.Year(S); Guide.YearReview(S); }
             Recompute(); rep.cash = S.cash; rep.cashFlow = S.cash - (S.history.Count > 0 ? S.history[S.history.Count - 1].cash : S.cash); S.history.Add(rep); if (S.history.Count > 36) S.history.RemoveAt(0);
             if (S.cash < -100000) { if (++S.negMonths >= 3 && S.mode == 0) { S.gameOver = true; Say("Bankruptcy. Your company ran out of money."); } } else S.negMonths = 0;
             if (r.NextDouble() < .35 && S.pendingEvent < 0) S.pendingEvent = Events.Pick(S, r);
