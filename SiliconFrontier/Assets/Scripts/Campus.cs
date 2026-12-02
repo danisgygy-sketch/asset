@@ -38,6 +38,27 @@ namespace SF
         }
 
         // ---------------- layout ----------------
+        int districtRows;
+        // the AI district south of the campus: one 32x32 cell per datacenter you own, scaled by capacity and fed by its own power plant and chillers; rivals' halls stand beside their towers
+        void BuildAiDistrict(GameState S)
+        {
+            districtRows = 0; if (S == null) return;
+            for (int i = 0; i < S.sites.Count; i++)
+            {
+                var st = S.sites[i]; double cx = -16 + 32 * (i % 2), cy = -36 - 32 * (i / 2); districtRows = Mathf.Max(districtRows, i / 2 + 1);
+                foreach (var d in new[] { new Vector2(-8, -8), new Vector2(8, -8), new Vector2(-8, 8), new Vector2(8, 8) }) Put("plot_plaza", cx + d.x, cy + d.y, 0);
+                double sc = st.buildLeft > 0 ? .35 : 1.0; string dc = st.mw < 8 ? "dc_small" : st.mw < 60 ? "datacenter" : "dc_large";
+                Put(dc, cx, cy + 6, 0, 0, null, sc);
+                string plant = st.source == 1 ? "gas_plant" : st.source == 2 ? "solar_array" : st.source == 3 ? "smr_plant" : "substation"; Put(plant, cx + 2, cy - 9, 0, 0, null, st.buildLeft > 0 ? .35 : 1.0);
+                if (st.cooling > 0) Put("chiller_plant", cx - 12, cy - 9, 0, 0, null, st.buildLeft > 0 ? .35 : 1.0);
+                if (st.buildLeft > 0) { Put("pallet_crates", cx - 5, cy + 2); Put("pallet_crates", cx + 6, cy + 1, 0, 90); }
+            }
+            int ri = 0; foreach (var cp in S.comps)
+            {
+                if (!Corp.Alive(cp) || ri >= 7) continue; if (cp.ai.sites.Count > 0) { double mw = 0; foreach (var x in cp.ai.sites) mw += x.mw; Put("dc_small", -42.5, -21 + ri * 7.2, 0, 0, null, .55 + Mathf.Min(.5f, (float)mw / 200f)); } ri++;
+            }
+        }
+
         GameObject Put(string model, double px, double py, double h = 0, double yawDeg = 0, Transform parent = null, double scale = 1.0)
         {
             var go = CampusLibrary.Make(model, parent != null ? parent : root); if (go == null) { Debug.LogWarning("missing model " + model); return null; }
@@ -68,12 +89,13 @@ namespace SF
             FillPedestals(studio);
             // rival skyline: one tower per living competitor, taller with market share; a bankrupt rival disappears
             int ri = 0; if (S != null) foreach (var cp in S.comps) { if (!Corp.Alive(cp) || ri >= 7) continue; Put("rival_tower_" + Mathf.Clamp(cp.arch, 0, 4), -32.5, -21 + ri * 7.2, 0, 0, null, .75 + Mathf.Min(.5f, cp.share * 1.4f)); ri++; }
+            BuildAiDistrict(S);
             var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
             // park
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
             Put("bench", -20, -5.2, 0, 0); Put("bench", -20, -14.8, 0, 180); Put("bench", -24.6, -10, 0, 90); Put("bench", -15.4, -10, 0, 270); foreach (var q in new[] { new Vector2(-24, -7), new Vector2(-16, -13), new Vector2(-24, -13) }) Put("bush", q.x, q.y);
             // sign plaza + hq plaza
-            if (S != null && S.me.units > 0) Put("datacenter", 0, -14.5, 0, 0, null, .85); else { Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); }   // your AI clusters get a real building
+            if (S != null && S.me.units > 0 && S.sites.Count == 0) Put("datacenter", 0, -14.5, 0, 0, null, .85); else { Put("bench", -4.5, -12.5, 0, 0); Put("bench", 4.5, -12.5, 0, 0); }   // your AI clusters get a real building
             Put("planter", -3.4, -6.4, 0, 0); Put("planter", 3.4, -6.4, 0, 0); Put("tree_a", -7, -16.5); Put("tree_a", 7, -16.5); Put("tree_b", -7, -4); Put("tree_b", 7, -4);
             Put("planter", -3.6, 4.2); Put("planter", 3.6, 4.2); Put("tree_a", -7, 16.5); Put("tree_a", 7, 16.5); Put("tree_b", -7.2, 4); Put("tree_b", 7.2, 4);
             Put("tree_a", -27, 16.5); Put("tree_b", -27, 3.5); Put("tree_a", 27, 16.5); Put("tree_b", 12.8, 4); Put("tree_b", 27, -16.5); Put("tree_a", 12.8, -16.5);
@@ -81,7 +103,7 @@ namespace SF
             Lamp(-9.4, 7, 0); Lamp(9.4, 7, 0); Lamp(-9.4, -7, 180); Lamp(9.4, -7, 180);
             // outdoor life: fountain, cafe, bus stop, flower beds, parked cars
             Put("flower_bed", -4.2, -9.4); Put("flower_bed", 4.2, -9.4);
-            if (!(S != null && S.me.units > 0)) { Put("fountain", 0, -12.4); Put("kiosk", -2.6, -16.3); Put("umbrella_table", 1.8, -16.0); Put("umbrella_table", -6.0, -13.6); Put("bike_rack", 6.4, -15.8, 0, 90); }   // the datacenter takes the plaza
+            if (!(S != null && S.me.units > 0 && S.sites.Count == 0)) { Put("fountain", 0, -12.4); Put("kiosk", -2.6, -16.3); Put("umbrella_table", 1.8, -16.0); Put("umbrella_table", -6.0, -13.6); Put("bike_rack", 6.4, -15.8, 0, 90); }   // the datacenter takes the plaza
             Put("bus_stop", -4.5, 3.4); Put("flower_bed", -24, 3.7); Put("flower_bed", -16, 3.7); Put("flower_bed", 14.5, 3.7); Put("flower_bed", 25.5, 3.7); Put("tree_c", -27.2, 3.8); Put("tree_c", 27.2, -3.8); Put("tree_c", -13.2, -16.8);
             Put("car_blue", -6.8, -3.4); Put("car_red", 5.0, -3.4); Put("car_white", 7.4, 3.4); Put("car_blue", 18.5, 3.4, 0, 180);
             // life: staff at their desks, walkers, traffic, conveyor goods
@@ -138,7 +160,7 @@ namespace SF
             }
         }
 
-        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0); foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
+        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0) + S.sites.Count * 17; foreach (var x in S.sites) h = h * 3 + (x.buildLeft > 0 ? 1 : 2) + x.source * 5; foreach (var c in S.comps) h = h * 31 + c.ai.sites.Count; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
 
         void FillPedestals(GameObject studio)
         {
@@ -192,10 +214,11 @@ namespace SF
         }
         bool ok2(string k) { return !string.IsNullOrEmpty(k) && bounds.ContainsKey(k); }
         public static void Deselect() { if (I != null) I.Select("", true); }
+        public void Look(Vector3 p, float sz) { focus = p; size = sz; ClampFocus(); ApplyCam(); }
         public void FocusOn(string key) { Bounds b; if (bounds.TryGetValue(key, out b)) focus = new Vector3(b.center.x, 0, b.center.z); ClampFocus(); ApplyCam(); }
 
         // ---------------- camera ----------------
-        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -28f, 28f); focus.z = Mathf.Clamp(focus.z, -20f, 20f); size = Mathf.Clamp(size, 7f, 24f); }
+        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -28f, 28f); focus.z = Mathf.Clamp(focus.z, -20f - 32f * districtRows - (districtRows > 0 ? 8f : 0f), 20f); size = Mathf.Clamp(size, 7f, 24f); }
         void ApplyCam()
         {
             ClampFocus(); var rot = Quaternion.Euler(pitch, yaw, 0); Cam.orthographicSize = size; Cam.transform.rotation = rot; Cam.transform.position = focus - rot * Vector3.forward * 70f;
