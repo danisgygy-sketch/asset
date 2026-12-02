@@ -92,6 +92,14 @@ namespace SF
                     Block(body, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
                     U.Space(body, 4); Btn("OPEN COMPANY", c, () => UIM.NavTo(5)); Btn(S.officeLevel >= 5 ? "OFFICE MAX LEVEL" : "UPGRADE OFFICE  " + Game.Money(Game.OfficeCost()), U.Ghost(.85f), () => { var e = Game.UpgradeOffice(); if (e != null) UIM.Toast(e); }, S.officeLevel < 5 && S.cash >= Game.OfficeCost()); break;
                 }
+                case "museum":
+                {
+                    var c = UIM.NavCol[1]; Header("star", "Museum of Tech", c); var done = S.products.Where(p => p.state == (int)PState.OnMarket || p.state == (int)PState.Retired).ToList(); double units = done.Sum(p => p.totalSold);
+                    Block(body, "Products launched", Mathf.Min(1f, done.Count / 20f), done.Count + " (goal 20)", c); Block(body, "Units sold, all time", Mathf.Min(1f, (float)(units / 1e6)), units >= 1e6 ? (units / 1e6).ToString("0.0") + "M" : units.ToString("0"), U.Accent);
+                    Block(body, "Patents filed", Mathf.Min(1f, S.patents.Count / 10f), S.patents.Count.ToString(), U.Good); Sub("Hall of fame");
+                    foreach (var p in done.OrderByDescending(x => x.totalSold).Take(5)) Block(body, p.name, Mathf.Clamp01(p.rating / 5f), (p.rating > 0 ? p.rating.ToString("0.0") + " stars · " : "") + (p.totalSold >= 1000 ? (p.totalSold / 1000).ToString("0.0") + "k" : p.totalSold.ToString("0")) + " sold", W.Yellow);
+                    if (done.Count == 0) Sub("Nothing on display yet: launch your first product"); break;
+                }
                 case "sign":
                 {
                     var c = UIM.NavCol[4]; Header("chart", "Brand & Marketing", c);

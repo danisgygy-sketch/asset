@@ -105,7 +105,26 @@ namespace SF
             fx = host.AddComponent<AudioSource>(); fx.playOnAwake = false; fx.spatialBlend = 0;
             foreach (var n in new[] { "click", "back", "confirm", "error", "coin", "notify", "research", "launch", "alert", "stinger", "fail" }) clips[n] = Clip(n, Synth(n), false);
             day = host.AddComponent<AudioSource>(); night = host.AddComponent<AudioSource>(); foreach (var s in new[] { day, night }) { s.loop = true; s.playOnAwake = false; s.spatialBlend = 0; s.volume = 0; }
-            Boot.Host.StartCoroutine(BuildMusic());
+            LoadTracks(host); if (tracks == null) Boot.Host.StartCoroutine(BuildMusic());   // pre-rendered soundtrack when present, synthesised loops otherwise
+        }
+
+        // ---------- soundtrack: one full-length track per company stage plus a night piece, and three ambience beds ----------
+        static AudioClip[] tracks, beds; static readonly AudioSource[] ts = new AudioSource[2]; static AudioSource[] bs; static int cur = -1, act;
+        public static bool Raining;   // set by the campus weather
+        static void LoadTracks(GameObject host)
+        {
+            var t = new AudioClip[6]; bool any = false; for (int i = 0; i < 6; i++) { t[i] = Resources.Load<AudioClip>("Audio/music_" + i); any |= t[i] != null; }
+            if (!any) return; tracks = t; beds = new[] { Resources.Load<AudioClip>("Audio/amb_city"), Resources.Load<AudioClip>("Audio/amb_night"), Resources.Load<AudioClip>("Audio/amb_rain") }; bs = new AudioSource[3];
+            for (int k = 0; k < 2; k++) { ts[k] = host.AddComponent<AudioSource>(); ts[k].loop = true; ts[k].playOnAwake = false; ts[k].spatialBlend = 0; ts[k].volume = 0; }
+            for (int k = 0; k < 3; k++) { bs[k] = host.AddComponent<AudioSource>(); bs[k].loop = true; bs[k].playOnAwake = false; bs[k].spatialBlend = 0; bs[k].volume = 0; bs[k].clip = beds[k]; if (beds[k] != null) bs[k].Play(); }
+        }
+        static void TickTracks(float dt, float n, float v)
+        {
+            int want = n > .55f ? 5 : Mathf.Clamp(Game.S != null ? Game.S.stage : 0, 0, 4); if (tracks[want] == null) want = System.Array.FindIndex(tracks, c => c != null);
+            if (want != cur) { act = 1 - act; ts[act].clip = tracks[want]; ts[act].time = 0; ts[act].Play(); cur = want; }
+            for (int k = 0; k < 2; k++) { float tg = k == act ? v : 0f; ts[k].volume = Mathf.MoveTowards(ts[k].volume, tg, dt * .3f); if (k != act && ts[k].volume <= 0f && ts[k].isPlaying) ts[k].Stop(); }
+            float sv = SfxOn ? SfxVol : 0f, rain = Raining ? 1f : 0f; float[] tgt = { (1f - n) * (1f - .7f * rain) * .35f * sv, n * (1f - .8f * rain) * .4f * sv, rain * .5f * sv };
+            for (int k = 0; k < 3; k++) if (bs[k] != null) bs[k].volume = Mathf.MoveTowards(bs[k].volume, tgt[k], dt * .25f);
         }
         static IEnumerator BuildMusic()
         {
@@ -124,6 +143,7 @@ namespace SF
         public static void Tick(float dt)
         {
             if (!Enabled || day == null) return; float n = Lighting.I != null ? Mathf.Clamp01(Lighting.I.Night) : 0f, v = MusicOn ? MusicVol : 0f;
+            if (tracks != null) { TickTracks(dt, n, v); day.volume = night.volume = 0f; return; }
             float k = 1f - Mathf.Exp(-dt * 1.2f); day.volume = Mathf.Lerp(day.volume, v * (1f - n), k); night.volume = Mathf.Lerp(night.volume, v * n, k);
         }
 

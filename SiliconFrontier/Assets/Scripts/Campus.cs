@@ -70,7 +70,7 @@ namespace SF
             if ((b & 8) != 0) Put("app_store", 31.5, 14, 0, 270);
             if ((b & 16) != 0) Put("court", -32.5, 20.5);
             if ((b & 32) != 0) Put("protest_crowd", 0, -9.4);
-            if ((b & 2) != 0) { Put("museum", 0, 21.8); balloon = Put("hot_air_balloon", 0, 0, 14); }
+            if ((b & 2) != 0) { var mu = Put("museum", 0, 21.8); if (mu != null) Pickable("museum", mu, .5); balloon = Put("hot_air_balloon", 0, 0, 14); }
             if ((b & 1) != 0) Put("food_truck", 7.4, -8.0, 0, 90);
             if ((b & 128) != 0) { Put("wind_turbine", -34, 24); Put("wind_turbine", 34, -24); }
             if ((b & 256) != 0) Put("ground_station", -33, -24);
@@ -78,6 +78,22 @@ namespace SF
             if ((b & 1024) != 0) Put("statue", -7.2, -9.8);
             if ((b & 1) != 0) for (int i = 0; i < 2; i++) { var d = Put("drone", 20, -10, 6); if (d != null) { d.name = "drone" + i; drones.Add(d.transform); } }
         }
+        // weather: some stretches of days it rains (particles that follow the camera, a rain bed in the soundtrack)
+        ParticleSystem rain; bool raining;
+        void MakeRain()
+        {
+            var lib = CampusLibrary.I; if (lib == null) return; var go = new GameObject("Rain"); go.transform.SetParent(transform, false); go.transform.rotation = Quaternion.Euler(90, 0, 0); rain = go.AddComponent<ParticleSystem>();
+            var m = rain.main; m.loop = true; m.startLifetime = .7f; m.startSpeed = 24f; m.startSize = .05f; m.maxParticles = 1500; m.simulationSpace = ParticleSystemSimulationSpace.World; m.startColor = new Color(.78f, .88f, 1f, .5f);
+            var sh = rain.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(46, 34, 1); var em = rain.emission; em.rateOverTime = 0;
+            var r = go.GetComponent<ParticleSystemRenderer>(); r.renderMode = ParticleSystemRenderMode.Stretch; r.lengthScale = 2.5f; r.velocityScale = .02f; var t = new Texture2D(2, 2); t.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white }); t.Apply();
+            var mat = new Material(lib.shadow); mat.SetTexture("_BaseMap", t); mat.SetColor("_BaseColor", Color.white); mat.renderQueue = 3200; r.sharedMaterial = mat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        void UpdateWeather()
+        {
+            var S = Game.S; bool want = S != null && ((S.day / 9 + Game.Month * 3) % 6 == 0); if (want != raining) { raining = want; Sfx.Raining = want; }
+            if (rain != null) { rain.transform.position = focus + new Vector3(0, 13f, 0); var em = rain.emission; em.rateOverTime = raining ? 520f : 0f; }
+        }
+
         GameObject balloon;
         void UpdateDrones()
         {
@@ -135,7 +151,7 @@ namespace SF
             // life: staff at their desks, walkers, traffic, conveyor goods
             SpawnSeats(); SpawnAgents(); SpawnVans(); SpawnItems();
             // selection ring
-            if (ring == null) MakeRing(); if (ring != null) ring.gameObject.SetActive(false); if (!string.IsNullOrEmpty(Selected)) Select(Selected, false);
+            if (rain == null) MakeRain(); if (ring == null) MakeRing(); if (ring != null) ring.gameObject.SetActive(false); if (!string.IsNullOrEmpty(Selected)) Select(Selected, false);
         }
 
         void Lamp(double x, double y, double yawDeg) { Put("lamp", x, y, 0, yawDeg); if (Lighting.I != null) Lighting.I.AddPool(P(x + (yawDeg == 180 ? -.5 : .5), y), 2.8f); }
@@ -267,7 +283,7 @@ namespace SF
             }
             if (auto) { float k = 1f - Mathf.Exp(-Time.deltaTime * 5f); focus = Vector3.Lerp(focus, tFocus, k); size = Mathf.Lerp(size, tSize, k); ApplyCam(); if ((focus - tFocus).sqrMagnitude < .01f && Mathf.Abs(size - tSize) < .05f) auto = false; }
             foreach (var s in spinners) if (s != null) s.Rotate(Vector3.up, 24f * Time.deltaTime, Space.World);
-            UpdateDrones(); UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime); UpdateItems(Time.deltaTime);
+            UpdateWeather(); UpdateDrones(); UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime); UpdateItems(Time.deltaTime);
             if (ring != null && ring.gameObject.activeSelf) { ringT += Time.deltaTime; float k = .5f + .5f * Mathf.Sin(ringT * 3f); ringMat.SetColor("_BaseColor", new Color(1, 1, 1, .55f + .45f * k)); }
             HandleInput();
         }
