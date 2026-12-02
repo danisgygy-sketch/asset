@@ -117,4 +117,10 @@ if __name__ == "__main__":
         save("music_3b", track("corporate2", 98, 60, "dorian", [0, 3, 6, 4], 80, 404, 1, True, 2, .1, .45, 3.1))
         save("music_4b", track("ai2", 90, 53, "lydian", [0, 4, 2, 5], 84, 505, 1, True, 2, 0, .4, 3.5))
         save("music_5b", track("night2", 64, 50, "dorian", [0, 5, 3, 6], 64, 606, 0, False, 2, 0, .35, 4.2))
+    if os.environ.get("SF_EVENTS", "1") == "1":     # state music: title screen, victory, game over, crisis (low cash, boycott), AI revolution
+        save("music_title", track("title", 96, 57, "lydian", [0, 4, 3, 5], 80, 707, 1, True, 1, 0, .5, 2.6))
+        save("music_victory", track("victory", 108, 60, "major", [0, 3, 4, 0], 64, 808, 2, True, 2, 0, .6, 2.0))
+        save("music_over", track("over", 58, 52, "minor", [0, 5, 3, 4], 40, 909, 0, False, 2, 0, .3, 4.2))
+        save("music_crisis", track("crisis", 124, 55, "minor", [0, 6, 5, 4], 88, 1010, 2, True, 1, 0, .5, 1.6))
+        save("music_ai", track("airevolution", 100, 59, "lydian", [0, 2, 4, 1], 96, 1111, 2, True, 2, 0, .45, 3.0))
     save("amb_city", ambience("city", 80, 7), "4"); save("amb_night", ambience("night", 80, 8), "4"); save("amb_rain", ambience("rain", 60, 9), "4")

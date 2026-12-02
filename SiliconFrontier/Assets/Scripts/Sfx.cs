@@ -109,20 +109,22 @@ namespace SF
         }
 
         // ---------- soundtrack: one full-length track per company stage plus a night piece, and three ambience beds ----------
-        static AudioClip[] tracks, tracksB, beds; static int variant; static float variantT; static readonly AudioSource[] ts = new AudioSource[2]; static AudioSource[] bs; static int cur = -1, act;
+        static AudioClip[] tracks, tracksB, beds, ev; static int variant; static float variantT; static readonly AudioSource[] ts = new AudioSource[2]; static AudioSource[] bs; static int cur = -1, act;
         public static bool Raining;   // set by the campus weather
         static void LoadTracks(GameObject host)
         {
-            var t = new AudioClip[6]; var tb = new AudioClip[6]; bool any = false; for (int i = 0; i < 6; i++) { t[i] = Resources.Load<AudioClip>("Audio/music_" + i); tb[i] = Resources.Load<AudioClip>("Audio/music_" + i + "b"); any |= t[i] != null; } tracksB = tb;
+            var t = new AudioClip[6]; var tb = new AudioClip[6]; bool any = false; for (int i = 0; i < 6; i++) { t[i] = Resources.Load<AudioClip>("Audio/music_" + i); tb[i] = Resources.Load<AudioClip>("Audio/music_" + i + "b"); any |= t[i] != null; } tracksB = tb; ev = new[] { Resources.Load<AudioClip>("Audio/music_title"), Resources.Load<AudioClip>("Audio/music_victory"), Resources.Load<AudioClip>("Audio/music_over"), Resources.Load<AudioClip>("Audio/music_crisis"), Resources.Load<AudioClip>("Audio/music_ai") };
             if (!any) return; tracks = t; beds = new[] { Resources.Load<AudioClip>("Audio/amb_city"), Resources.Load<AudioClip>("Audio/amb_night"), Resources.Load<AudioClip>("Audio/amb_rain") }; bs = new AudioSource[3];
             for (int k = 0; k < 2; k++) { ts[k] = host.AddComponent<AudioSource>(); ts[k].loop = true; ts[k].playOnAwake = false; ts[k].spatialBlend = 0; ts[k].volume = 0; }
             for (int k = 0; k < 3; k++) { bs[k] = host.AddComponent<AudioSource>(); bs[k].loop = true; bs[k].playOnAwake = false; bs[k].spatialBlend = 0; bs[k].volume = 0; bs[k].clip = beds[k]; if (beds[k] != null) bs[k].Play(); }
         }
         static void TickTracks(float dt, float n, float v)
         {
-            int want = n > .55f ? 5 : Mathf.Clamp(Game.S != null ? Game.S.stage : 0, 0, 4); if (tracks[want] == null) want = System.Array.FindIndex(tracks, c => c != null);
+            var gs = Game.S; int want;   // 0-5 era tracks, 6 title, 7 victory, 8 game over, 9 crisis, 10 AI revolution
+            if (gs == null) want = 6; else if (gs.gameOver) want = 8; else if (gs.won) want = 7; else if (gs.mode == 0 && (gs.cash < 250000f || gs.negMonths > 0)) want = 9; else if (n > .55f) want = 5; else if (gs.aiw.revolution && gs.stage >= 2) want = 10; else want = Mathf.Clamp(gs.stage, 0, 4);
+            if (want >= 6 && ev[want - 6] == null) want = gs != null ? (n > .55f ? 5 : Mathf.Clamp(gs.stage, 0, 4)) : 0; if (want < 6 && tracks[want] == null) want = System.Array.FindIndex(tracks, c => c != null);
             variantT += dt; if (variantT > 420f) { variantT = 0; variant = 1 - variant; cur = -1; }   // every seven minutes the other piece of the same era takes over
-            if (want != cur) { act = 1 - act; ts[act].clip = variant == 1 && tracksB[want] != null ? tracksB[want] : tracks[want]; ts[act].time = 0; ts[act].Play(); cur = want; }
+            if (want != cur) { act = 1 - act; ts[act].clip = want >= 6 ? ev[want - 6] : variant == 1 && tracksB[want] != null ? tracksB[want] : tracks[want]; ts[act].time = 0; ts[act].Play(); cur = want; }
             for (int k = 0; k < 2; k++) { float tg = k == act ? v : 0f; ts[k].volume = Mathf.MoveTowards(ts[k].volume, tg, dt * .3f); if (k != act && ts[k].volume <= 0f && ts[k].isPlaying) ts[k].Stop(); }
             float sv = SfxOn ? SfxVol : 0f, rain = Raining ? 1f : 0f; float[] tgt = { (1f - n) * (1f - .7f * rain) * .35f * sv, n * (1f - .8f * rain) * .4f * sv, rain * .5f * sv };
             for (int k = 0; k < 3; k++) if (bs[k] != null) bs[k].volume = Mathf.MoveTowards(bs[k].volume, tgt[k], dt * .25f);
