@@ -103,11 +103,30 @@ namespace SF
         {
             // nothing is audible without an AudioListener, and the cameras are created in code: this was the reason for total silence on a device
             if (UnityEngine.Object.FindFirstObjectByType<AudioListener>() == null) host.AddComponent<AudioListener>();
-            Enabled = enable; if (!enable) return;
-            fx = host.AddComponent<AudioSource>(); fx.playOnAwake = false; fx.spatialBlend = 0;
-            foreach (var n in new[] { "click", "back", "confirm", "error", "coin", "notify", "research", "launch", "alert", "stinger", "fail" }) clips[n] = Clip(n, Synth(n), false);
-            day = host.AddComponent<AudioSource>(); night = host.AddComponent<AudioSource>(); foreach (var s in new[] { day, night }) { s.loop = true; s.playOnAwake = false; s.spatialBlend = 0; s.volume = 0; }
-            LoadTracks(host); if (tracks == null) Boot.Host.StartCoroutine(BuildMusic());   // pre-rendered soundtrack when present, synthesised loops otherwise
+            AudioListener.pause = false; AudioListener.volume = 1f; Enabled = enable; if (!enable) return;
+            // every step is guarded: one failure must not silence the rest, and the reason is shown in System > Sound
+            try { fx = host.AddComponent<AudioSource>(); fx.playOnAwake = false; fx.spatialBlend = 0; } catch (System.Exception e) { LastError = "fx: " + e.Message; }
+            foreach (var n in new[] { "click", "back", "confirm", "error", "coin", "notify", "research", "launch", "alert", "stinger", "fail" }) { try { clips[n] = Clip(n, Synth(n), false); } catch (System.Exception e) { LastError = n + ": " + e.Message; } }
+            try { day = host.AddComponent<AudioSource>(); night = host.AddComponent<AudioSource>(); foreach (var s in new[] { day, night }) { s.loop = true; s.playOnAwake = false; s.spatialBlend = 0; s.volume = 0; } } catch (System.Exception e) { LastError = "loops: " + e.Message; }
+            try { LoadTracks(host); } catch (System.Exception e) { tracks = null; LastError = "tracks: " + e.Message; }
+            try { if (tracks == null) Boot.Host.StartCoroutine(BuildMusic()); } catch (System.Exception e) { LastError = "synth music: " + e.Message; }   // pre-rendered soundtrack when present, synthesised loops otherwise
+        }
+
+        public static string LastError = "";
+        public static string Status()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("engine on: ").Append(Enabled).Append(" · listener: ").Append(UnityEngine.Object.FindFirstObjectByType<AudioListener>() != null).Append(" · output ").Append(AudioSettings.outputSampleRate).Append(" Hz\n");
+            sb.Append("effects ").Append(clips.Count).Append(" clips · fx source: ").Append(fx != null).Append(" · master ").Append(AudioListener.volume.ToString("0.0")).Append(AudioListener.pause ? " PAUSED" : "").Append("\n");
+            sb.Append("soundtrack: ").Append(tracks != null ? "files loaded" : "synthesised loops").Append(tracks != null && cur >= 0 ? " · track " + cur + (ts[act] != null && ts[act].isPlaying ? " playing, vol " + ts[act].volume.ToString("0.00") : " NOT playing") : "").Append("\n");
+            if (LastError.Length > 0) sb.Append("error: ").Append(LastError);
+            return sb.ToString();
+        }
+        // a plain tone through a brand-new source: if this is silent the problem is the device or the Unity audio engine, not the game's sound code
+        public static void Beep()
+        {
+            var g = new GameObject("Beep"); var s = g.AddComponent<AudioSource>(); s.spatialBlend = 0; int n = SR / 2; var d = new float[n]; for (int i = 0; i < n; i++) d[i] = Mathf.Sin(2f * Mathf.PI * 660f * i / SR) * .6f * Mathf.Min(1f, i / 400f) * Mathf.Min(1f, (n - i) / 800f);
+            var c = AudioClip.Create("beep", n, 1, SR, false); c.SetData(d, 0); s.PlayOneShot(c, 1f); UnityEngine.Object.Destroy(g, 1.2f);
         }
 
         // ---------- soundtrack: one full-length track per company stage plus a night piece, and three ambience beds ----------

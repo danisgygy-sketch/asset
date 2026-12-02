@@ -492,7 +492,7 @@ namespace SF
             W.TextBtn(g, "NEW COMPANY", U.Warn, 100, () => Designers.Confirm("Start a new company? Unsaved progress is lost.", () => Designers.NewGame()), 32, true, U.OnAccent);
             Title(c, "Display"); var g2 = Grid(c, 2, 100);
             W.TextBtn(g2, "LIGHTING: " + Lighting.ModeName[Lighting.Mode], U.Ghost(.2f), 90, () => { Lighting.SetMode(Lighting.Mode + 1); UIM.RebuildTop(); }, 26);
-            W.TextBtn(g2, "QUALITY: " + Lighting.QualityName[Lighting.Quality], U.Ghost(.2f), 90, () => { Lighting.SetQuality((Lighting.Quality + 1) % 3); UIM.RebuildTop(); }, 26);
+            W.TextBtn(g2, "EFFECTS: " + Lighting.QualityName[Lighting.Quality], U.Ghost(.2f), 90, () => { Lighting.SetQuality((Lighting.Quality + 1) % 3); UIM.RebuildTop(); }, 26);
             Small(c, "AUTO cycles morning, golden hour, dusk and night. LOW quality disables post-processing for older phones. The game autosaves every month.");
             Title(c, "Sound");
             var sc = Card(c, -1, .12f); Small(sc, "All music and sounds are generated in the game itself: soft loops that shift with the light of the campus, and gentle bells for your actions.");
@@ -501,6 +501,8 @@ namespace SF
             W.TextBtn(sr, "MUSIC VOLUME " + Mathf.Round(Sfx.MusicVol * 100) + "%", U.Ghost(.2f), 60, () => { Sfx.MusicVol = Sfx.MusicVol >= .99f ? 0f : Sfx.MusicVol + .25f; UIM.RebuildTop(); }, 20);
             var sr2 = HRow(sc, 64);
             W.TextBtn(sr2, Sfx.SfxOn ? "SOUND FX: ON" : "SOUND FX: OFF", Sfx.SfxOn ? U.Good : U.Ghost(.2f), 60, () => { Sfx.SfxOn = !Sfx.SfxOn; UIM.RebuildTop(); }, 20);
+            var sr3 = HRow(sc, 64); W.TextBtn(sr3, "TEST BEEP", U.Accent, 60, () => Sfx.Beep(), 22, true, U.OnAccent); W.TextBtn(sr3, "TEST GAME SOUND", U.Ghost(.2f), 60, () => { Sfx.Play("coin"); Sfx.Play("launch"); }, 22);
+            Small(sc, Sfx.Status(), Sfx.LastError.Length > 0 ? U.Bad : (Color?)null);
             W.TextBtn(sr2, "FX VOLUME " + Mathf.Round(Sfx.SfxVol * 100) + "%", U.Ghost(.2f), 60, () => { Sfx.SfxVol = Sfx.SfxVol >= .99f ? .2f : Sfx.SfxVol + .2f; Sfx.Play("confirm"); UIM.RebuildTop(); }, 20);
             Title(c, "Gemini (optional)");
             var gc = Card(c, -1, .12f); Small(gc, "Paste a Gemini API key to make TECHPULSE voices and the AI advisor adaptive. The key stays on this device only. Offline play never needs it.");
