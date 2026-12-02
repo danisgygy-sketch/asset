@@ -67,7 +67,7 @@ namespace SF.Tools
             // a desktop build must not rewrite the mobile render pipeline asset (it comes out black); Android builds are allowed to
             // Android keeps the asset in its final v13 form (UberPost variants survive). A desktop build only renders with the older v12 form (kept in Tools/Unity),
             // so it swaps that in read-only for the build and puts v13 back afterwards.
-            string rp = "Assets/Settings/Mobile_RPAsset.asset"; bool lockRp = System.Environment.GetEnvironmentVariable("SF_V12SWAP") == "1" && t == BuildTarget.StandaloneLinux64 && File.Exists(rp) && File.Exists("Tools/Unity/Mobile_RPAsset.desktop.asset"); byte[] rpKeep = null;
+            string rp = "Assets/Settings/Mobile_RPAsset.asset"; bool lockRp = System.Environment.GetEnvironmentVariable("SF_V12SWAP") != "0" && t == BuildTarget.StandaloneLinux64 && File.Exists(rp) && File.Exists("Tools/Unity/Mobile_RPAsset.desktop.asset"); byte[] rpKeep = null;
             if (lockRp) { rpKeep = File.ReadAllBytes(rp); File.SetAttributes(rp, FileAttributes.Normal); File.Copy("Tools/Unity/Mobile_RPAsset.desktop.asset", rp, true); AssetDatabase.ImportAsset(rp); File.SetAttributes(rp, FileAttributes.ReadOnly); }
             PlayerSettings.SetPreloadedAssets(new UnityEngine.Object[0]);   // a preloaded Input System asset breaks URP post-processing (black screen)
             Directory.CreateDirectory(Path.GetDirectoryName(path));
