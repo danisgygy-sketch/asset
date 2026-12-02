@@ -40,7 +40,7 @@ namespace SF
             {
                 int k = i; var ch = ev.Choices[i]; var row = U.Row(r, 16, TextAnchor.MiddleLeft); U.LE(row, 110);
                 var b = W.TextBtn(row, ch.Label.ToUpper(), i == 0 ? U.Accent : U.Ghost(.22f), 100, () => { UnityEngine.Object.Destroy(o); UIM.eventOpen = false; Events.Choose(S, idx, k); UIM.CheckPending(); }, 30, true, i == 0 ? U.OnAccent : (Color?)null);
-                U.LE(b.transform, -1, 520, 0); var d = U.T(row, ch.Desc, 26, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(d, -1, -1, 1);
+                U.LE(b.transform, -1, 520, 0); var d = U.T(row, ch.Desc, 26, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal); U.LE(d, -1, -1, 1);
             }
         }
 
@@ -58,7 +58,7 @@ namespace SF
         public static void TitleScreen()
         {
             ClearOverlays(); UIM.SetHud(false); GameObject o; var r = Dialog("Silicon Frontier", 1000, out o);
-            W.Label(r, "TECH EMPIRE", 56, W.White, TextAnchor.MiddleLeft); U.T(r, "Technology should be created by your decisions, not unlocked from a list.", 28, new Color(.85f, .92f, 1f, .9f), TextAnchor.MiddleLeft, FontStyle.Italic);
+            W.Label(r, "TECH EMPIRE", 56, W.White, TextAnchor.MiddleLeft); U.T(r, "Technology should be created by your decisions, not unlocked from a list.", 28, U.Dim, TextAnchor.MiddleLeft, FontStyle.Italic);
             if (Game.HasSave()) W.TextBtn(r, "CONTINUE", U.Accent, 110, () => { if (Game.Load()) { UnityEngine.Object.Destroy(o); Resume(); } else UIM.Toast("Save could not be loaded"); }, 40, true, U.OnAccent);
             W.TextBtn(r, "NEW COMPANY", U.Good, 110, () => { UnityEngine.Object.Destroy(o); NewGame(); }, 40);
         }
@@ -88,7 +88,7 @@ namespace SF
                 var top = U.Row(l, 14, TextAnchor.MiddleLeft); U.LE(top, 120); W.Icon(top, Ico.Dom[d.domain], K.DomCol[d.domain], 110);
                 var col = U.Obj("c", top); var cv = col.gameObject.AddComponent<VerticalLayoutGroup>(); cv.childControlWidth = cv.childControlHeight = true; cv.childForceExpandHeight = false; U.LE(col, -1, -1, 1);
                 U.Input(col, d.name, v => d.name = v, 32); W.Label(col, K.Dom[d.domain].ToUpper(), 24, K.DomCol[d.domain]);
-                U.T(l, "GOAL", 22, new Color(.8f, .9f, 1f, .7f), TextAnchor.MiddleLeft, FontStyle.Bold); U.Input(l, d.goal, v => d.goal = v, 28);
+                U.T(l, "GOAL", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Bold); U.Input(l, d.goal, v => d.goal = v, 28);
                 U.Space(l, 6); W.Label(l, "FORECAST", 28, W.Yellow);
                 sCap = W.StatLive(l, "Capability", U.Accent); sDif = W.StatLive(l, "Difficulty", U.Warn); sFun = W.StatLive(l, "Funding", W.Yellow); sTim = W.StatLive(l, "Schedule", W.Yellow);
                 var bar = U.Row(l, 0); U.LE(bar, 40); var cols = new[] { U.Good, U.Accent, U.Warn, U.Bad };
@@ -117,16 +117,16 @@ namespace SF
                     Func<int> ci = () => d.comboTech < 0 ? 0 : Mathf.Max(0, all.FindIndex(t => t.id == d.comboTech) + 1);
                     Action<int> setCombo = i => { i = (i + all.Count + 1) % (all.Count + 1); d.comboTech = i == 0 ? -1 : all[i - 1].id; };
                     W.Stepper(c, "Combine with", () => ci() == 0 ? "NONE" : all[ci() - 1].name.ToUpper(), () => ci() / (float)Mathf.Max(1, all.Count), () => setCombo(ci() - 1), () => setCombo(ci() + 1), changed);
-                    U.T(c, "Combining blends two technologies, with synergy where both are strong. Even from different fields.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Combining blends two technologies, with synergy where both are strong. Even from different fields.", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } },
                 new SheetPage { icon = "chart", label = "Targets", build = c =>
                 {
                     for (int i = 0; i < 6; i++)
                     {
-                        int k = i; float fr = Research.Frontier(S, d.domain, i); U.T(c, K.ParHint[i].ToUpper() + "   ·   NOW " + fr.ToString("0.00"), 20, new Color(.8f, .9f, 1f, .7f), TextAnchor.MiddleLeft, FontStyle.Bold);
+                        int k = i; float fr = Research.Frontier(S, d.domain, i); U.T(c, K.ParHint[i].ToUpper() + "   ·   NOW " + fr.ToString("0.00"), 20, U.Dim, TextAnchor.MiddleLeft, FontStyle.Bold);
                         W.Stepper(c, K.Par[i], () => d.w[k] > .001f ? "+" + d.w[k].ToString("0.0") : d.w[k] < -.001f ? d.w[k].ToString("0.0") : "OFF", () => (d.w[k] + 1f) / 2f, () => d.w[k] = Mathf.Round(Mathf.Max(-1f, d.w[k] - .1f) * 10f) / 10f, () => d.w[k] = Mathf.Round(Mathf.Min(1f, d.w[k] + .1f) * 10f) / 10f, changed, d.w[i] < 0 ? U.Bad : W.Yellow);
                     }
-                    U.T(c, "+ improve a parameter.  - sacrifice it on purpose to make the others easier.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "+ improve a parameter.  - sacrifice it on purpose to make the others easier.", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } },
                 new SheetPage { icon = "bulb", label = "Approach", build = c =>
                 {
@@ -151,7 +151,7 @@ namespace SF
                     W.Stepper(c, "Budget", () => Game.Money(d.budget), () => (d.budget - 20000f) / Mathf.Max(1f, maxB - 20000f), () => d.budget = Mathf.Max(20000f, d.budget - 10000f), () => d.budget = Mathf.Min(maxB, d.budget + 10000f), changed);
                     W.Stepper(c, "Duration", () => d.months + " MONTHS", () => (d.months - 2f) / 22f, () => d.months = Mathf.Max(2, d.months - 1), () => d.months = Mathf.Min(24, d.months + 1), changed);
                     W.Stepper(c, "Risk", () => d.risk < .25f ? "CONSERVATIVE" : d.risk < .6f ? "BALANCED" : "RADICAL", () => d.risk, () => d.risk = Mathf.Max(0, Mathf.Round((d.risk - .05f) * 100f) / 100f), () => d.risk = Mathf.Min(1, Mathf.Round((d.risk + .05f) * 100f) / 100f), changed);
-                    U.T(c, "Radical: higher gains and variance, more side effects. Conservative: steadier.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Radical: higher gains and variance, more side effects. Conservative: steadier.", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } },
                 new SheetPage { icon = "chart", label = "Result", build = c =>
                 {
@@ -163,7 +163,7 @@ namespace SF
                     for (int i = 0; i < 4; i++) W.Stat(c, on[i], o[i], (o[i] * 100).ToString("0") + "%", cols[i]);
                     foreach (var n in e.notes) U.T(c, "• " + n, 24, U.Warn, TextAnchor.MiddleLeft, FontStyle.Normal);
                     if (e.error != null) U.T(c, e.error, 28, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
-                    U.T(c, "Press the green check to start. Money is spent monthly over the duration.", 24, new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Press the green check to start. Money is spent monthly over the duration.", 24, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } } };
             UIM.OpenSheet("Custom research", "flask", left, pages, () => { var err = Game.StartResearch(d); if (err != null) UIM.Toast(err); else UIM.Close(); });
         }
@@ -192,7 +192,7 @@ namespace SF
                 }
                 var raw = U.Obj("3D", l).gameObject.AddComponent<RawImage>(); raw.texture = Showcase.ModelRT; U.LE(raw, 420); raw.gameObject.AddComponent<DragRotate>(); Showcase.Preview(b.p.cat);
                 U.Input(l, b.p.name, v => b.p.name = v, 34); info = U.T(l, "", 24, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold); refreshInfo();
-                W.Label(l, Defs.C[b.p.cat].name.ToUpper() + (isNew ? "   ·   DRAG TO ROTATE" : ""), 24, new Color(.8f, .9f, 1f, .8f));
+                W.Label(l, Defs.C[b.p.cat].name.ToUpper() + (isNew ? "   ·   DRAG TO ROTATE" : ""), 24, U.Dim);
             };
             var pages = new List<SheetPage>
             {
@@ -215,7 +215,7 @@ namespace SF
                         Action<int> set = j => { j = (j + list.Count) % list.Count; p.techIds[k] = list[j].id; var tt = list[j]; p.fx = Calc.SlotFx(S(), p.cat, p.techIds); fxT.text = U.Fx(tt.fx) + (tt.baseline || tt.uses >= 2 ? "" : "  <color=#FBBF24>UNPROVEN: LESS RELIABLE</color>"); };
                         W.Stepper(c, K.Dom[dom], () => list[idx()].name.ToUpper() + (list[idx()].gen > 1 ? " G" + list[idx()].gen : ""), () => idx() / (float)Mathf.Max(1, list.Count - 1), () => set(idx() - 1), () => set(idx() + 1), refreshInfo, K.DomCol[dom]); set(idx());
                     }
-                    U.T(c, "Technologies come from your own research. Better ones raise performance, efficiency and reliability.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Technologies come from your own research. Better ones raise performance, efficiency and reliability.", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } },
                 new SheetPage { icon = "board", label = "Parts", build = c =>
                 {
@@ -229,7 +229,7 @@ namespace SF
                         Action<int> set = j => { j = (j + n) % n; if (opt && j == n - 1) part.pid = -2; else if (j < nm) { part.pid = -1; part.tier = j / 4f; } else part.pid = own[j - nm].id; };
                         W.Stepper(c, Defs.C[(int)pc].name, () => { int j = idx(); return opt && j == n - 1 ? "NONE (INTEGRATED)" : j < nm ? "MARKET " + (j * 25) + "%" : "OWN: " + own[j - nm].name.ToUpper(); }, () => idx() / (float)Mathf.Max(1, n - 1), () => set(idx() - 1), () => set(idx() + 1), refreshInfo, pc == Cat.OS ? U.Accent : W.Yellow);
                     }
-                    U.T(c, "Buy market parts at a quality tier, or use your own products (built at your cost). Own OS builds your ecosystem.", 22, new Color(.85f, .92f, 1f, .8f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Buy market parts at a quality tier, or use your own products (built at your cost). Own OS builds your ecosystem.", 22, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                 } },
                 new SheetPage { icon = "chart", label = "Stats", build = c =>
                 {
@@ -241,7 +241,7 @@ namespace SF
                     W.Label(c, "FIT PER SEGMENT (vs expected performance)", 24, W.White);
                     var g = U.Row(c, 10); U.LE(g, 70);
                     for (int s = 0; s < 4; s++) { float rr = st.perf / Calc.PerfRef(s, y); W.Chip(g, K.SegName[s].ToUpper() + " " + (rr * 100).ToString("0") + "%", rr >= 1 ? U.Hex("3E9E6A") : rr >= .55f ? U.Hex("B45309") : U.Hex("B91C1C"), 22); }
-                    U.T(c, "Development " + Game.Money(p.devCost) + " over " + p.devMonths.ToString("0.0") + " months with " + Game.Engineers + " engineers. Initial defect risk " + (p.defects * 100).ToString("0") + "% (reduce with QA).", 24, new Color(.85f, .92f, 1f, .85f), TextAnchor.MiddleLeft, FontStyle.Normal);
+                    U.T(c, "Development " + Game.Money(p.devCost) + " over " + p.devMonths.ToString("0.0") + " months with " + Game.Engineers + " engineers. Initial defect risk " + (p.defects * 100).ToString("0") + "% (reduce with QA).", 24, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                     if (Game.Engineers < 1) U.T(c, "You need at least one engineer.", 26, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
                 } } };
             pages[0].icon = "gear";

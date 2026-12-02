@@ -16,7 +16,7 @@ namespace SF
         void Setup()
         {
             ModelRT = new RenderTexture(768, 560, 16);
-            var cg = new GameObject("StageCam"); cg.transform.SetParent(transform, false); cam = cg.AddComponent<Camera>(); cam.targetTexture = ModelRT; cam.fieldOfView = 24; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = U.Hex("21354D"); cam.nearClipPlane = .1f; cam.farClipPlane = 60;
+            var cg = new GameObject("StageCam"); cg.transform.SetParent(transform, false); cam = cg.AddComponent<Camera>(); cam.targetTexture = ModelRT; cam.fieldOfView = 24; cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = U.Hex("DCE5EE"); cam.nearClipPlane = .1f; cam.farClipPlane = 60;
             cg.transform.localPosition = new Vector3(0, 3.2f, -8.6f); cg.transform.LookAt(transform.position + new Vector3(0, .9f, 0));
             stand = new GameObject("Stand").transform; stand.SetParent(transform, false); var ped = CampusLibrary.Make("pedestal", stand); if (ped != null) ped.transform.localPosition = Vector3.zero;
             Set(0);

@@ -357,7 +357,7 @@ namespace SF
             {
                 float dem = SF.Market.Demand(S, cat, s); var col = U.Obj("col", row); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.spacing = 4; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false;
                 U.T(col, N(dem) + "/mo", 24, W.Yellow, TextAnchor.MiddleCenter, FontStyle.Bold); var brow = U.Row(col, 0, TextAnchor.LowerCenter); U.LE(brow, Mathf.Max(10, dem / mx * 130)); var bar = U.Img(brow, new Color(.55f + .1f * s, .85f - .1f * s, 1f)); U.LE(bar.rectTransform, -1, 150, 0);
-                U.T(col, K.SegName[s].ToUpper(), 22, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.T(col, "perf " + Calc.PerfRef(s, y).ToString("0") + " · $" + Calc.PriceRef(cat, s).ToString("0"), 20, new Color(.8f, .9f, 1f, .8f), TextAnchor.MiddleCenter, FontStyle.Normal);
+                U.T(col, K.SegName[s].ToUpper(), 22, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.T(col, "perf " + Calc.PerfRef(s, y).ToString("0") + " · $" + Calc.PriceRef(cat, s).ToString("0"), 20, U.Dim, TextAnchor.MiddleCenter, FontStyle.Normal);
             }
             Title(c, "Who is winning");
             var all = SF.Market.InCat(S, cat, null).OrderByDescending(p => p.lastSold).ToList(); float tot = Mathf.Max(1, all.Sum(p => p.lastSold));
