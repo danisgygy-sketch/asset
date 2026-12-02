@@ -79,6 +79,7 @@ namespace SF
             if ((b & 1) != 0) for (int i = 0; i < 2; i++) { var d = Put("drone", 20, -10, 6); if (d != null) { d.name = "drone" + i; drones.Add(d.transform); } }
         }
         // weather: some stretches of days it rains (particles that follow the camera, a rain bed in the soundtrack)
+        public static bool ForceRain;   // smoke test hook
         ParticleSystem rain; bool raining;
         void MakeRain()
         {
@@ -90,7 +91,7 @@ namespace SF
         }
         void UpdateWeather()
         {
-            var S = Game.S; bool want = S != null && ((S.day / 9 + Game.Month * 3) % 6 == 0); if (want != raining) { raining = want; Sfx.Raining = want; }
+            var S = Game.S; bool want = ForceRain || (S != null && ((S.day / 9 + Game.Month * 3) % 6 == 0)); if (want != raining) { raining = want; Sfx.Raining = want; }
             if (rain != null) { rain.transform.position = focus + new Vector3(0, 13f, 0); var em = rain.emission; em.rateOverTime = raining ? 520f : 0f; }
         }
 
