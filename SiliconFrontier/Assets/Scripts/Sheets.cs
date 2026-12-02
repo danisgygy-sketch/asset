@@ -167,17 +167,17 @@ namespace SF
                 new SheetPage { icon = "building", label = "Rivals", build = c =>
                 {
                     var list = S.comps.OrderBy(x => x.status).ThenByDescending(x => x.rev).ToList(); float maxCash = Mathf.Max(1f, list.Where(Corp.Alive).Select(x => x.cash).DefaultIfEmpty(1).Max());
-                    var g = Grid(c, 2, 520);
+                    var g = Grid(c, 2, 600);
                     foreach (var cp in list)
                     {
                         bool live = Corp.Alive(cp); var cd = Card(g, -1, live ? .14f : .07f); var r = HRow(cd, 56); var n = W.Label(r, cp.name.ToUpper(), 24, live ? W.White : U.Dim); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Wrap; n.resizeTextForBestFit = true; n.resizeTextMinSize = 16; n.resizeTextMaxSize = 24;
-                        W.Chip(r, live ? (cp.mega ? "MULTINATIONAL · CEO GEMINI" : K.Arch[cp.arch].ToUpper()) : (cp.status == 1 ? "BANKRUPT" : "ACQUIRED"), live ? new Color(1, 1, 1, .22f) : (cp.status == 1 ? U.Bad : U.Warn), 20);
+                        W.Chip(r, live ? (cp.mega ? "CEO: GEMINI" : K.Arch[cp.arch].ToUpper()) : (cp.status == 1 ? "BANKRUPT" : "ACQUIRED"), live ? new Color(1, 1, 1, .22f) : (cp.status == 1 ? U.Bad : U.Warn), 20);
                         if (!live) { Small(cd, "Exited " + Game.MonthStr(cp.endMonth) + ". Last known revenue " + Game.Money(cp.rev) + "/mo."); continue; }
                         W.Stat(cd, "Cash", cp.cash / maxCash, Game.Money(cp.cash), U.Accent); W.Stat(cd, "Revenue/mo", Mathf.Clamp01(cp.rev / Mathf.Max(1f, list.Max(x => x.rev))), Game.Money(cp.rev), W.Yellow);
                         W.Stat(cd, "Profit/mo", Mathf.Clamp01(Mathf.Abs(cp.profit) / Mathf.Max(1f, cp.rev) * 5f), Game.Money(cp.profit), cp.profit >= 0 ? U.Good : U.Bad); W.Stat(cd, "Market share", cp.share * 2f, (cp.share * 100).ToString("0.0") + "%", W.Yellow);
                         Small(cd, cp.products.Count + " products · R&D " + (cp.rdSpend / Mathf.Max(1, cp.rev) * 100).ToString("0") + "% of revenue · " + (cp.debt > 0 ? "debt " + Game.Money(cp.debt) : "no debt") + (cp.partner >= 0 && cp.partner < S.comps.Count ? " · partner " + S.comps[cp.partner].name.Split(' ')[0] : ""));
-                        if (cp.mega && cp.ai.plan.Length > 0) Small(cd, "Plan until " + Game.MonthStr(cp.ai.planUntil) + ": " + cp.ai.plan + " · reviewed every 15 days (" + cp.ai.decisions + " reviews so far)", W.Yellow);
-                        if (cp.ai.lastStatement.Length > 0) Small(cd, "CEO (" + cp.ai.lastSource + ", " + Game.MonthStr(cp.ai.lastDecision) + "): " + cp.ai.lastStatement, cp.ai.lastSource == "Gemini" ? U.Accent : (Color?)null);
+                        if (cp.mega && cp.ai.plan.Length > 0) Small(cd, "Plan to " + Game.MonthStr(cp.ai.planUntil) + ": " + (cp.ai.plan.Length > 80 ? cp.ai.plan.Substring(0, 80) + "..." : cp.ai.plan), W.Yellow);
+                        if (cp.ai.lastStatement.Length > 0) Small(cd, "CEO (" + cp.ai.lastSource + ", " + Game.MonthStr(cp.ai.lastDecision) + "): " + (cp.ai.lastStatement.Length > 80 ? cp.ai.lastStatement.Substring(0, 80) + "..." : cp.ai.lastStatement), cp.ai.lastSource == "Gemini" ? U.Accent : (Color?)null);
                         float pr; string ob = Corp.Objective(S, cp, out pr); Small(cd, "Goal: " + ob); W.Stat(cd, "Progress", pr, (pr * 100).ToString("0") + "%", U.Good);
                         var bars = U.Row(cd, 8, TextAnchor.LowerCenter); U.LE(bars, 80);
                         for (int i = 0; i < 8; i++) { var col = U.Obj("col", bars); var v = col.gameObject.AddComponent<VerticalLayoutGroup>(); v.childAlignment = TextAnchor.LowerCenter; v.childControlWidth = v.childControlHeight = true; v.childForceExpandHeight = false; var im = U.Img(col, K.DomCol[i]); U.LE(im.rectTransform, Mathf.Clamp(cp.lvl[i] / 3f * 70f, 5, 70)); }
