@@ -214,11 +214,11 @@ namespace SF
         }
         bool ok2(string k) { return !string.IsNullOrEmpty(k) && bounds.ContainsKey(k); }
         public static void Deselect() { if (I != null) I.Select("", true); }
-        public void Look(Vector3 p, float sz) { focus = p; size = sz; ClampFocus(); ApplyCam(); }
+        public void Look(Vector3 p, float sz) { auto = true; tFocus = p; tSize = sz; }
         public void FocusOn(string key) { Bounds b; if (bounds.TryGetValue(key, out b)) focus = new Vector3(b.center.x, 0, b.center.z); ClampFocus(); ApplyCam(); }
 
         // ---------------- camera ----------------
-        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -28f, 28f); focus.z = Mathf.Clamp(focus.z, -20f - 32f * districtRows - (districtRows > 0 ? 8f : 0f), 20f); size = Mathf.Clamp(size, 7f, 24f); }
+        void ClampFocus() { focus.x = Mathf.Clamp(focus.x, -28f, 28f); focus.z = Mathf.Clamp(focus.z, -20f, 20f + 32f * districtRows + (districtRows > 0 ? 8f : 0f)); size = Mathf.Clamp(size, 7f, 24f); }
         void ApplyCam()
         {
             ClampFocus(); var rot = Quaternion.Euler(pitch, yaw, 0); Cam.orthographicSize = size; Cam.transform.rotation = rot; Cam.transform.position = focus - rot * Vector3.forward * 70f;
