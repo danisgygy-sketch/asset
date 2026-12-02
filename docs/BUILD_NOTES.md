@@ -5,3 +5,5 @@
 - **Android build in this sandbox.** Maven Central answers 429 and Gradle does not trust the proxy CA by default. The working setup lives outside the repo: `~/.gradle/gradle.properties` (trustStore + proxy) and `~/.gradle/init.d/mirror.gradle` (redirects Maven Central to Google's mirror).
 - `Assets/Settings/Mobile_RPAsset.asset` is rewritten by Android builds; `git checkout` it instead of committing the change.
 - Smoke player: `Build/linux/sf.x86_64 -sfsmoke` with `SF_SHOTS=<dir>` (and `SF_AIONLY=1`) under `xvfb-run`.
+- **Desktop build black screen, root cause found:** a Linux build that rewrites `Mobile_RPAsset.asset` (upgrade to asset version 13) renders black. `BuildTools.Build` now marks the file read-only for desktop builds only. Android builds may still rewrite it; `git checkout` the file afterwards.
+- **Audio:** `Tools/Audio/render_music.py` renders the soundtrack (12 era tracks, 5 state tracks, 3 ambience beds, ~45 MB of Ogg) into `Assets/Resources/Audio`; `AudioImport.cs` sets streaming/Vorbis. `SF_BASE=0 SF_VARIANTS=0 SF_EVENTS=0` skips groups. The APK is ~75 MB because of it.
