@@ -103,10 +103,18 @@ def save(name, buf, q="5"):
 
 if __name__ == "__main__":
     # name, bpm, root MIDI, scale, chord roots (scale degrees), bars, seed, drums, arp, lead, swing, density
-    save("music_0", track("garage", 78, 57, "dorian", [0, 5, 3, 4], 72, 11, 1, False, 2, .18, .45, 2.4))      # garage lo-fi
-    save("music_1", track("startup", 104, 60, "major", [0, 4, 5, 3], 96, 22, 2, True, 1, 0, .5, 1.8))          # bright startup
-    save("music_2", track("rising", 112, 62, "lydian", [0, 3, 4, 1], 104, 33, 2, True, 1, 0, .55, 2.0))       # driving growth
-    save("music_3", track("corporate", 92, 55, "minor", [0, 5, 2, 6], 80, 44, 1, True, 2, .1, .4, 3.0))       # cinematic corporation
-    save("music_4", track("ai", 86, 58, "dorian", [0, 2, 5, 4], 84, 55, 1, True, 2, 0, .35, 3.4))              # ethereal AI era
-    save("music_5", track("night", 68, 52, "minor", [0, 3, 5, 4], 56, 66, 0, False, 2, 0, .3, 4.0))             # night ambience
+    if os.environ.get("SF_BASE", "1") == "1":
+      save("music_0", track("garage", 78, 57, "dorian", [0, 5, 3, 4], 72, 11, 1, False, 2, .18, .45, 2.4))      # garage lo-fi
+      save("music_1", track("startup", 104, 60, "major", [0, 4, 5, 3], 96, 22, 2, True, 1, 0, .5, 1.8))          # bright startup
+      save("music_2", track("rising", 112, 62, "lydian", [0, 3, 4, 1], 104, 33, 2, True, 1, 0, .55, 2.0))       # driving growth
+      save("music_3", track("corporate", 92, 55, "minor", [0, 5, 2, 6], 80, 44, 1, True, 2, .1, .4, 3.0))       # cinematic corporation
+      save("music_4", track("ai", 86, 58, "dorian", [0, 2, 5, 4], 84, 55, 1, True, 2, 0, .35, 3.4))              # ethereal AI era
+      save("music_5", track("night", 68, 52, "minor", [0, 3, 5, 4], 56, 66, 0, False, 2, 0, .3, 4.0))             # night ambience
+    if os.environ.get("SF_VARIANTS", "1") == "1":   # second piece per stage: other key, tempo, progression and seed, so the playlist alternates
+        save("music_0b", track("garage2", 84, 55, "minor", [0, 2, 5, 3], 72, 101, 1, False, 2, .22, .5, 2.6))
+        save("music_1b", track("startup2", 110, 62, "lydian", [0, 5, 3, 4], 96, 202, 2, True, 1, 0, .55, 1.9))
+        save("music_2b", track("rising2", 118, 57, "major", [0, 4, 1, 5], 104, 303, 2, True, 1, 0, .6, 2.1))
+        save("music_3b", track("corporate2", 98, 60, "dorian", [0, 3, 6, 4], 80, 404, 1, True, 2, .1, .45, 3.1))
+        save("music_4b", track("ai2", 90, 53, "lydian", [0, 4, 2, 5], 84, 505, 1, True, 2, 0, .4, 3.5))
+        save("music_5b", track("night2", 64, 50, "dorian", [0, 5, 3, 6], 64, 606, 0, False, 2, 0, .35, 4.2))
     save("amb_city", ambience("city", 80, 7), "4"); save("amb_night", ambience("night", 80, 8), "4"); save("amb_rain", ambience("rain", 60, 9), "4")
