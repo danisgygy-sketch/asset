@@ -69,6 +69,8 @@ namespace SF.Tools
             // so it swaps that in read-only for the build and puts v13 back afterwards.
             string rp = "Assets/Settings/Mobile_RPAsset.asset"; bool lockRp = System.Environment.GetEnvironmentVariable("SF_V12SWAP") != "0" && t == BuildTarget.StandaloneLinux64 && File.Exists(rp) && File.Exists("Tools/Unity/Mobile_RPAsset.desktop.asset"); byte[] rpKeep = null;
             if (lockRp) { rpKeep = File.ReadAllBytes(rp); File.SetAttributes(rp, FileAttributes.Normal); File.Copy("Tools/Unity/Mobile_RPAsset.desktop.asset", rp, true); AssetDatabase.ImportAsset(rp); File.SetAttributes(rp, FileAttributes.ReadOnly); }
+            // re-import the render pipeline assets so the stripper sees exactly what is on disk (a stale import from an earlier desktop build left every Lit variant stripped: empty world)
+            foreach (var rpa in new[] { "Assets/Settings/Mobile_RPAsset.asset", "Assets/Settings/PC_RPAsset.asset", "Assets/Settings/Mobile_Renderer.asset", "Assets/Settings/PC_Renderer.asset", "Assets/Settings/UniversalRenderPipelineGlobalSettings.asset" }) if (File.Exists(rpa)) AssetDatabase.ImportAsset(rpa, ImportAssetOptions.ForceUpdate);
             PlayerSettings.SetPreloadedAssets(new UnityEngine.Object[0]);   // a preloaded Input System asset breaks URP post-processing (black screen)
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, locationPathName = path, target = t, targetGroup = g, options = opt });
