@@ -184,6 +184,8 @@ namespace SF
             Game.Refresh(n); n.price = Mathf.Round(p.price); return n;
         }
 
+        static void Title(Transform p, string t) { var x = W.Label(p, t, 30, W.Yellow); U.LE(x, 52); }
+        static Text Small(Transform p, string t, Color? c = null) { return U.T(p, t, 24, c ?? U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal); }
         class Box { public Product p; }
         static string FmtSpec(Field f, float v) { return (f.step < 1 ? v.ToString("0.0#") : v.ToString("0")) + (f.unit != "" ? " " + f.unit : ""); }
 
@@ -196,9 +198,9 @@ namespace SF
                 if (isNew)
                 {
                     var row = U.Row(l, 6, TextAnchor.MiddleCenter); U.LE(row, 70);
-                    for (int i = 0; i < 9; i++) { int k = i; W.RoundBtn(row, Ico.Cat[i], b.p.cat == i ? W.Yellow : U.Ghost(.16f), 62, () => { var n = Game.NewProduct(k); b.p = n; Showcase.Preview(k); UIM.Rebuild(sh, false); }, b.p.cat == i ? U.OnAccent : Color.white); }
+                    for (int i = 0; i < 9; i++) { int k = i; W.RoundBtn(row, Ico.Cat[i], b.p.cat == i ? W.Yellow : U.Ghost(.16f), 62, () => { var n = Game.NewProduct(k); b.p = n; Showcase.Preview(k, n); UIM.Rebuild(sh, false); }, b.p.cat == i ? U.OnAccent : Color.white); }
                 }
-                var raw = U.Obj("3D", l).gameObject.AddComponent<RawImage>(); raw.texture = Showcase.ModelRT; U.LE(raw, 420); raw.gameObject.AddComponent<DragRotate>(); Showcase.Preview(b.p.cat);
+                var raw = U.Obj("3D", l).gameObject.AddComponent<RawImage>(); raw.texture = Showcase.ModelRT; U.LE(raw, 420); raw.gameObject.AddComponent<DragRotate>(); Showcase.Preview(b.p.cat, b.p);
                 U.Input(l, b.p.name, v => b.p.name = v, 34); info = U.T(l, "", 24, W.Yellow, TextAnchor.MiddleLeft, FontStyle.Bold); refreshInfo();
                 W.Label(l, Defs.C[b.p.cat].name.ToUpper() + (isNew ? "   ·   DRAG TO ROTATE" : ""), 24, U.Dim);
             };
@@ -252,6 +254,23 @@ namespace SF
                     U.T(c, "Development " + Game.Money(p.devCost) + " over " + p.devMonths.ToString("0.0") + " months with " + Game.Engineers + " engineers. Initial defect risk " + (p.defects * 100).ToString("0") + "% (reduce with QA).", 24, U.Dim, TextAnchor.MiddleLeft, FontStyle.Normal);
                     if (Game.Engineers < 1) U.T(c, "You need at least one engineer.", 26, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
                 } } };
+            pages.Insert(1, new SheetPage { icon = "phone", label = "Look", build = c =>
+            {
+                var p = b.p; if (p.cat != (int)Cat.Phone) { Title(c, "Case design"); Small(c, "Physical design is available for smartphones: length, width, thickness, corners, lenses, finish, colour and a folding screen."); return; }
+                var k = p.look; k.Clamp(); Action re = () => { Showcase.Preview(6, p); Game.Refresh(p); };
+                Title(c, "Body"); Small(c, k.Inches.ToString("0.0") + " inch screen · " + k.Mm.ToString("0.0") + " mm thick · unit cost x" + k.CostMul().ToString("0.00"));
+                W.Stepper(c, "Length", () => (5.0f + 2.8f * k.len).ToString("0.0") + " in", () => k.len, () => { k.len = Mathf.Max(0, k.len - .1f); re(); }, () => { k.len = Mathf.Min(1, k.len + .1f); re(); });
+                W.Stepper(c, "Width", () => Mathf.Round(k.wid * 100) + "%", () => k.wid, () => { k.wid = Mathf.Max(0, k.wid - .1f); re(); }, () => { k.wid = Mathf.Min(1, k.wid + .1f); re(); });
+                W.Stepper(c, "Thickness", () => k.Mm.ToString("0.0") + " mm", () => k.thick, () => { k.thick = Mathf.Max(0, k.thick - .1f); re(); }, () => { k.thick = Mathf.Min(1, k.thick + .1f); re(); });
+                W.Stepper(c, "Corner radius", () => Mathf.Round(k.corner * 100) + "%", () => k.corner, () => { k.corner = Mathf.Max(0, k.corner - .1f); re(); }, () => { k.corner = Mathf.Min(1, k.corner + .1f); re(); });
+                Title(c, "Style");
+                W.Stepper(c, "Rear lenses", () => k.cam.ToString(), () => (k.cam - 1) / 3f, () => { k.cam = Mathf.Max(1, k.cam - 1); re(); }, () => { k.cam = Mathf.Min(4, k.cam + 1); re(); });
+                W.Stepper(c, "Finish", () => Look.MatName[k.mat], () => k.mat / 2f, () => { k.mat = (k.mat + 2) % 3; re(); }, () => { k.mat = (k.mat + 1) % 3; re(); });
+                W.Stepper(c, "Colour", () => Look.ColName[k.col], () => k.col / 7f, () => { k.col = (k.col + 7) % 8; re(); }, () => { k.col = (k.col + 1) % 8; re(); });
+                W.Stepper(c, "Front cut-out", () => Look.NotchName[k.notch], () => k.notch / 2f, () => { k.notch = (k.notch + 2) % 3; re(); }, () => { k.notch = (k.notch + 1) % 3; re(); });
+                W.TextBtn(c, k.fold == 1 ? "FOLDING SCREEN: ON (+45% cost, premium appeal)" : "FOLDING SCREEN: OFF", k.fold == 1 ? U.Good : U.Ghost(.2f), 64, () => { k.fold = 1 - k.fold; re(); UIM.RebuildTop(); }, 22);
+                Small(c, "Big and thin phones please premium and enthusiast buyers; budget buyers want a cheap, plain body.");
+            } });
             pages[0].icon = "gear";
             sh = UIM.OpenSheet("Design", Ico.Cat[p0.cat], left, pages, () => { Game.Refresh(b.p); var e = Game.StartDev(b.p); if (e != null) UIM.Toast(e); else { UIM.CloseAll_NoRefresh(); Sheets.Products(); } });
         }

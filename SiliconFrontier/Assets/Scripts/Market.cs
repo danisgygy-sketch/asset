@@ -39,7 +39,7 @@ namespace SF
             float rr = K.SegRel[seg]; var w = K.SegW[seg];
             float ratio = p.st.perf / Calc.PerfRef(seg, y);
             q = w[0] * Q(p.st.perf, Calc.PerfRef(seg, y)) + w[1] * Q(p.st.feat, Calc.FeatRef(seg, y)) + w[2] * Q(p.st.eff, Calc.EffRef(seg, y))
-                + w[3] * Q(Calc.Rel(p), rr) - K.SegEl[seg] * Q(p.price, Calc.PriceRef(p.cat, seg)) + .4f * (rep - 50f) / 50f + p.hype + Ai.Device(s, p, seg) + Net.Appeal(s, p.owner) + Net.Stars(s, p);
+                + w[3] * Q(Calc.Rel(p), rr) - K.SegEl[seg] * Q(p.price, Calc.PriceRef(p.cat, seg)) + .4f * (rep - 50f) / 50f + p.hype + Ai.Device(s, p, seg) + Net.Appeal(s, p.owner) + Net.Stars(s, p) + (p.cat == (int)Cat.Phone ? p.look.Appeal(seg) : 0f);
             q = Mathf.Clamp(q, -3f, 3f);
             float a = Mathf.Exp(2.2f * q);
             if (ratio < .55f) a *= Mathf.Pow(ratio / .55f, 4f);

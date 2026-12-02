@@ -94,6 +94,8 @@ namespace SF
               { var A5 = Game.S; A5.stage = 3; A5.sites.Count.ToString(); A5.osBase[0] = 2e5f; A5.goalMask = 15; A5.day = ((6 - (Game.Month * 3) % 6) % 6) * 9; A5.products.Add(new Product { id = A5.nextId++, name = "Nova Phone", cat = 6, state = (int)PState.OnMarket, totalSold = 52000, rating = 4.6f }); Campus.I.Build(); UIM.CloseAll(); UIM.SetHud(true);
                 Campus.ForceRain = true; Campus.I.Look(Campus.P(0, 14), 24f); yield return new WaitForSeconds(2.5f); yield return Shot("17_rain_north"); Campus.I.Select("museum"); yield return new WaitForSeconds(1.2f); yield return Shot("17_museum");
                 Campus.I.Select(""); Campus.I.Look(Campus.P(30, 8), 26f); yield return new WaitForSeconds(1.5f); yield return Shot("17_east"); }
+              { UIM.CloseAll(); var ph = Game.NewProduct(6); ph.look.len = 1f; ph.look.cam = 4; ph.look.col = 2; ph.look.corner = .8f; Designers.ProductDesigner(ph, true); UIM.SetPage(UIM.Top, 1); yield return new WaitForSeconds(1.2f); yield return Shot("18_phone_long");
+                ph.look.len = .3f; ph.look.fold = 1; ph.look.col = 4; ph.look.cam = 3; ph.look.mat = 1; Showcase.Preview(6, ph); UIM.RebuildTop(); yield return new WaitForSeconds(1.2f); yield return Shot("18_phone_fold"); UIM.CloseAll(); }
               A.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("13_event"); Designers.ClearOverlays(); A.pendingEvent = -1;
               if (A.history.Count > 0) { A.history[A.history.Count - 1].platform = 360000f; Sheets.Company(0); UIM.SetPage(UIM.Top, 0); yield return Shot("13_finance_fee"); UIM.Close(); } }
         }
