@@ -43,6 +43,7 @@ namespace SF
                 c.GetComponent<Image>().raycastTarget = false; c.localRotation = Quaternion.Euler(0, 0, Random.Range(0, 360)); bits.Add(c); vel.Add(new Vector3(Random.Range(-500, 500), Random.Range(500, 1100), Random.Range(-300, 300)));
             }
         }
+        public static string State() { return dim == null ? "no dim" : "active=" + dim.gameObject.activeSelf + " t=" + t + " bits=" + bits.Count + " card=" + card.anchoredPosition + " scale=" + card.localScale + " rect=" + card.rect + " parent=" + dim.parent.name + " sib=" + dim.GetSiblingIndex() + "/" + dim.parent.childCount; }
         public static void Tick(float dt)
         {
             if (dim == null || !dim.gameObject.activeSelf) return; t -= dt; dt = Mathf.Min(dt, .05f);

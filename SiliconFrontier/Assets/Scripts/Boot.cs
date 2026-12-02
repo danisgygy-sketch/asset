@@ -88,7 +88,7 @@ namespace SF
                 Campus.I.Build(); UIM.CloseAll(); UIM.SetHud(true); UIM.UpdateHud();
                 Campus.I.Look(Campus.P(0, 12), 26f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_north"); Campus.I.Look(Campus.P(27, 2), 22f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_east");
                 Campus.I.Look(Campus.P(-26, 14), 22f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_west"); Campus.I.Look(Campus.P(0, -8), 14f); yield return new WaitForSeconds(1f); yield return Shot("15_protest");
-                Game.Celebrate("LAUNCH DAY", "Core X"); yield return new WaitForSeconds(.9f); yield return Shot("15_moment"); }
+                Game.Celebrate("LAUNCH DAY", "Core X"); Debug.Log("MOMENT0 " + Guide.State()); yield return new WaitForSeconds(.9f); Debug.Log("MOMENT1 " + Guide.State()); yield return Shot("15_moment"); }
               A.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("13_event"); Designers.ClearOverlays(); A.pendingEvent = -1;
               if (A.history.Count > 0) { A.history[A.history.Count - 1].platform = 360000f; Sheets.Company(0); UIM.SetPage(UIM.Top, 0); yield return Shot("13_finance_fee"); UIM.Close(); } }
         }
