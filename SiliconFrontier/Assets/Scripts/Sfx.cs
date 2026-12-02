@@ -16,8 +16,8 @@ namespace SF
         static void Set(string k, string v) { try { PlayerPrefs.SetString(k, v); PlayerPrefs.Save(); } catch { } }
         public static bool MusicOn { get { return Get("sf_music", "1") == "1"; } set { Set("sf_music", value ? "1" : "0"); } }
         public static bool SfxOn { get { return Get("sf_sfx", "1") == "1"; } set { Set("sf_sfx", value ? "1" : "0"); } }
-        public static float MusicVol { get { float v; return float.TryParse(Get("sf_musicvol", ".5"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : .5f; } set { Set("sf_musicvol", Mathf.Clamp01(value).ToString(System.Globalization.CultureInfo.InvariantCulture)); } }
-        public static float SfxVol { get { float v; return float.TryParse(Get("sf_sfxvol", ".8"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : .8f; } set { Set("sf_sfxvol", Mathf.Clamp01(value).ToString(System.Globalization.CultureInfo.InvariantCulture)); } }
+        public static float MusicVol { get { float v; return float.TryParse(Get("sf_musicvol", ".7"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : .5f; } set { Set("sf_musicvol", Mathf.Clamp01(value).ToString(System.Globalization.CultureInfo.InvariantCulture)); } }
+        public static float SfxVol { get { float v; return float.TryParse(Get("sf_sfxvol", "1"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : .8f; } set { Set("sf_sfxvol", Mathf.Clamp01(value).ToString(System.Globalization.CultureInfo.InvariantCulture)); } }
 
         // ---------- synthesis primitives ----------
         static float Hz(int midi) { return 440f * Mathf.Pow(2f, (midi - 69) / 12f); }
@@ -45,9 +45,10 @@ namespace SF
             var r = new System.Random(seed); int n = (int)(len * SR), s0 = (int)(startSec * SR); float y = 0;
             for (int i = 0; i < n && s0 + i < buf.Length; i++) { y += lp * (((float)r.NextDouble() * 2f - 1f) - y); buf[s0 + i] += y * gain * Mathf.Exp(-i / (float)n * 5f); }
         }
+        // phone speakers are quiet: peaks go near full scale (0.95 max, never clip)
         static void Normalize(float[] b, float peak)
         {
-            float m = 0; for (int i = 0; i < b.Length; i++) m = Mathf.Max(m, Mathf.Abs(b[i])); if (m < 1e-6f) return; float g = peak / m; for (int i = 0; i < b.Length; i++) b[i] *= g;
+            float m = 0; for (int i = 0; i < b.Length; i++) m = Mathf.Max(m, Mathf.Abs(b[i])); if (m < 1e-6f) return; float g = Mathf.Min(.95f, peak * 1.7f) / m; for (int i = 0; i < b.Length; i++) b[i] *= g;
         }
         // Schroeder reverb; on a doubled buffer so a loop's tail wraps into its start
         static float[] Reverb(float[] x, float mix)
@@ -82,14 +83,15 @@ namespace SF
         {
             float beat = 60f / 72f, bar = beat * 4f; int bars = 8; var b = new float[(int)(bar * bars * SR)];
             int[][] chords = night ? new[] { new[] { 57, 60, 64, 67, 71 }, new[] { 53, 57, 60, 64 }, new[] { 60, 64, 67, 71, 74 }, new[] { 52, 55, 59, 62 } } : new[] { new[] { 60, 64, 67, 71 }, new[] { 57, 60, 64, 67 }, new[] { 53, 57, 60, 64 }, new[] { 55, 59, 62, 64 } };
-            int[] roots = night ? new[] { 33, 29, 36, 28 } : new[] { 36, 33, 29, 31 }; int[] pent = night ? new[] { 69, 72, 74, 76, 79, 81 } : new[] { 72, 74, 76, 79, 81, 84 }; var rnd = new System.Random(night ? 7 : 3);
+            // bass sits at 100-200 Hz: below that phone speakers play nothing
+            int[] roots = night ? new[] { 45, 41, 48, 40 } : new[] { 48, 45, 41, 43 }; int[] pent = night ? new[] { 69, 72, 74, 76, 79, 81 } : new[] { 72, 74, 76, 79, 81, 84 }; var rnd = new System.Random(night ? 7 : 3);
             float[] pad = new float[b.Length], mel = new float[b.Length], low = new float[b.Length], hat = new float[b.Length];
             for (int br = 0; br < bars; br++)
             {
                 float t0 = br * bar; var ch = chords[br % 4];
-                foreach (int m in ch) { Voice(pad, t0, Hz(m), bar + 1.4f, 1, .045f, 1.3f, 1.6f, true); Voice(pad, t0, Hz(m) * 1.004f, bar + 1.4f, 0, .035f, 1.3f, 1.6f, true); }
+                foreach (int m in ch) { Voice(pad, t0, Hz(m), bar + 1.4f, 1, .06f, 1.3f, 1.6f, true); Voice(pad, t0, Hz(m) * 1.004f, bar + 1.4f, 0, .05f, 1.3f, 1.6f, true); }
                 Voice(low, t0, Hz(roots[br % 4]), beat * 1.9f, 0, .3f, .02f, .5f, true); Voice(low, t0 + beat * 2f, Hz(roots[br % 4]), beat * 1.9f, 0, .24f, .02f, .5f, true);
-                for (int h = 0; h < 8; h++) { if (rnd.NextDouble() < (night ? .18 : .4)) Voice(mel, t0 + h * beat * .5f, Hz(pent[rnd.Next(pent.Length)]), 1.9f, 2, .11f, .004f, 1.2f, true, 1.1f); if (!night && h % 2 == 1) Noise(hat, t0 + h * beat * .5f, .03f, .05f, br * 8 + h, .6f); }
+                for (int h = 0; h < 8; h++) { if (rnd.NextDouble() < (night ? .18 : .4)) Voice(mel, t0 + h * beat * .5f, Hz(pent[rnd.Next(pent.Length)]), 1.9f, 2, .18f, .004f, 1.2f, true, 1.1f); if (!night && h % 2 == 1) Noise(hat, t0 + h * beat * .5f, .03f, .05f, br * 8 + h, .6f); }
             }
             for (int i = 0; i < b.Length; i++) b[i] = pad[i] + mel[i] * 1.0f + low[i] + hat[i];
             b = Reverb(b, .35f); Normalize(b, .55f); return b;
@@ -121,7 +123,7 @@ namespace SF
         // crossfade the two aligned loops with the light of the campus
         public static void Tick(float dt)
         {
-            if (!Enabled || day == null) return; float n = Lighting.I != null ? Mathf.Clamp01(Lighting.I.Night) : 0f, v = MusicOn ? MusicVol * .6f : 0f;
+            if (!Enabled || day == null) return; float n = Lighting.I != null ? Mathf.Clamp01(Lighting.I.Night) : 0f, v = MusicOn ? MusicVol : 0f;
             float k = 1f - Mathf.Exp(-dt * 1.2f); day.volume = Mathf.Lerp(day.volume, v * (1f - n), k); night.volume = Mathf.Lerp(night.volume, v * n, k);
         }
 
