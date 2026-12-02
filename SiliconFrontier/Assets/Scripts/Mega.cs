@@ -61,9 +61,9 @@ namespace SF
         // dominance draws regulators: fines, a lower platform fee, a shrinking footprint and a freeze on takeovers
         public static void Regulate(GameState s, Competitor c, float annualRevenue)
         {
-            var a = c.ai; a.pressure += Mathf.Max(0, c.share - .2f) * 3f;   // real antitrust cases take years to build
+            var a = c.ai; a.pressure += Mathf.Max(0, c.share - .2f) * 3f + Net.PetitionPush(s, c.id);   // petitions from the crowd add to the regulators' file   // real antitrust cases take years to build
             if (a.pressure < 10f) return;
-            a.pressure = 0; a.cases++; float fine = .04f * annualRevenue; c.cash -= fine; float old = a.feeRate; a.feeRate = Mathf.Max(.04f, a.feeRate * .75f); a.blockUntil = Game.Month + 18; c.reach *= .88f;
+            a.pressure = 0; a.cases++; Net.Shock(s, c.id, -.3f); float fine = .04f * annualRevenue; c.cash -= fine; float old = a.feeRate; a.feeRate = Mathf.Max(.04f, a.feeRate * .75f); a.blockUntil = Game.Month + 18; c.reach *= .88f;
             Pulse.News("Regulators fined " + c.name + " " + Game.Money(fine) + " for abusing its dominance, cut its platform fee from " + Mathf.Round(old * 100) + "% to " + Mathf.Round(a.feeRate * 100) + "% and froze its acquisitions for 18 months.");
             Game.Say("Antitrust ruling against " + c.name + ": platform fee now " + Mathf.Round(a.feeRate * 100) + "%");
         }

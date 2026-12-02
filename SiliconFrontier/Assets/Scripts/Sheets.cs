@@ -110,7 +110,7 @@ namespace SF
                     Small(cd, "Defect risk " + (p.defects > .1f ? "HIGH" : p.defects > .05f ? "MEDIUM" : "LOW") + " · QA " + p.qaRounds + "/3");
                     var b = HRow(cd, 76); W.TextBtn(b, "QA " + Game.Money(Game.QaCost(p)), U.Ghost(.2f), 76, () => Err(Game.RunQA(pp)), 24, p.qaRounds < 3); W.TextBtn(b, "LAUNCH", U.Good, 76, () => Designers.LaunchDialog(pp), 30); break;
                 case PState.OnMarket:
-                    Small(cd, N(p.lastSold) + " sold · " + Game.Money(p.lastRevenue) + " · stock " + N(p.inventory));
+                    Small(cd, N(p.lastSold) + " sold · " + Game.Money(p.lastRevenue) + " · stock " + N(p.inventory) + (p.rating > 0 ? " · " + p.rating.ToString("0.0") + " stars (" + N(p.nrev) + ")" : ""));
                     if (p.shortfall > 1) U.T(cd, "FACTORY FULL: sales are being lost", 24, U.Bad, TextAnchor.MiddleLeft, FontStyle.Bold);
                     W.Stepper(cd, "Price", () => "$" + pp.price.ToString("0"), () => pp.price / Mathf.Max(1, Calc.PriceRef(pp.cat, 3)), () => pp.price = Mathf.Max(1, Mathf.Round(pp.price * .97f)), () => pp.price = Mathf.Round(pp.price * 1.03f + 1), null, W.Yellow, 170);
                     var ac = HRow(cd, 76, 10);
@@ -335,6 +335,11 @@ namespace SF
         {
             var S = Game.S; Title(c, "TECHPULSE community");
             W.Stat(c, "Sentiment", (S.sentiment + 1f) / 2f, (S.sentiment >= 0 ? "+" : "") + (S.sentiment * 100).ToString("0"), S.sentiment >= 0 ? U.Good : U.Bad);
+            float ovr = Net.Overall(S, -1); if (ovr > 0) W.Stat(c, "Overall rating", ovr / 5f, ovr.ToString("0.0") + " / 5", ovr >= 3.5f ? U.Good : ovr >= 2.5f ? U.Warn : U.Bad);
+            var om = Net.Mood(S, -1); var oc = Card(c, -1, .12f); W.Label(oc, "PUBLIC OPINION · POWER x" + S.net.power.ToString("0.0") + (S.net.hot.Length > 0 ? " · HOT: " + S.net.hot.ToUpper() : ""), 22);
+            for (int i = 0; i < 8; i++) { float v = Mathf.Clamp(om.p[i] * S.net.power, -1f, 1f); W.Stat(oc, Net.Persona[i], (v + 1f) / 2f, (v >= 0 ? "+" : "") + (v * 100).ToString("0"), v >= 0 ? U.Good : U.Bad); }
+            foreach (var cp in S.net.camps.Where(x => x.owner == -1 || x.kind != 2).Take(6)) Small(oc, Net.CampName[cp.kind] + " vs " + Net.Who(S, cp.owner) + " · " + (cp.strength * 100).ToString("0") + "% · " + cp.left + " mo: " + cp.reason, cp.kind == 0 || cp.kind == 2 ? U.Bad : U.Good);
+            var er = HRow(oc, 64); W.TextBtn(er, "OPEN AMA", U.Accent, 60, () => Err(Net.Engage(S, 0)), 22, true, U.OnAccent); W.TextBtn(er, "PUBLIC APOLOGY", U.Good, 60, () => Err(Net.Engage(S, 1)), 22);
             Small(c, "Reviews and comments come from your real launches, prices, stock and recalls. Sentiment moves brand each month.");
             foreach (var p in S.products.Where(x => !x.reviewed && x.state != (int)PState.Developing && x.state != (int)PState.Retired && x.seeded == 0).ToList())
             {
@@ -493,6 +498,14 @@ namespace SF
             W.TextBtn(gr, "REQUESTS: " + (Gemini.MonthlyCap == 0 ? "UNLIMITED" : Gemini.MonthlyCap + "/MO"), U.Ghost(.2f), 60, () => { Gemini.MonthlyCap = Gemini.MonthlyCap == 0 ? 10 : Gemini.MonthlyCap >= 100 ? 0 : Gemini.MonthlyCap * 2; UIM.RebuildTop(); }, 20);
             W.TextBtn(gr, "TEST CONNECTION", U.Accent, 60, () => Gemini.Ask("Reply with the single word OK.", t => UIM.Toast(t != null ? "Gemini replied: " + t : "Gemini error: " + Gemini.LastError), 20), 20, Gemini.Key.Length > 10, U.OnAccent);
             W.TextBtn(gr, "CLEAR KEY", U.Bad, 60, () => { Gemini.Key = ""; UIM.RebuildTop(); }, 20, Gemini.Key.Length > 10);
+            var nc = Card(c, -1, .12f); W.Label(nc, "NETIZENS (SECOND KEY)", 24); Small(nc, "A separate Gemini key lets the TECHPULSE crowd decide what to be angry or excited about. It is independent of the key above.");
+            var kin2 = U.Input(nc, "", v => { if (v.Length > 10) Gemini.Key2 = v; }, 26); kin2.contentType = InputField.ContentType.Password; kin2.text = ""; kin2.ForceLabelUpdate();
+            Small(nc, Gemini.Key2.Length > 10 ? "Key 2 saved (" + Gemini.Key2.Length + " characters) · requests per month: " + (Gemini.CapOf(1) == 0 ? "unlimited" : Gemini.CapOf(1).ToString()) : "No second key: the crowd follows built-in rules.", Gemini.Key2.Length > 10 ? U.Good : U.Warn);
+            W.TextBtn(nc, Gemini.NetizensOn ? "NETIZENS = GEMINI: ON" : "NETIZENS = GEMINI: OFF (RULES)", Gemini.NetizensOn ? U.Good : U.Ghost(.2f), 60, () => { Gemini.NetizensOn = !Gemini.NetizensOn; UIM.RebuildTop(); }, 20);
+            var nr = HRow(nc, 64);
+            W.TextBtn(nr, "REQUESTS: " + (Gemini.CapOf(1) == 0 ? "UNLIMITED" : Gemini.CapOf(1) + "/MO"), U.Ghost(.2f), 60, () => { int v = Gemini.CapOf(1); Gemini.SetCap(1, v == 0 ? 10 : v >= 100 ? 0 : v * 2); UIM.RebuildTop(); }, 20);
+            W.TextBtn(nr, "TEST KEY 2", U.Accent, 60, () => Gemini.Ask("Reply with the single word OK.", t => UIM.Toast(t != null ? "Key 2 replied: " + t : "Key 2 error: " + Gemini.LastError), 20, 1), 20, Gemini.Key2.Length > 10, U.OnAccent);
+            W.TextBtn(nr, "CLEAR KEY 2", U.Bad, 60, () => { Gemini.Key2 = ""; UIM.RebuildTop(); }, 20, Gemini.Key2.Length > 10);
             var cd = Card(c, -1, .1f); Small(cd, "Silicon Frontier: Tech Empire"); U.T(cd, "\"Technology should be created by the player's decisions, not merely unlocked from a predefined list.\"", 24, W.White, TextAnchor.UpperLeft, FontStyle.Italic);
         }
     }

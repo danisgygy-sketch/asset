@@ -69,9 +69,10 @@ namespace SF
                 foreach (int cat in Market.CoveredBy(c))
                 {
                     var cur = c.products.Find(x => x.cat == cat); int life = new[] { 24, 16, 14, 20, 22 }[a];
+                    if (cur != null && Game.Month - cur.launchMonth >= life - 4) Net.Leak(s, c, cur, r);
                     if (cur != null && Game.Month - cur.launchMonth <= life + r.Next(-3, 4)) continue; float dev = Defs.C[cat].devCost * .35f; if (c.cash < dev * 2) continue;
                     c.cash -= dev; bool flop = r.NextDouble() < Risk[a]; var np = Market.Design(s, c, cat, r, flop ? (r.NextDouble() < .5 ? -.28f : .28f) : 0f, flop ? .14f : .03f); c.products.Remove(cur); c.products.Add(np);
-                    if (flop && Game.Month > 3) Say(c.name + " launched " + np.name + " with a questionable strategy.");
+                    if (flop && Game.Month > 3) { Say(c.name + " launched " + np.name + " with a questionable strategy."); Net.Shock(s, c.id, -.2f); }
                 }
                 // balance sheet: borrow against revenue; no bailouts, three months underwater means bankruptcy
                 if (c.cash < 0) { float line = Mathf.Max(0, 2.5f * rev + 500000f - c.debt), b = Mathf.Clamp(-c.cash + 200000f, 0, line); c.cash += b; c.debt += b; }

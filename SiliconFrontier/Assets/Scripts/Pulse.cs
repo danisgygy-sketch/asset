@@ -14,6 +14,7 @@ namespace SF
         static readonly float[] Reach = { .8f, 1f, .6f, .5f };
         const float SeedCost = 40000f;
 
+        public static void AddPost(GameState s, Post p) { Add(s, p); }
         static void Add(GameState s, Post p) { p.id = s.nextId++; p.month = Game.Month; s.feed.Insert(0, p); if (s.feed.Count > 120) s.feed.RemoveAt(120); }
         static readonly string[] Handles = { "bytehound", "nina_builds", "gearhead42", "mobilemike", "ssd_sam", "lowpoly_lena" };
         // community voice reacting to a real simulation event (persona = audience segment)
@@ -81,7 +82,7 @@ namespace SF
             s.sentiment = Mathf.Clamp(s.sentiment + tone * .08f, -1f, 1f);
         }
 
-        public static void Recall(Product p) { Comment(Game.S, p, 0, -.9f, "Recall! My " + p.name + " is defective. Support has been useless."); Game.S.sentiment = Mathf.Clamp(Game.S.sentiment - .2f, -1f, 1f); }
+        public static void Recall(Product p) { Net.Shock(Game.S, -1, -.5f); Comment(Game.S, p, 0, -.9f, "Recall! My " + p.name + " is defective. Support has been useless."); Game.S.sentiment = Mathf.Clamp(Game.S.sentiment - .2f, -1f, 1f); }
 
         // responses: 0 = apologise / fix (costs), 1 = public statement (free, weaker)
         public static string Respond(Post f, int opt)

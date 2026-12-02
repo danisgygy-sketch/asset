@@ -303,7 +303,7 @@ namespace SF
                 {
                     float cost = p.inventory * p.st.cost * .3f + .1f * p.devCost; S.cash -= cost; recall += cost; S.rep = Mathf.Max(0, S.rep - 8); p.defects = 0; Pulse.Recall(p); Say("RECALL: " + p.name + " had defects. Cost " + Money(cost) + ", reputation -8");
                 }
-            Pulse.Month(S, r); Gemini.NewMonth();
+            Pulse.Month(S, r); Gemini.NewMonth(); Net.Month(S, r);
             float aiRev, aiCost; Ai.Month(S, r, out aiRev, out aiCost); S.cash += aiRev; rep.revenue += aiRev;
             // costs
             foreach (var e in S.staff) rep.salaries += e.salary;

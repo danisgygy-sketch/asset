@@ -150,6 +150,13 @@ namespace SF.Tools
             foreach (int cat in new[] { 6, 7 }) S.products.Add(new Product { id = S.nextId++, name = "d" + cat, cat = cat, state = (int)PState.OnMarket, parts = new[] { new PartRef { pid = osG.id } } }); S.comps[0].osLicense = true; S.comps[1].osLicense = true; S.me.users[1] = 3e5f;
             Check(Goals.Status(S)[6] && Goals.Status(S)[7], "independence and stage 4 complete the final goal"); Goals.Check(S); Goals.Check(S); Check(won && S.won, "victory fires");
             S = New(28); S.mode = 1; S.cash = -5e6f; Step(6); Check(!S.gameOver, "sandbox has no bankruptcy"); S = New(29); S.cash = -5e7f; for (int d = 0; d < 30 * 8 && !S.gameOver; d++) { if (S.cash > -5e7f) S.cash = -5e7f; if (S.pendingEvent >= 0) Events.Choose(S, S.pendingEvent, 0); Game.AdvanceDay(); } Check(S.gameOver, "career still ends in bankruptcy");
+            // 21. netizens: ratings, boycotts, hostile plans, two independent keys, save/load
+            S = New(30); Step(2); var mine = new Product { id = S.nextId++, name = "RateMe", cat = 0, state = (int)PState.OnMarket, lastSold = 5000, lastRevenue = 1e6f, price = 99, defects = 0 }; S.products.Add(mine); Net.Month(S, new System.Random(1));
+            Check(mine.rating >= 1f && mine.rating <= 5f, "products get a star rating"); float bAp = Net.Appeal(S, -1); Net.Shock(S, -1, -1f); for (int m = 0; m < 3; m++) Net.Month(S, new System.Random(m)); Check(Net.Appeal(S, -1) < bAp, "a scandal lowers the crowd's appeal");
+            var nhost = Net.ParsePlan("noise {\"hot\":\"x\",\"moods\":[{\"owner\":99,\"persona\":9,\"delta\":50},{\"owner\":-1,\"persona\":0,\"delta\":9e9}],\"campaign\":{\"kind\":2,\"owner\":-1,\"strength\":7}} tail"); Check(nhost != null && Net.ParsePlan("garbage") == null, "plans parse or fail cleanly");
+            float nbefore = Net.Mood(S, -1).p[0]; Net.ApplyPlan(S, nhost); Check(Mathf.Abs(Net.Mood(S, -1).p[0] - nbefore) <= .31f && !S.net.camps.Any(x => x.kind == 2 && x.owner == -1), "nhost plans are clamped and refused"); Sane(S);
+            string k1 = Gemini.Key, k2 = Gemini.Key2; Gemini.Key = "k0k0k0k0k0k0"; Gemini.Key2 = ""; Check(Gemini.Ready(0) && !Gemini.Ready(1), "the two keys are independent"); Gemini.Key = k1; Gemini.Key2 = k2;
+            S.net.camps.Add(new Campaign { kind = 0, owner = -1, left = 3, strength = .5f, reason = "t" }); string js = JsonUtility.ToJson(S); var L2 = JsonUtility.FromJson<GameState>(js); Check(L2.net.camps.Count == S.net.camps.Count && L2.net.moods.Count == S.net.moods.Count && Mathf.Abs(L2.products.Find(x => x.id == mine.id).rating - mine.rating) < 1e-4f, "netizen state and ratings survive saving");
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

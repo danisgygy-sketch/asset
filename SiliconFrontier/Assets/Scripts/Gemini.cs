@@ -12,17 +12,23 @@ namespace SF
     public static class Gemini
     {
         const string KeyPref = "sf_gemini_key", ModelPref = "sf_gemini_model", CapPref = "sf_gemini_cap";
-        public static string LastError = ""; public static bool Busy; static int used;
+        // two independent connections, each with its own API key, request budget and queue: channel 0 is the Gulugulu CEO and the advisor, channel 1 is the netizens of TECHPULSE
+        public static string LastError = ""; static readonly bool[] busy = new bool[2]; static readonly int[] used = new int[2]; public static bool Busy { get { return busy[0]; } }
         [Serializable] class GPart { public string text; } [Serializable] class GContent { public GPart[] parts; } [Serializable] class GCand { public GContent content; } [Serializable] class GResp { public GCand[] candidates; }
 
         static string Get(string k, string d) { try { return PlayerPrefs.GetString(k, d); } catch { return d; } }
         static void Set(string k, string v) { try { PlayerPrefs.SetString(k, v); PlayerPrefs.Save(); } catch { } }
         public static string Key { get { return Get(KeyPref, ""); } set { Set(KeyPref, (value ?? "").Trim()); } }
+        public static string Key2 { get { return Get(KeyPref + "2", ""); } set { Set(KeyPref + "2", (value ?? "").Trim()); } }
+        public static string KeyOf(int ch) { return ch == 1 ? Key2 : Key; }
+        public static int CapOf(int ch) { int v; return int.TryParse(Get(CapPref + (ch == 1 ? "2" : ""), "30"), out v) ? v : 30; }
+        public static void SetCap(int ch, int v) { Set(CapPref + (ch == 1 ? "2" : ""), Mathf.Max(0, v).ToString()); }
+        public static bool NetizensOn { get { return Get("sf_gemini_net", "1") == "1"; } set { Set("sf_gemini_net", value ? "1" : "0"); } }   // let Gemini voice the netizens
         public static string Model { get { return Get(ModelPref, "gemini-2.5-flash"); } set { Set(ModelPref, string.IsNullOrWhiteSpace(value) ? "gemini-2.5-flash" : value.Trim()); } }
         public static int MonthlyCap { get { int v; return int.TryParse(Get(CapPref, "30"), out v) ? v : 30; } set { Set(CapPref, Mathf.Max(0, value).ToString()); } }   // cost guard on requests per game month; 0 = no limit
         public static bool RivalsOn { get { return Get("sf_gemini_rivals", "1") == "1"; } set { Set("sf_gemini_rivals", value ? "1" : "0"); } }   // let Gemini act as the rival CEOs
-        public static bool Ready() { return !Busy && Key.Length > 10 && (MonthlyCap == 0 || used < MonthlyCap); }
-        public static void NewMonth() { used = 0; }
+        public static bool Ready(int ch = 0) { return !busy[ch] && KeyOf(ch).Length > 10 && (CapOf(ch) == 0 || used[ch] < CapOf(ch)); }
+        public static void NewMonth() { used[0] = used[1] = 0; }
 
         public static string Esc(string s)
         {
@@ -37,29 +43,29 @@ namespace SF
         }
 
         // done(null) on any failure: the caller keeps its offline text
-        public static void Ask(string prompt, Action<string> done, int maxTokens = 300)
+        public static void Ask(string prompt, Action<string> done, int maxTokens = 300, int ch = 0)
         {
-            if (!Ready() || Boot.Host == null) { done(null); return; }
-            Busy = true; used++; Boot.Host.StartCoroutine(Request(prompt, done, maxTokens));
+            if (!Ready(ch) || Boot.Host == null) { done(null); return; }
+            busy[ch] = true; used[ch]++; Boot.Host.StartCoroutine(Request(prompt, done, maxTokens, ch));
         }
-        static IEnumerator Request(string prompt, Action<string> done, int maxTokens)
+        static IEnumerator Request(string prompt, Action<string> done, int maxTokens, int ch)
         {
             string text = null;
             using (var rq = new UnityWebRequest("https://generativelanguage.googleapis.com/v1beta/models/" + UnityWebRequest.EscapeURL(Model) + ":generateContent", "POST"))
             {
                 rq.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(BuildBody(prompt, maxTokens))); rq.downloadHandler = new DownloadHandlerBuffer();
-                rq.SetRequestHeader("Content-Type", "application/json"); rq.SetRequestHeader("x-goog-api-key", Key); rq.timeout = 20;
+                rq.SetRequestHeader("Content-Type", "application/json"); rq.SetRequestHeader("x-goog-api-key", KeyOf(ch)); rq.timeout = 20;
                 yield return rq.SendWebRequest();
                 if (rq.result == UnityWebRequest.Result.Success) { text = ParseText(rq.downloadHandler.text); LastError = text == null ? "Empty reply" : ""; } else LastError = rq.responseCode + " " + rq.error;   // the key is never logged
             }
-            Busy = false; done(text != null ? text.Trim() : null);
+            busy[ch] = false; done(text != null ? text.Trim() : null);
         }
 
         // reword a community comment so it sounds like a person, keeping every fact
         public static void Flavor(Post post, string persona)
         {
-            if (!Ready()) return;
-            Ask("Rewrite this as one short, natural comment from a " + persona + " on a tech forum. Keep every number and company name exactly. Max 30 words. Output only the comment.\n\n" + post.text, t => { if (!string.IsNullOrEmpty(t) && t.Length < 400) { post.text = t.Trim('"', ' ', '\n'); Game.Notify(); } }, 120);
+            if (!Ready(1)) return;
+            Ask("Rewrite this as one short, natural comment from a " + persona + " on a tech forum. Keep every number and company name exactly. Max 30 words. Output only the comment.\n\n" + post.text, t => { if (!string.IsNullOrEmpty(t) && t.Length < 400) { post.text = t.Trim('"', ' ', '\n'); Game.Notify(); } }, 120, 1);
         }
 
         // compact, privacy-light state summary (no company name) for the advisor

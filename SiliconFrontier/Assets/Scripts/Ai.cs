@@ -583,7 +583,7 @@ namespace SF
             for (int k = 0; k < 3; k++)
             {
                 float dev = k == 1 ? ((m.strategy >= 4 || m.api ? 1f : .35f) * (m.devTools ? 1.25f : 1f)) : 1f;
-                ap[k] = Mathf.Pow(q, 3f) * T[k] * dev * Ease[m.strategy] * lim * brand * Coverage(s, id, m.avail, k, lat) * rel / (1f + Mathf.Pow(m.price * PriceMul[k] / PriceRef[k], 1.6f)) * AudM[m.audience][k] * (1f + (FocusM[m.mFocus][k] - 1f) * (s.aiw.wave[FocusWave[m.mFocus]] ? 1f : .3f));
+                ap[k] = Mathf.Pow(q, 3f) * T[k] * dev * Ease[m.strategy] * lim * brand * Mathf.Exp(Net.Appeal(s, Own(id))) * Coverage(s, id, m.avail, k, lat) * rel / (1f + Mathf.Pow(m.price * PriceMul[k] / PriceRef[k], 1.6f)) * AudM[m.audience][k] * (1f + (FocusM[m.mFocus][k] - 1f) * (s.aiw.wave[FocusWave[m.mFocus]] ? 1f : .3f));
             }
             return ap;
         }
