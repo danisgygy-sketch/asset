@@ -257,6 +257,7 @@ namespace SF
             if (S == null || S.gameOver || S.pendingEvent >= 0) return;
             S.day++;
             if (S.day % 30 == 0) MonthStep();
+            if (S.day % 15 == 0) Ai.Gulugulu(S);   // the CEO acts twice a month
         }
 
         static void MonthStep()
@@ -404,7 +405,7 @@ namespace SF
         public static bool HasSave() { return File.Exists(SavePath); }
         public static bool Load()
         {
-            try { var g = JsonUtility.FromJson<GameState>(File.ReadAllText(SavePath)); if (g == null || g.techs.Count == 0) return false; S = g; counter = 0; foreach (var c in S.comps) if (c.cash == 0 && c.cap == 0 && c.status == 0) Corp.InitFinance(c, 20e6f); return true; }
+            try { var g = JsonUtility.FromJson<GameState>(File.ReadAllText(SavePath)); if (g == null || g.techs.Count == 0) return false; S = g; counter = 0; foreach (var c in S.comps) if (c.cash == 0 && c.cap == 0 && c.status == 0) Corp.InitFinance(c, 20e6f); if (!S.comps.Exists(c => c.mega)) Market.AddMega(S, Rng()); return true; }
             catch (Exception e) { Debug.LogWarning("Load failed: " + e.Message); return false; }
         }
         public static void DeleteSave() { try { if (File.Exists(SavePath)) File.Delete(SavePath); } catch { } }

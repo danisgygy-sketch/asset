@@ -27,7 +27,7 @@ namespace SF
                 case 0: prog = c.rev / Mathf.Max(1, live.Max(x => x.rev)); return "Become the largest company by revenue";
                 case 1: { float a = c.products.Count == 0 ? 0 : c.products.Average(p => p.st.cost > 0 ? p.price / p.st.cost : 0); prog = Mathf.Clamp01((a - 1.1f) / .6f); return "Sustain 60% gross margins on every flagship"; }
                 case 2: { int n = 0; for (int d = 0; d < 8; d++) if (live.All(x => x.lvl[d] <= c.lvl[d] + .001f)) n++; prog = n / 4f; return "Lead the industry in 4 technology fields"; }
-                case 3: prog = Mathf.Clamp01(c.lvl.Sum() / 20f); return "Reach total technology level 20";
+                case 3: if (c.mega) { int lead = 0; for (int cat = 0; cat < 9; cat++) if (c.products.Any(p => p.cat == cat) && s.comps.Where(Alive).All(x => x == c || x.products.Where(p => p.cat == cat).Sum(p => p.lastSold) <= c.products.Where(p => p.cat == cat).Sum(p => p.lastSold))) lead++; prog = lead / 9f; return "Lead the market in every sector"; } prog = Mathf.Clamp01(c.lvl.Sum() / 20f); return "Reach total technology level 20";
                 default: { float b = 0, m = 0; for (int d = 0; d < 8; d++) { b += live.Max(x => x.lvl[d]); m += c.lvl[d]; } prog = b > 0 ? m / b : 0; return "Match the technology leaders"; }
             }
         }
@@ -45,7 +45,7 @@ namespace SF
                 float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * c.ai.mkMul * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
                 float profit = rev - cogs - opex - rd - mk - interest; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? rev / tot : 0;
                 // R&D: funded research moves technology; Fast Followers close the gap to the leaders (rivals and the player) instead
-                float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f) * (1f - .5f * Mathf.Min(1f, Ai.ShareOf(s, c)));   // AI programmes crowd out other R&D
+                float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f) * (1f - .5f * Mathf.Min(1f, Ai.ShareOf(s, c))) * (c.mega ? .55f : 1f);   // AI programmes crowd out other R&D
                 for (int i = 0; i < 2; i++) { int d = PickDomain(c, a, r); c.lvl[d] += k * (.5f + (float)r.NextDouble()) / (1f + .12f * c.lvl[d]); }
                 if (a == 4) for (int d = 0; d < 8; d++) { float best = Mathf.Max(Research.Frontier(s, d, (int)P.Perf), s.comps.Where(x => Alive(x) && x != c).Select(x => x.lvl[d]).DefaultIfEmpty(0).Max()); if (best > c.lvl[d]) c.lvl[d] += .03f * (best * .95f - c.lvl[d]); }
                 if (c.partner >= 0) { var o = s.comps.Find(x => x.id == c.partner); if (o != null && Alive(o)) for (int d = 0; d < 8; d++) c.lvl[d] += .02f * (o.lvl[d] - c.lvl[d]); else c.partner = -1; }
@@ -61,9 +61,9 @@ namespace SF
                 }
                 // strategy adaptation: cut R&D when bleeding, expand when capacity-bound and cash rich
                 if (profit < -.02f * rev) { c.loss++; if (c.loss >= 3) c.rdMul = Mathf.Max(.4f, c.rdMul * .85f); if (c.loss >= 4 && c.products.Count > 3) { var w = c.products.OrderBy(x => x.lastSold * x.price).First(); c.products.Remove(w); c.loss = 2; Say(c.name + " restructured and discontinued " + w.name + "."); } } else { c.loss = 0; c.rdMul = Mathf.Min(1.2f, c.rdMul * 1.02f); }
-                if (util >= .97f && c.cash > 6 * Opex(c)) { float add = c.cap * .12f; c.cash -= add * 25f; c.cap += add; }
+                if (need > c.cap * .85f && c.cash > 6 * Opex(c)) { float add = c.cap * .12f; c.cash -= add * 25f; c.cap += add; }
                 // new products: refresh stale lines if affordable; the risky personalities sometimes misjudge the market
-                foreach (int cat in Market.CoveredBy(a))
+                foreach (int cat in Market.CoveredBy(c))
                 {
                     var cur = c.products.Find(x => x.cat == cat); int life = new[] { 24, 16, 14, 20, 22 }[a];
                     if (cur != null && Game.Month - cur.launchMonth <= life + r.Next(-3, 4)) continue; float dev = Defs.C[cat].devCost * .35f; if (c.cash < dev * 2) continue;
@@ -92,6 +92,19 @@ namespace SF
             else Say(c.name + " went bankrupt and was liquidated.");
         }
 
+        // an acquisition ordered by a CEO (rules or Gemini): same economics as the yearly M&A, validated here
+        public static string Takeover(GameState s, Competitor buyer, int targetId)
+        {
+            if (targetId < 0 || targetId >= s.comps.Count) return "No such company"; var t = s.comps[targetId]; if (t == buyer || t.mega || !Alive(t) || !Alive(buyer)) return "Not a valid target";
+            float price = 5f * Mathf.Max(t.rev, 1e6f); if (buyer.cash < price * 2f) return "Not enough cash"; Acquire(s, buyer, t, price); t.status = 2; t.endMonth = Game.Month; t.products.Clear(); Say(buyer.name + " acquired " + t.name + " for " + Game.Money(price) + "."); return null;
+        }
+        // an out-of-cycle product push into one sector
+        public static bool Push(GameState s, Competitor c, int cat, System.Random r)
+        {
+            if (cat < 0 || cat > 8 || !Alive(c)) return false; float dev = Defs.C[cat].devCost * .5f; if (c.cash < dev * 3f) return false; var cur = c.products.Find(x => x.cat == cat); c.cash -= dev;
+            var np = Market.Design(s, c, cat, r, .15f, .02f); np.launchMonth = Game.Month; c.products.Remove(cur); c.products.Add(np); Say(c.name + " launched " + np.name + " in a push into " + Defs.C[cat].name + "."); return true;
+        }
+
         static void Acquire(GameState s, Competitor buyer, Competitor target, float price)
         {
             Ai.Absorb(buyer, target); buyer.cash -= price; for (int d = 0; d < 8; d++) buyer.lvl[d] = Mathf.Max(buyer.lvl[d], .85f * target.lvl[d]); buyer.reach = Mathf.Min(.5f, buyer.reach + target.reach * .35f); buyer.cap += target.cap * .3f;
@@ -107,7 +120,7 @@ namespace SF
             // M&A: a cash-rich company buys a weak rival; talent poaching moves know-how
             if (live.Count > 3 && r.NextDouble() < .35)
             {
-                var buyer = live.OrderByDescending(x => x.cash).First(); var target = live.Where(x => x != buyer && (x.profit < 0 || x.share < .02f)).OrderBy(x => x.share).FirstOrDefault(); float price = 4f * Mathf.Max(target != null ? target.rev : 0, 1e6f);
+                var buyer = live.OrderByDescending(x => x.cash).First(); var target = live.Where(x => x != buyer && !x.mega && (x.profit < 0 || x.share < .02f)).OrderBy(x => x.share).FirstOrDefault(); float price = 4f * Mathf.Max(target != null ? target.rev : 0, 1e6f);
                 if (target != null && buyer.cash > price * 2f) { Acquire(s, buyer, target, price); target.status = 2; target.endMonth = Game.Month; target.products.Clear(); Say(buyer.name + " acquired " + target.name + " for " + Game.Money(price) + "."); }
             }
             live = s.comps.Where(Alive).ToList();

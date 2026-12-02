@@ -17,6 +17,17 @@ namespace SF
             new[] { 1f, 1f, 1f, 1f, 1f, 1f }, new[] { 1.1f, 1.3f, .9f, .9f, 1f, 1.2f } };
 
         public static int[] CoveredBy(int arch) { return Covers[Mathf.Clamp(arch, 0, 4)]; }
+        static readonly int[] AllCats = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+        public static int[] CoveredBy(Competitor c) { return c.mega ? AllCats : Covers[Mathf.Clamp(c.arch, 0, 4)]; }   // the multinational is in every sector
+        // Gulugulu Corporation: a multinational with enormous resources in nearly every sector; its CEO is Gemini (or its offline rules)
+        public static Competitor AddMega(GameState s, System.Random r)
+        {
+            var c = new Competitor { id = s.comps.Count, name = "Gulugulu Corporation", arch = 3, mega = true, reach = .05f, bornMonth = s.day / 30 };
+            for (int d = 0; d < 8; d++) c.lvl[d] = .35f + .2f * (float)r.NextDouble(); for (int p = 0; p < 6; p++) c.bias[p] = 1f;
+            Corp.InitFinance(c, 4e9f); Ai.Init(c, r, false); c.ai.eff = .6f; s.comps.Add(c);
+            foreach (int cat in CoveredBy(c)) { var p = Design(s, c, cat, r); p.launchMonth = -r.Next(0, 10); c.products.Add(p); }
+            return c;
+        }
 
         public static float Q(float num, float den) { return Mathf.Log(Mathf.Max(.01f, num) / Mathf.Max(.01f, den)); }
 
@@ -108,6 +119,7 @@ namespace SF
             s.osBase[0] *= .99f;
         }
 
+        public static float PlayerShareTotal(GameState s) { float tot = 0, mine = 0; for (int cat = 0; cat < 9; cat++) foreach (var q in InCat(s, cat, null)) { tot += q.lastSold; if (q.owner < 0) mine += q.lastSold; } return tot > 0 ? mine / tot : 0; }
         public static float ShareOf(GameState s, int cat, Product p)
         {
             float tot = 0, mine = 0;
@@ -128,6 +140,7 @@ namespace SF
                 s.comps.Add(c);
                 foreach (int cat in Covers[i]) { var p = Design(s, c, cat, r); p.launchMonth = -r.Next(0, 10); c.products.Add(p); }
             }
+            AddMega(s, r);
         }
 
         static float Tiered(Field f, float tier)

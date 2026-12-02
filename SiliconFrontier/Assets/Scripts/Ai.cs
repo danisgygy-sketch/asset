@@ -15,7 +15,7 @@ namespace SF
         public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
         public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
-        public int openMask; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+        public int openMask, decisions, planUntil; public string plan = ""; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
 
     [Serializable] public class AiWorld
@@ -68,7 +68,7 @@ namespace SF
         static float Cash(GameState s, int id) { return id < 0 ? s.cash : s.comps[id % 1000].cash; }
         static IEnumerable<int> Ids(GameState s) { yield return -1; foreach (var c in s.comps) if (Corp.Alive(c)) yield return c.id; }
         public static void Init(Competitor c, System.Random r, bool startup) { c.ai.eff = startup ? .9f + 1.3f * (float)r.NextDouble() : .75f + .9f * (float)r.NextDouble(); c.ai.path = r.Next(3); c.ai.startup = startup; }
-        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f) * c.ai.shareMul; }
+        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f) * c.ai.shareMul * (c.mega ? .12f : 1f); }   // the multinational spreads its R&D over nine sectors
         static float Hype(GameState s) { return s.aiw.revolution ? .3f + .7f * s.aiw.hype : .1f; }
 
         static float Lv(GameState s, int id, Domain d, P p) { return id < 0 ? Research.Frontier(s, (int)d, (int)p) : s.comps[id % 1000].lvl[(int)d] * s.comps[id % 1000].bias[(int)p]; }
@@ -376,7 +376,7 @@ namespace SF
         // ---------- autonomous rival CEOs: the same decision format is produced by local rules or by Gemini ----------
         [Serializable] public class Decision
         {
-            public float ai_focus = -1, price_mult = -1, marketing = -1, model_price = -1; public int build_dc = -1, power_source = 0, cooling = 0, train_line = -1, strategy = -1, partner = -1; public string statement = "";
+            public float ai_focus = -1, price_mult = -1, marketing = -1, model_price = -1; public int build_dc = -1, power_source = 0, cooling = 0, train_line = -1, strategy = -1, partner = -1, acquire = -1, sector_push = -1, horizon_weeks = -1; public string statement = "", vision = "";
         }
         static bool Fin(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
         // validation lives here: whatever the source (rules, Gemini, a hostile reply), every value is clamped, whitelisted or ignored
@@ -396,9 +396,15 @@ namespace SF
             if (d.train_line >= 0 && d.train_line <= 3 && a.stage == 3 && a.lines.Count < 8 && c.cash > TrainCost(s, c.id) * 6f)
             { var ln = new AiCo { price = 20, strategy = 1, avail = 2, limit = .6f }; a.lines.Add(ln); RivalTrain(s, c, r, LineId(c.id, a.lines.Count), d.train_line); if (ln.trainLeft <= 0) a.lines.Remove(ln); else notes.Add("starts a " + Focus[d.train_line].ToLower() + " model"); }
             if (d.partner >= 0 && d.partner < s.comps.Count && d.partner != c.id && Corp.Alive(s.comps[d.partner]) && c.partner < 0 && s.comps[d.partner].partner < 0) { c.partner = d.partner; s.comps[d.partner].partner = c.id; notes.Add("partners with " + s.comps[d.partner].name); }
+            if (c.mega)
+            {
+                if (d.acquire >= 0) { var e = Corp.Takeover(s, c, d.acquire); if (e == null) notes.Add("acquires " + s.comps[d.acquire].name); }
+                if (d.sector_push >= 0 && Corp.Push(s, c, d.sector_push, r)) notes.Add("pushes into " + Defs.C[d.sector_push].name);
+                string vis = (d.vision ?? "").Replace("\n", " ").Trim(); if (vis.Length > 0) { if (vis.Length > 200) vis = vis.Substring(0, 200); a.plan = vis; a.planUntil = Game.Month + Mathf.Clamp(d.horizon_weeks < 0 ? 8 : d.horizon_weeks, 2, 26) / 4 + 1; }
+            }
             string st = (d.statement ?? "").Replace("\n", " ").Trim(); if (st.Length > 160) st = st.Substring(0, 160);
             a.lastDecision = Game.Month; a.lastSource = source; a.lastStatement = st.Length > 0 ? st : string.Join(", ", notes);
-            if (st.Length > 0 || notes.Count > 0) Pulse.News(c.name + (source == "Gemini" ? " (CEO): " : ": ") + (st.Length > 0 ? st : "decided to " + string.Join(", ", notes)) + ".");
+            if (st.Length > 0 || notes.Any(x => x.StartsWith("builds") || x.StartsWith("starts") || x.StartsWith("partners") || x.StartsWith("acquires") || x.StartsWith("pushes"))) Pulse.News(c.name + (source == "Gemini" ? " (CEO Gemini): " : ": ") + (st.Length > 0 ? st : "decided to " + string.Join(", ", notes)) + ".");
             return a.lastStatement;
         }
         // offline CEO: reads the same numbers and answers in the same format
@@ -410,7 +416,7 @@ namespace SF
             else { d.ai_focus = a.shareMul + (1f - a.shareMul) * .3f; d.price_mult = 1f + (a.priceMul - 1f) * .5f; d.marketing = 1f + (a.mkMul - 1f) * .5f; }
             if (w.revolution && a.stage == 3 && ar != 0 && r.NextDouble() < .2) d.train_line = !w.wave[1] ? 2 : !w.wave[2] ? 1 : 3;
             if (Need(s, c.id) > SiteMW(s, c.id) * .9f && r.NextDouble() < .5) { d.build_dc = new[] { 3, 0, 1, 0, 2 }[ar]; d.cooling = w.revolution ? 1 : 0; }
-            if (r.NextDouble() > .35) d.statement = "";   // not every decision is a press release
+            if (r.NextDouble() > .12) d.statement = "";   // not every decision is a press release
             return d;
         }
         static string RivalPrompt(GameState s, Competitor c)
@@ -432,13 +438,45 @@ namespace SF
         }
         static void Decide(GameState s, System.Random r)
         {
-            int m = Game.Month; var due = s.comps.Where(c => Corp.Alive(c) && m - c.ai.lastDecision >= 4 + c.id % 3).OrderBy(c => c.ai.lastDecision).ToList(); if (due.Count == 0) return;
-            bool gem = Gemini.RivalsOn && Gemini.Ready();
-            foreach (var c in due)
+            int m = Game.Month;
+            foreach (var c in s.comps.Where(c => Corp.Alive(c) && !c.mega && m - c.ai.lastDecision >= 4 + c.id % 3).ToList()) Apply(s, c, LocalDecision(s, c, r), "rules", r);
+        }
+
+        // ---------- Gulugulu Corporation: a multinational in nearly every sector, led by Gemini ----------
+        static float SectorShare(GameState s, Competitor c, int cat)
+        {
+            float tot = 0, own = 0; foreach (var p in Market.InCat(s, cat, null)) { tot += p.lastSold; if (p.owner == c.id) own += p.lastSold; } return tot > 0 ? own / tot : 0;
+        }
+        static Decision LocalMega(GameState s, Competitor c, System.Random r)
+        {
+            var d = LocalDecision(s, c, r); var a = c.ai; var w = s.aiw; var top = Top(s, c.id); int m = Game.Month;
+            if (m >= a.planUntil)   // the plan has run out: set a new direction
             {
-                if (gem) { gem = false; var cc = c; cc.ai.lastDecision = m; Gemini.Ask(RivalPrompt(s, cc), reply => { var d = ParseDecision(reply); var gs = Game.S; if (gs == null || cc.id >= gs.comps.Count || !Corp.Alive(cc)) return; Apply(gs, cc, d ?? LocalDecision(gs, cc, new System.Random(gs.seed ^ m ^ cc.id)), d != null ? "Gemini" : "rules", new System.Random(gs.seed ^ m ^ cc.id)); }, 350); }   // one Gemini CEO per month; the rest decide by rules
-                else Apply(s, c, LocalDecision(s, c, r), "rules", r);
+                int weak = -1; float lo = 9; for (int cat = 0; cat < 9; cat++) { float sh = SectorShare(s, c, cat); if (sh < lo && Defs.C[cat].demand > 0) { lo = sh; weak = cat; } }
+                d.horizon_weeks = 8; d.sector_push = weak >= 0 && r.NextDouble() < .6 ? weak : -1;
+                d.vision = !w.revolution ? "Build the strongest AI foundation across every Gulugulu product line" : top.stage < 3 ? "Ship the flagship Gulugulu model and own the AI platform" : s.sentiment > -2f && lo < .2f ? "Close the gap in " + (weak >= 0 ? Defs.C[weak].name : "our weakest sector") + " while scaling AI everywhere" : "Defend leadership and integrate AI into every product";
+                var prey = s.comps.Where(x => Corp.Alive(x) && !x.mega && x.ai.stage >= 1 && x.cash < c.cash * .05f).OrderByDescending(x => x.ai.valid).FirstOrDefault(); if (w.revolution && prey != null && r.NextDouble() < .15) d.acquire = prey.id;
+                d.statement = "Gulugulu plan: " + d.vision;
             }
+            return d;
+        }
+        static string MegaPrompt(GameState s, Competitor c)
+        {
+            var a = c.ai; var sb = new System.Text.StringBuilder();
+            sb.AppendLine("You are Gemini, the CEO of Gulugulu Corporation: a multinational with enormous resources and products in nearly every technology sector (chips, memory, storage, phones, laptops, operating systems, AI models, cloud). You act twice a month. Each turn you set the direction for the coming weeks, and your plan persists until your next turn, so stay consistent unless the situation changed.");
+            sb.AppendLine("Previous plan: " + (a.plan.Length > 0 ? a.plan + " (runs until " + Game.MonthStr(a.planUntil) + ")" : "none yet") + ". Your last statement: " + a.lastStatement);
+            sb.Append("Your market share by sector: "); for (int cat = 0; cat < 9; cat++) sb.Append(Defs.C[cat].name + " " + Mathf.Round(SectorShare(s, c, cat) * 100) + "%, "); sb.AppendLine();
+            sb.AppendLine("The player's company: share " + Mathf.Round(Market.PlayerShareTotal(s) * 100) + "% overall, AI stage " + s.me.stage + ", brand " + s.brand.ToString("0") + ".");
+            string rp = RivalPrompt(s, c); int nl = rp.IndexOf('\n'); sb.Append(rp.Substring(nl + 1));
+            sb.AppendLine(); sb.Append("Extra keys for you: vision (one sentence: the direction you are setting), horizon_weeks (2-26: how long this plan should stand), sector_push (0-8: category index to launch a stronger product in now: " + string.Join(", ", Enumerable.Range(0, 9).Select(i => i + "=" + Defs.C[i].name)) + "), acquire (index of a rival to buy if you can afford it).");
+            return sb.ToString();
+        }
+        // twice a month: Gemini reads the situation and plans; without a key (or when busy) the offline management rules plan instead
+        public static void Gulugulu(GameState s)
+        {
+            var c = s.comps.Find(x => x.mega); if (c == null || !Corp.Alive(c)) return; c.ai.decisions++; int m = Game.Month; var r = Game.Rng();
+            if (Gemini.RivalsOn && Gemini.Ready()) { var cc = c; Gemini.Ask(MegaPrompt(s, cc), reply => { var d = ParseDecision(reply); var gs = Game.S; if (gs == null || !Corp.Alive(cc)) return; var rr = new System.Random(gs.seed ^ gs.day ^ 77); Apply(gs, cc, d ?? LocalMega(gs, cc, rr), d != null ? "Gemini" : "rules", rr); }, 600); }
+            else Apply(s, c, LocalMega(s, c, r), "rules", r);
         }
 
         // ---------- monthly simulation ----------
@@ -511,8 +549,8 @@ namespace SF
                 else if (mdl.stage == 3)
                 {
                     float profit = mdl.rev - mdl.cost; mdl.loss = profit < 0 ? mdl.loss + 1 : 0;
-                    if (mdl.loss >= 6 && mdl.strategy < 2 && mdl.cost - mdl.rev > c.cash * .03f) { mdl.strategy = 2; mdl.price = 20; mdl.loss = 0; }
-                    else if (mdl.loss >= 12 && mdl.strategy != 5 && mdl.cost - mdl.rev > c.cash * .02f) { Sunset(s, lid); mdl.loss = 0; }
+                    if (mdl.loss >= 6 && mdl.strategy < 2 && (mdl.cost - mdl.rev > c.cash * .03f || mdl.cost - mdl.rev > c.rev * .2f)) { mdl.strategy = 2; mdl.price = 20; mdl.loss = 0; }
+                    else if (mdl.loss >= 12 && mdl.strategy != 5 && (mdl.cost - mdl.rev > c.cash * .02f || mdl.cost - mdl.rev > c.rev * .15f)) { Sunset(s, lid); mdl.loss = 0; }
                     else if (m - mdl.lastTrain >= 24 && mdl.trainLeft <= 0 && c.cash > TrainCost(s, c.id) * 4 && r.NextDouble() < .15) RivalTrain(s, c, r, lid);
                     if (w.wave[3] && !mdl.onDevice && c.products.Any(x => x.cat == (int)Cat.Phone || x.cat == (int)Cat.Laptop) && r.NextDouble() < .06) { mdl.onDevice = true; Pulse.News(c.name + " shipped an on-device edition of " + mdl.name + " for its phones and laptops."); }
                 }

@@ -15,7 +15,7 @@ namespace SF.Tools
 
         static GameState New(int seed) { Game.FixedSeed = seed; Game.NewGame("T", 0, 0, 1); var S = Game.S; S.cash = 5e7f; return S; }
         static void Step(int months) { for (int d = 0; d < 30 * months; d++) { Game.AdvanceDay(); var S = Game.S; if (S.pendingEvent >= 0) Events.Choose(S, S.pendingEvent, 0); if (S.gameOver) { S.gameOver = false; S.cash = 5e7f; S.negMonths = 0; } } }
-        static void Muzzle(GameState S) { foreach (var c in S.comps) c.ai.eff = 0; }
+        static void Muzzle(GameState S) { foreach (var c in S.comps) { c.ai.eff = 0; if (c.mega) { c.cash = 2e6f; c.ai.planUntil = 1 << 20; } } }   // the multinational is benched too: otherwise it buys the lab under test
         static void MakeReady(GameState S, int id)
         {
             var a = Ai.Get(S, id); a.inv[0] = 1.3f; a.inv[1] = 1.2f; a.inv[3] = 1.1f; a.inv[4] = 1.1f; a.units = 5; a.servers = 10; a.valid = 3;
@@ -37,8 +37,14 @@ namespace SF.Tools
             foreach (int seed in new[] { 11, 22, 33, 44, 55, 66 })
             {
                 var S = New(seed); S.cash = 1e12f; Step(120); Debug.Log("CALIB seed " + seed + " revolution month " + S.aiw.month + " by " + (S.aiw.pioneer == -9 ? "none" : Ai.Name(S, S.aiw.pioneer)) + " waves " + string.Join("", S.aiw.wave.Select(w => w ? "1" : "0")) + " shortage " + S.aiw.shortage.ToString("0.00") + " supply " + S.aiw.supply.ToString("0") + " dataUsed " + (S.aiw.dataUsed / 1e12f).ToString("0.0") + "T");
-                foreach (var h in S.aiw.history.Take(8)) Debug.Log("CALIB   " + h); Sane(S);
+                var mg = S.comps.First(x => x.mega); Debug.Log("CALIB   GULUGULU alive " + Corp.Alive(mg) + " cash " + Game.Money(mg.cash) + " rev " + Game.Money(mg.rev) + "/mo share " + (mg.share * 100).ToString("0") + "% stage " + mg.ai.stage + " decisions " + mg.ai.decisions + " plan: " + mg.ai.plan); foreach (var h in S.aiw.history.Take(8)) Debug.Log("CALIB   " + h); Sane(S);
             }
+        }
+
+        // follows the multinational's finances through ten years to expose any burn the economy cannot carry
+        public static void Trace()
+        {
+            Exec(() => { var S = New(11); S.cash = 1e12f; var mg = S.comps.First(x => x.mega); for (int mo = 0; mo < 120; mo += 6) { Step(6); var top = Ai.Top(S, mg.id); Debug.Log("TRACE m" + (mo + 6) + " cash " + Game.Money(mg.cash) + " debt " + Game.Money(mg.debt) + " rev " + Game.Money(mg.rev) + " profit " + Game.Money(mg.profit) + " rd " + Game.Money(mg.rdSpend) + " products " + mg.products.Count + " units " + mg.ai.units.ToString("0") + " srv " + mg.ai.servers.ToString("0") + " sites " + mg.ai.sites.Count + " mw " + mg.ai.sites.Sum(x => x.mw).ToString("0") + " | ai rev " + Game.Money(top.rev) + " cost " + Game.Money(top.cost) + " users " + top.users[0].ToString("0") + " strat " + top.strategy + " alive " + Corp.Alive(mg)); } });
         }
 
         static void Scenarios()
@@ -48,7 +54,7 @@ namespace SF.Tools
             S.me.name = "Aurora"; S.me.strategy = 0; S.me.price = 0; S.me.avail = 2; S.me.limit = .8f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
             Check(S.aiw.revolution && S.aiw.pioneer == -1, "player should be the pioneer"); Check(S.aiw.history.Count > 0 && S.feed.Any(f => f.who.Contains("@")), "history + community voices"); Check(S.aiw.shortage >= 0, "world"); Sane(S);
             // 2. a large NPC corporation
-            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = 0; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
+            S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = 0; S.comps.First(c => c.mega).cash = 2e6f; S.comps.First(c => c.mega).ai.planUntil = 1 << 20; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3 || c.mega) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
             Check(S.aiw.revolution && S.aiw.pioneer == big.id, "large NPC should be the pioneer"); Check(S.comps.Any(c => c.id != big.id && (c.ai.stage > 0 || c.ai.units > 0)), "rivals reacted"); Sane(S);
             // 3. a small startup beats the giants
             S = New(7); S.cash = 1e12f; Muzzle(S); var st = Market.NewEntrant(S, Game.Rng()); st.ai.startup = true; st.ai.eff = 2.5f; MakeReady(S, st.id); st.cash = 1e8f; Step(48); Dump("S3 startup", S);
@@ -108,6 +114,14 @@ namespace SF.Tools
             S = New(21); S.cash = 1e9f; S.stage = 0; float cv0 = Ai.Coverage(S, -1, 2, 0); Check(Ai.RegionOpen(S, 1) && !Ai.RegionOpen(S, 2) && !Ai.RegionOpen(S, 3), "only the Americas are open at the start");
             Check(Ai.BuildSite(S, 2, 0, 0, 5f) != null && Ai.BuildSite(S, 3, 0, 0, 5f) != null, "locked regions refuse datacenters"); S.stage = 2; float c2 = Ai.Coverage(S, -1, 2, 0); Check(c2 > cv0 && Ai.RegionOpen(S, 0) && Ai.RegionOpen(S, 2) && !Ai.RegionOpen(S, 3), "stage 2 opens Nordics and Asia-Pacific and widens reach (" + cv0 + " -> " + c2 + ")");
             Check(Ai.BuildSite(S, 2, 0, 0, 5f) == null, "an unlocked region accepts a datacenter"); S.stage = 4; Check(Ai.Coverage(S, -1, 2, 0) > c2, "the Gulf adds reach at stage 4");
+            // 16. Gulugulu Corporation: a multinational in every sector, its CEO acts twice a month, plans persist, orders are validated
+            S = New(22); S.cash = 1e10f; var gg = S.comps.FirstOrDefault(x => x.mega); Check(gg != null && gg.name == "Gulugulu Corporation" && gg.cash >= 1e9f, "Gulugulu exists with huge resources");
+            Check(Enumerable.Range(0, 9).All(cat => gg.products.Any(p => p.cat == cat)), "it sells in every one of the nine sectors"); Check(S.comps.Count(x => x.mega) == 1, "exactly one multinational");
+            Step(6); Check(gg.ai.decisions >= 11 && gg.ai.decisions <= 13, "the CEO acted twice a month (" + gg.ai.decisions + " reviews in 6 months)"); Check(gg.ai.plan.Length > 0 && gg.ai.planUntil > Game.Month - 1, "it set a plan that persists: " + gg.ai.plan);
+            var hostile = Ai.ParseDecision("{\"acquire\": " + gg.id + ", \"sector_push\": 99, \"horizon_weeks\": 9999, \"vision\": \"x\"}"); Ai.Apply(S, gg, hostile, "Gemini", new System.Random(3)); Check(gg.status == 0 && gg.ai.planUntil <= Game.Month + 8, "it cannot buy itself, bad sectors are ignored and the horizon is bounded");
+            var small = S.comps.First(x => !x.mega); small.cash = 1e6f; small.rev = 2e6f; var victim = small.id; gg.cash = 1e9f; Check(Corp.Takeover(S, gg, victim) == null && small.status == 2, "a valid takeover goes through at a price"); Check(Corp.Takeover(S, S.comps.First(x => !x.mega && x.status == 0), gg.id) != null, "nobody can take over the multinational");
+            gg.cash = 1e9f; float cashBefore = gg.cash; Check(Corp.Push(S, gg, 6, new System.Random(4)) && gg.cash < cashBefore, "a sector push redesigns the product and costs money");
+            S = New(23); S.cash = 1e12f; Step(120); var g2 = S.comps.First(x => x.mega); Dump("S16 ten years", S); Check(Corp.Alive(g2) && g2.cash > 0, "the multinational is still solvent after ten years"); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

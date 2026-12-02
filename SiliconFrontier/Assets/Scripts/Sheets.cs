@@ -171,11 +171,12 @@ namespace SF
                     foreach (var cp in list)
                     {
                         bool live = Corp.Alive(cp); var cd = Card(g, -1, live ? .14f : .07f); var r = HRow(cd, 56); var n = W.Label(r, cp.name.ToUpper(), 24, live ? W.White : U.Dim); U.LE(n, -1, -1, 1); n.horizontalOverflow = HorizontalWrapMode.Wrap; n.resizeTextForBestFit = true; n.resizeTextMinSize = 16; n.resizeTextMaxSize = 24;
-                        W.Chip(r, live ? K.Arch[cp.arch].ToUpper() : (cp.status == 1 ? "BANKRUPT" : "ACQUIRED"), live ? new Color(1, 1, 1, .22f) : (cp.status == 1 ? U.Bad : U.Warn), 20);
+                        W.Chip(r, live ? (cp.mega ? "MULTINATIONAL · CEO GEMINI" : K.Arch[cp.arch].ToUpper()) : (cp.status == 1 ? "BANKRUPT" : "ACQUIRED"), live ? new Color(1, 1, 1, .22f) : (cp.status == 1 ? U.Bad : U.Warn), 20);
                         if (!live) { Small(cd, "Exited " + Game.MonthStr(cp.endMonth) + ". Last known revenue " + Game.Money(cp.rev) + "/mo."); continue; }
                         W.Stat(cd, "Cash", cp.cash / maxCash, Game.Money(cp.cash), U.Accent); W.Stat(cd, "Revenue/mo", Mathf.Clamp01(cp.rev / Mathf.Max(1f, list.Max(x => x.rev))), Game.Money(cp.rev), W.Yellow);
                         W.Stat(cd, "Profit/mo", Mathf.Clamp01(Mathf.Abs(cp.profit) / Mathf.Max(1f, cp.rev) * 5f), Game.Money(cp.profit), cp.profit >= 0 ? U.Good : U.Bad); W.Stat(cd, "Market share", cp.share * 2f, (cp.share * 100).ToString("0.0") + "%", W.Yellow);
                         Small(cd, cp.products.Count + " products · R&D " + (cp.rdSpend / Mathf.Max(1, cp.rev) * 100).ToString("0") + "% of revenue · " + (cp.debt > 0 ? "debt " + Game.Money(cp.debt) : "no debt") + (cp.partner >= 0 && cp.partner < S.comps.Count ? " · partner " + S.comps[cp.partner].name.Split(' ')[0] : ""));
+                        if (cp.mega && cp.ai.plan.Length > 0) Small(cd, "Plan until " + Game.MonthStr(cp.ai.planUntil) + ": " + cp.ai.plan + " · reviewed every 15 days (" + cp.ai.decisions + " reviews so far)", W.Yellow);
                         if (cp.ai.lastStatement.Length > 0) Small(cd, "CEO (" + cp.ai.lastSource + ", " + Game.MonthStr(cp.ai.lastDecision) + "): " + cp.ai.lastStatement, cp.ai.lastSource == "Gemini" ? U.Accent : (Color?)null);
                         float pr; string ob = Corp.Objective(S, cp, out pr); Small(cd, "Goal: " + ob); W.Stat(cd, "Progress", pr, (pr * 100).ToString("0") + "%", U.Good);
                         var bars = U.Row(cd, 8, TextAnchor.LowerCenter); U.LE(bars, 80);
@@ -456,7 +457,7 @@ namespace SF
             var gc = Card(c, -1, .12f); Small(gc, "Paste a Gemini API key to make TECHPULSE voices and the AI advisor adaptive. The key stays on this device only. Offline play never needs it.");
             var kin = U.Input(gc, "", v => { if (v.Length > 10) Gemini.Key = v; }, 26); kin.contentType = InputField.ContentType.Password; kin.text = ""; kin.ForceLabelUpdate();
             Small(gc, Gemini.Key.Length > 10 ? "Key saved (" + Gemini.Key.Length + " characters). Model: " + Gemini.Model + " · requests per month: " + (Gemini.MonthlyCap == 0 ? "unlimited" : Gemini.MonthlyCap.ToString()) : "No key set: everything runs offline.", Gemini.Key.Length > 10 ? U.Good : U.Warn);
-            W.TextBtn(gc, Gemini.RivalsOn ? "RIVAL CEOs DRIVEN BY GEMINI: ON" : "RIVAL CEOs DRIVEN BY GEMINI: OFF (RULES)", Gemini.RivalsOn ? U.Good : new Color(1, 1, 1, .2f), 60, () => { Gemini.RivalsOn = !Gemini.RivalsOn; UIM.RebuildTop(); }, 20);
+            W.TextBtn(gc, Gemini.RivalsOn ? "GULUGULU CEO = GEMINI: ON" : "GULUGULU CEO = GEMINI: OFF (RULES)", Gemini.RivalsOn ? U.Good : new Color(1, 1, 1, .2f), 60, () => { Gemini.RivalsOn = !Gemini.RivalsOn; UIM.RebuildTop(); }, 20);
             var gr = HRow(gc, 64);
             W.TextBtn(gr, "REQUESTS: " + (Gemini.MonthlyCap == 0 ? "UNLIMITED" : Gemini.MonthlyCap + "/MO"), new Color(1, 1, 1, .2f), 60, () => { Gemini.MonthlyCap = Gemini.MonthlyCap == 0 ? 10 : Gemini.MonthlyCap >= 100 ? 0 : Gemini.MonthlyCap * 2; UIM.RebuildTop(); }, 20);
             W.TextBtn(gr, "TEST CONNECTION", U.Accent, 60, () => Gemini.Ask("Reply with the single word OK.", t => UIM.Toast(t != null ? "Gemini replied: " + t : "Gemini error: " + Gemini.LastError), 20), 20, Gemini.Key.Length > 10, U.Hex("0B1220"));
