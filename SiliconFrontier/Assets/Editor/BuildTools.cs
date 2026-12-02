@@ -65,11 +65,14 @@ namespace SF.Tools
         static void Build(BuildTarget t, BuildTargetGroup g, string path, BuildOptions opt)
         {
             // a desktop build must not rewrite the mobile render pipeline asset (it comes out black); Android builds are allowed to
-            string rp = "Assets/Settings/Mobile_RPAsset.asset"; bool lockRp = t == BuildTarget.StandaloneLinux64 && File.Exists(rp); if (lockRp) File.SetAttributes(rp, FileAttributes.ReadOnly);
+            // Android keeps the asset in its final v13 form (UberPost variants survive). A desktop build only renders with the older v12 form (kept in Tools/Unity),
+            // so it swaps that in read-only for the build and puts v13 back afterwards.
+            string rp = "Assets/Settings/Mobile_RPAsset.asset"; bool lockRp = t == BuildTarget.StandaloneLinux64 && File.Exists(rp) && File.Exists("Tools/Unity/Mobile_RPAsset.desktop.asset"); byte[] rpKeep = null;
+            if (lockRp) { rpKeep = File.ReadAllBytes(rp); File.SetAttributes(rp, FileAttributes.Normal); File.Copy("Tools/Unity/Mobile_RPAsset.desktop.asset", rp, true); AssetDatabase.ImportAsset(rp); File.SetAttributes(rp, FileAttributes.ReadOnly); }
             PlayerSettings.SetPreloadedAssets(new UnityEngine.Object[0]);   // a preloaded Input System asset breaks URP post-processing (black screen)
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, locationPathName = path, target = t, targetGroup = g, options = opt });
-            if (lockRp) File.SetAttributes(rp, FileAttributes.Normal);
+            if (lockRp) { File.SetAttributes(rp, FileAttributes.Normal); File.WriteAllBytes(rp, rpKeep); }
             Debug.Log("BUILD " + t + " " + r.summary.result + " size=" + r.summary.totalSize + " errors=" + r.summary.totalErrors);
             EditorApplication.Exit(r.summary.result == BuildResult.Succeeded ? 0 : 1);
         }
