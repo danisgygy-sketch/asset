@@ -241,26 +241,32 @@ namespace SF
             Small(cd, "PUE " + Ai.Pue(S).ToString("0.00") + " · power " + Game.Money(Ai.PowerCost(S)) + "/mo at $" + Ai.PowerPrice(S).ToString("0") + "/MWh · grid price x" + S.aiw.gridIdx.ToString("0.00") + " (world AI load " + S.aiw.gridDemand.ToString("0") + " of " + S.aiw.gridMW.ToString("0") + " MW)");
             foreach (var st in S.sites) Small(cd, st.name + " · " + st.mw.ToString("0") + " MW · " + Ai.SourceName[st.source] + " · " + Ai.CoolName[st.cooling] + (st.buildLeft > 0 ? " · online in " + st.buildLeft + " mo" : " · online"), st.buildLeft > 0 ? U.Warn : U.Good);
             W.TextBtn(cd, "BUILD A DATACENTER", U.Good, 62, Designers.AiSite, 22);
-            Title(c, "Model");
+            Title(c, "Models");
             cd = Card(c);
             float fl = Ai.FlopsPerUnit(S, -1); Small(cd, "Cluster = 100 accelerators from your best GPU (perf " + Ai.GpuPerf(S, -1).ToString("0") + ") = " + (fl / 1e15f).ToString("0.0") + " PFLOP/s effective · own GPU products cut cluster cost · training data available " + (Ai.Tokens(S, -1) / 1e12f).ToString("0.00") + "T tokens of " + (Ai.DataCap(S) / 1e12f).ToString("0") + "T on the internet.");
-            if (a.stage == 0) { bool ok = Ai.Ready(S, -1); Small(cd, ok ? "All conditions met. Design your training run: model size, data, architecture." : "Raise every condition to 100% before a training run can succeed.", ok ? U.Good : U.Warn); W.TextBtn(cd, "DESIGN TRAINING RUN", U.Good, 70, Designers.AiTrain, 28, ok); }
-            else if (a.stage == 1) Small(cd, "Training in progress: " + a.trainLeft + " months left.", W.Yellow);
-            else if (a.stage == 2) { Small(cd, "Model trained. Quality " + a.quality.ToString("0.00") + (a.quality >= 1.2f ? " (excellent)" : " (usable)") + ". Choose how to bring it to the world.", U.Good); W.TextBtn(cd, "RELEASE " + (a.name == "" ? "MODEL" : a.name.ToUpper()), U.Good, 70, Designers.AiRelease, 28); }
+            Action<int> modelCard = mid =>
+            {
+                var m = Ai.Get(S, mid); var cdm = Card(c); W.Label(cdm, mid == -1 ? "PRIMARY MODEL" : "MODEL LINE " + (Mathf.Abs(mid + 1) / 1000), 22, W.Yellow);
+            if (m.stage == 0) { bool okm = (mid != -1 || Ai.Get(S, -1).gen > 0 || Ai.Ready(S, -1)); Small(cdm, okm ? "All conditions met. Design your training run: model size, data, architecture." : "Raise every condition to 100% before a training run can succeed.", okm ? U.Good : U.Warn); W.TextBtn(cdm, "DESIGN TRAINING RUN", U.Good, 70, () => Designers.AiTrain(mid), 28, okm); }
+            else if (m.stage == 1) Small(cdm, "Training in progress: " + m.trainLeft + " months left.", W.Yellow);
+            else if (m.stage == 2) { Small(cdm, "Model trained. Quality " + m.quality.ToString("0.00") + (m.quality >= 1.2f ? " (excellent)" : " (usable)") + ". Choose how to bring it to the world.", U.Good); W.TextBtn(cdm, "RELEASE " + (m.name == "" ? "MODEL" : m.name.ToUpper()), U.Good, 70, () => Designers.AiRelease(mid), 28); }
             else
             {
-                Small(cd, a.name.ToUpper() + " · " + Ai.Strat[a.strategy] + " · " + Ai.Focus[a.mFocus] + " · " + (Mathf.Pow(10f, a.mN) / 1e9f).ToString("0") + "B" + " " + Ai.ArchName[a.mArch] + " " + new[] { "FP16", "FP8", "INT4" }[a.mPrec] + " · quality " + a.quality.ToString("0.00") + " · gen " + a.gen + (a.onDevice ? " · ON-DEVICE" : ""), W.Yellow);
-                W.Stat(cd, "Consumers", Mathf.Clamp01(a.users[0] / 1.5e6f), a.users[0].ToString("N0"), U.Accent); W.Stat(cd, "Developers", Mathf.Clamp01(a.users[1] / 1.5e5f), a.users[1].ToString("N0"), U.Accent); W.Stat(cd, "Enterprises", Mathf.Clamp01(a.users[2] / 4.5e3f), a.users[2].ToString("N0"), U.Accent);
-                W.Stat(cd, "Buzz", Mathf.Clamp01(a.buzz / 10f), a.buzz.ToString("0.0") + " / 10", W.Yellow); W.Stat(cd, "Server load", Mathf.Clamp01(a.overload * 2f), a.overload > .02f ? "OVERLOADED +" + Mathf.Round(a.overload * 100) + "%" : "OK", a.overload > .1f ? U.Bad : U.Good);
-                Small(cd, "Revenue " + Game.Money(a.rev) + "/mo · inference cost " + Game.Money(a.cost) + "/mo · profit " + Game.Money(a.rev - a.cost) + "/mo", a.rev >= a.cost ? U.Good : U.Bad);
-                W.Stepper(cd, "Price", () => "$" + a.price.ToString("0"), () => a.price / 100f, () => a.price = Mathf.Max(0, a.price - 5), () => a.price = Mathf.Min(100, a.price + 5), UIM.RebuildTop);
-                W.Stepper(cd, "Usage limit", () => Mathf.Round(a.limit * 100) + "%", () => a.limit, () => a.limit = Mathf.Max(0, a.limit - .1f), () => a.limit = Mathf.Min(1, a.limit + .1f), UIM.RebuildTop, U.Accent);
-                var r2 = HRow(cd, 70);
-                W.TextBtn(r2, a.trainLeft > 0 ? "NEXT-GEN IN " + a.trainLeft : "TRAIN NEXT-GEN", U.Accent, 66, Designers.AiTrain, 22, a.trainLeft <= 0, U.Hex("0B1220"));
-                bool hasDev = S.products.Any(x => (x.cat == (int)Cat.Phone || x.cat == (int)Cat.Laptop) && x.state == (int)PState.OnMarket);
-                W.TextBtn(r2, a.onDevice ? "ON-DEVICE: ON" : "ON-DEVICE EDITION", a.onDevice ? U.Good : U.Accent, 66, () => { a.onDevice = !a.onDevice; UIM.RebuildTop(); }, 22, hasDev, U.Hex("0B1220"));
-                W.TextBtn(r2, "SHUT DOWN", U.Bad, 66, () => Designers.Confirm("Shut down " + a.name + "? Users leave immediately.", () => { Ai.Sunset(S, -1); UIM.RebuildTop(); }), 22);
+                Small(cdm, m.name.ToUpper() + " · " + Ai.Strat[m.strategy] + " · " + Ai.Focus[m.mFocus] + " · " + (Mathf.Pow(10f, m.mN) / 1e9f).ToString("0") + "B" + " " + Ai.ArchName[m.mArch] + " " + new[] { "FP16", "FP8", "INT4" }[m.mPrec] + " · quality " + m.quality.ToString("0.00") + " · gen " + m.gen + (m.onDevice ? " · ON-DEVICE" : ""), W.Yellow);
+                W.Stat(cdm, "Consumers", Mathf.Clamp01(m.users[0] / 1.5e6f), m.users[0].ToString("N0"), U.Accent); W.Stat(cdm, "Developers", Mathf.Clamp01(m.users[1] / 1.5e5f), m.users[1].ToString("N0"), U.Accent); W.Stat(cdm, "Enterprises", Mathf.Clamp01(m.users[2] / 4.5e3f), m.users[2].ToString("N0"), U.Accent);
+                W.Stat(cdm, "Buzz", Mathf.Clamp01(m.buzz / 10f), m.buzz.ToString("0.0") + " / 10", W.Yellow); W.Stat(cdm, "Server load", Mathf.Clamp01(m.overload * 2f), m.overload > .02f ? "OVERLOADED +" + Mathf.Round(m.overload * 100) + "%" : "OK", m.overload > .1f ? U.Bad : U.Good);
+                Small(cdm, "Revenue " + Game.Money(m.rev) + "/mo · inference cost " + Game.Money(m.cost) + "/mo · profit " + Game.Money(m.rev - m.cost) + "/mo", m.rev >= m.cost ? U.Good : U.Bad);
+                W.Stepper(cdm, "Price", () => "$" + m.price.ToString("0"), () => m.price / 100f, () => m.price = Mathf.Max(0, m.price - 5), () => m.price = Mathf.Min(100, m.price + 5), UIM.RebuildTop);
+                W.Stepper(cdm, "Usage limit", () => Mathf.Round(m.limit * 100) + "%", () => m.limit, () => m.limit = Mathf.Max(0, m.limit - .1f), () => m.limit = Mathf.Min(1, m.limit + .1f), UIM.RebuildTop, U.Accent);
+                var r2m = HRow(cdm, 70);
+                W.TextBtn(r2m, m.trainLeft > 0 ? "NEXT-GEN IN " + m.trainLeft : "TRAIN NEXT-GEN", U.Accent, 66, () => Designers.AiTrain(mid), 22, m.trainLeft <= 0, U.Hex("0B1220"));
+                bool hasDevm = S.products.Any(x => (x.cat == (int)Cat.Phone || x.cat == (int)Cat.Laptop) && x.state == (int)PState.OnMarket);
+                W.TextBtn(r2m, m.onDevice ? "ON-DEVICE: ON" : "ON-DEVICE EDITION", m.onDevice ? U.Good : U.Accent, 66, () => { m.onDevice = !m.onDevice; UIM.RebuildTop(); }, 22, hasDevm, U.Hex("0B1220"));
+                W.TextBtn(r2m, "SHUT DOWN", U.Bad, 66, () => Designers.Confirm("Shut down " + m.name + "? Users leave immediately.", () => { Ai.Sunset(S, mid); UIM.RebuildTop(); }), 22);
             }
+            };
+            foreach (int mid in Ai.Lines(S, -1).ToList()) modelCard(mid);
+            W.TextBtn(c, "ADD ANOTHER MODEL LINE", U.Good, 62, () => { Ai.AddLine(S); UIM.RebuildTop(); }, 22, a.gen > 0 || a.stage >= 2);
 
             Title(c, "AI inside your products");
             bool odm; int srcm; float mq = Ai.ModelQ(S, out odm, out srcm); cd = Card(c);

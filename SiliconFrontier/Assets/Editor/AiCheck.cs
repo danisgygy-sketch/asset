@@ -54,7 +54,7 @@ namespace SF.Tools
             S = New(7); S.cash = 1e12f; Muzzle(S); var st = Market.NewEntrant(S, Game.Rng()); st.ai.startup = true; st.ai.eff = 2.5f; MakeReady(S, st.id); st.cash = 1e8f; Step(48); Dump("S3 startup", S);
             Check(S.aiw.revolution && S.aiw.pioneer == st.id, "startup should be the pioneer"); Sane(S);
             // 4. nobody succeeds for fifteen years
-            S = New(8); S.cash = 1e12f; Muzzle(S); Step(120); Dump("S4 none", S); Check(!S.aiw.revolution && S.aiw.shortage < .5f && !S.deals.Any(d => d.kind == 3), "no revolution without a breakthrough"); Sane(S);
+            S = New(8); S.cash = 1e12f; Muzzle(S); for (int mo = 0; mo < 120; mo++) { Step(1); Muzzle(S); } Dump("S4 none", S); Check(!S.aiw.revolution && S.aiw.shortage < .5f && !S.deals.Any(d => d.kind == 3), "no revolution without a breakthrough"); Sane(S);
             // 5. several competitors approach the breakthrough together
             S = New(9); S.cash = 1e12f; Muzzle(S); foreach (var c in S.comps.Take(3)) { MakeReady(S, c.id); c.cash = 3e8f; c.ai.eff = 1f; } Step(60); Dump("S5 race", S);
             Check(S.aiw.revolution && S.aiw.pioneer >= 0, "one pioneer emerges"); Check(S.comps.Count(c => c.ai.stage == 3) >= 2, "followers released their models"); Sane(S);
@@ -85,6 +85,12 @@ namespace SF.Tools
             Ai.BuildSite(S, 2, 0, 0, 5f); Step(8); Check(Ai.RegionLatency(S, -1)[2] < 50f && Ai.Coverage(S, -1, 2, 0) > cg, "an Asian site cuts Asian latency and widens coverage");
             Check(Ai.Pue(S) > 1.45f && Ai.PowerPrice(S) > 0, "hot-region air cooling keeps PUE high");
             S = New(16); S.cash = 1e12f; Step(96); int built = S.comps.Count(c => c.ai.sites.Count > 0); Dump("S11 rivals", S); Check(built >= 1, "at least one rival built a datacenter (" + built + ")"); Sane(S);
+            // 12. several model lines at once: shared servers, separate users and revenue, best line represents the company
+            S = New(17); Muzzle(S); MakeReady(S, -1); Draft(S, -1); Check(Ai.StartTraining(S, -1) == null, "line 0 train"); Step(16); S.me.name = "Alpha"; S.me.strategy = 1; S.me.price = 20; S.me.avail = 2; S.me.limit = .6f; Check(Ai.Release(S, -1) == null, "release alpha"); Step(4);
+            int l2 = Ai.AddLine(S); var m2 = Ai.Get(S, l2); Check(l2 != -1 && m2 != S.me, "a second line exists"); m2.focus = 1; Draft(S, l2); m2.focus = 1; Check(Ai.StartTraining(S, l2) == null, "line 2 trains without a second breakthrough"); Step(16); Check(m2.stage == 2, "line 2 trained (stage " + m2.stage + ")");
+            m2.name = "Beta Code"; m2.strategy = 4; m2.audience = 1; m2.price = 20; m2.api = true; Check(Ai.Release(S, l2) == null, "release beta"); Step(8);
+            Check(S.me.stage == 3 && m2.stage == 3 && S.me.users[0] > 0 && m2.users[1] > 0, "both lines serve users"); float rev2 = S.me.rev + m2.rev; Check(rev2 > S.me.rev, "revenue adds up across lines"); Check(Ai.Top(S, -1).quality >= System.Math.Min(S.me.quality, m2.quality), "company is represented by its best line");
+            Check(Ai.Lines(S, -1).Count() == 2 && Ai.Name(S, l2) == S.company && Ai.Own(l2) == -1, "line ids resolve to the owner"); Dump("S12 lines", S); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

@@ -252,11 +252,11 @@ namespace SF
 
 
         // training run designer: scaling-law preview (Chinchilla loss, 6ND compute, real GPU throughput, data limits)
-        public static void AiTrain()
+        public static void AiTrain(int mid = -1)
         {
-            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog(a.stage == 0 ? "Design training run" : "Train next generation", 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
-            Action again = () => { UnityEngine.Object.Destroy(o); AiTrain(); };
-            var pl = Ai.Evaluate(S, -1, a.logN, a.logD, a.arch, a.focus);
+            var S = Game.S; var a = Ai.Get(S, mid); GameObject o; ClearOverlays(); var r = Dialog(a.stage == 0 ? "Design training run" : "Train next generation", 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
+            Action again = () => { UnityEngine.Object.Destroy(o); AiTrain(mid); };
+            var pl = Ai.Evaluate(S, mid, a.logN, a.logD, a.arch, a.focus);
             W.Stepper(r, "Model size", () => (Mathf.Pow(10f, a.logN) / 1e9f).ToString("0") + "B parameters", () => (a.logN - 8f) / 6.5f, () => { a.logN = Mathf.Max(8f, a.logN - .25f); again(); }, () => { a.logN = a.logN + .25f; again(); });
             W.Stepper(r, "Training tokens", () => (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T", () => (a.logD - 9f) / 6f, () => { a.logD = Mathf.Max(9f, a.logD - .1f); again(); }, () => { a.logD = a.logD + .1f; again(); }, null, U.Accent);
             W.Stepper(r, "Alignment effort", () => Mathf.Round(a.align * 100) + "%", () => a.align, () => { a.align = Mathf.Max(0, a.align - .1f); again(); }, () => { a.align = Mathf.Min(1, a.align + .1f); again(); }, null, U.Good);
@@ -266,15 +266,15 @@ namespace SF
             W.TextBtn(r1, Ai.DataName[a.dstrat].ToUpper(), U.Accent, 72, () => { a.dstrat = (a.dstrat + 1) % 3; again(); }, 20, true, U.Hex("0B1220"));
             var r2 = U.Row(r, 12); U.LE(r2, 76);
             W.TextBtn(r2, ("FOCUS: " + Ai.Focus[a.focus]).ToUpper(), new Color(1, 1, 1, .25f), 72, () => { a.focus = (a.focus + 1) % 4; again(); }, 22);
-            W.TextBtn(r2, "AUTO (CHINCHILLA)", U.Good, 72, () => { var b = Ai.Best(S, -1, a.arch, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 22);
+            W.TextBtn(r2, "AUTO (CHINCHILLA)", U.Good, 72, () => { var b = Ai.Best(S, mid, a.arch, a.focus); a.logN = b.logN; a.logD = b.logD; again(); }, 22);
             Func<float, string> sci = v => v.ToString("0.0e+0");
             U.T(r, "Compute " + sci(pl.C) + " FLOPs · " + pl.months.ToString("0.0") + " months · " + (a.units).ToString("0") + " own clusters" + (pl.rent > .05f ? " + " + pl.rent.ToString("0.0") + " rented" : "") + " · run cost " + Game.Money(pl.cost), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             U.T(r, "Data needed " + (Mathf.Pow(10f, a.logD) / 1e12f).ToString("0.00") + "T of " + (pl.tokens / 1e12f).ToString("0.00") + "T tokens you can use" + (pl.tokOk ? "" : "  (NOT ENOUGH DATA)"), 26, pl.tokOk ? U.Good : U.Bad, TextAnchor.MiddleLeft, FontStyle.Normal);
-            float q = Ai.QFromLoss(S, -1, pl.L, a.focus, false, a.align);
+            float q = Ai.QFromLoss(S, mid, pl.L, a.focus, false, a.align);
             W.Stat(r, "Predicted loss", Mathf.Clamp01((3.2f - pl.L) / 1.5f), pl.L.ToString("0.00") + " (floor 1.69)", U.Accent); W.Stat(r, "Predicted quality", Mathf.Clamp01(q / 2f), q.ToString("0.00") + (q < .9f ? "  TOO WEAK" : ""), q >= .9f ? U.Good : U.Bad);
             W.Stat(r, "Inference cost / user", Mathf.Clamp01(pl.inferUser / 4f), "$" + pl.inferUser.ToString("0.00") + "/mo", W.Yellow);
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
-            W.TextBtn(row, "START TRAINING", U.Good, 110, () => { var e = Ai.StartTraining(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
+            W.TextBtn(row, "START TRAINING", U.Good, 110, () => { var e = Ai.StartTraining(S, mid); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
 
@@ -309,10 +309,10 @@ namespace SF
             W.TextBtn(row, "CREATE FEATURE", U.Good, 110, () => { var e = Ai.CreateFeature(S, fName, fCap, fTier, fDepth); if (e != null) UIM.Toast(e); else { fName = ""; UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
-        public static void AiRelease()
+        public static void AiRelease(int mid = -1)
         {
-            var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
-            Action again = () => { UnityEngine.Object.Destroy(o); AiRelease(); };
+            var S = Game.S; var a = Ai.Get(S, mid); GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);
+            Action again = () => { UnityEngine.Object.Destroy(o); AiRelease(mid); };
             U.Input(r, a.name, v => a.name = v, 32);
             U.Chooser(r, "Release strategy", Ai.Strat, a.strategy, i => { a.strategy = i; if (i == 0 || i == 5) a.price = 0; else if (a.price <= 0) a.price = 20; again(); }, Ai.StratHint[a.strategy]);
             U.Chooser(r, "Target audience", Ai.Aud, a.audience, i => { a.audience = i; again(); });
@@ -322,11 +322,11 @@ namespace SF
             var tg = U.Row(r, 16); U.LE(tg, 80);
             W.TextBtn(tg, "API ACCESS: " + (a.api ? "ON" : "OFF"), a.api ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.api = !a.api; again(); }, 26);
             W.TextBtn(tg, "DEV TOOLS: " + (a.devTools ? "ON ($30k/mo)" : "OFF"), a.devTools ? U.Good : new Color(1, 1, 1, .2f), 76, () => { a.devTools = !a.devTools; again(); }, 26);
-            var ap = Ai.Appeal(S, -1, a); float[] pool = { .6f, .3f, .1f }; float score = 0; for (int k = 0; k < 3; k++) score += pool[k] * ap[k] / (ap[k] + .6f);
+            var ap = Ai.Appeal(S, mid, a); float[] pool = { .6f, .3f, .1f }; float score = 0; for (int k = 0; k < 3; k++) score += pool[k] * ap[k] / (ap[k] + .6f);
             U.T(r, "Consumers " + Mathf.Round(ap[0] / (ap[0] + .6f) * 100) + "%  ·  Developers " + Mathf.Round(ap[1] / (ap[1] + .6f) * 100) + "%  ·  Enterprises " + Mathf.Round(ap[2] / (ap[2] + .6f) * 100) + "%", 26, U.Accent, TextAnchor.MiddleLeft, FontStyle.Normal);
             W.Stat(r, "Market disruption score", score, Mathf.Round(score * 100) + "", W.Yellow);
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "LATER", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
-            W.TextBtn(row, "RELEASE", U.Good, 110, () => { var e = Ai.Release(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
+            W.TextBtn(row, "RELEASE", U.Good, 110, () => { var e = Ai.Release(S, mid); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
         }
 
         public static void LaunchDialog(Product p)
