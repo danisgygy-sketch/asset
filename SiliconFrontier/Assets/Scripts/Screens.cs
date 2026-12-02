@@ -57,7 +57,7 @@ namespace SF
             var tl = toastBox.gameObject.AddComponent<Outline>(); tl.effectColor = U.Ghost(.2f); tl.effectDistance = new Vector2(2, -2);
             toastText = U.T(toastBox, "", 30, W.White, TextAnchor.MiddleCenter, FontStyle.Bold); U.Fill(toastText.rectTransform); toastBox.gameObject.SetActive(false);
             Ctx.Build(Hud); Campus.OnSelect += k => { if (stack.Count == 0) Ctx.Show(k); };
-            Game.Changed += OnChanged; Game.Toast += Toast; SetSpeed(1); SetNavVisual(0); SetHud(false);
+            Guide.Build(Root); Game.Changed += OnChanged; Game.Toast += Toast; Game.Moment += Guide.Show; SetSpeed(1); SetNavVisual(0); SetHud(false);
         }
 
         static Text Kpi(RectTransform p, float x, string label, string icon)
@@ -109,12 +109,12 @@ namespace SF
                 txtRev.text = Game.Money(h.revenue); txtRev.color = U.Good; txtExp.text = Game.Money(ex); txtExp.color = ex > h.revenue ? U.Bad : W.White;
             }
             else { txtRev.text = "-"; txtExp.text = "-"; txtRev.color = txtExp.color = U.Dim; }
-            txtDate.text = Game.DateStr().ToUpper(); txtTicker.text = S.log.Count > 0 ? S.log[0] : "";
+            txtDate.text = Game.DateStr().ToUpper(); string hint = Guide.Next(S); txtTicker.text = hint.Length > 0 ? "NEXT  " + hint : (S.log.Count > 0 ? S.log[0] : "");
             U.Clear(starsRow); for (int i = 0; i < 5; i++) W.Icon(starsRow, "star", i <= S.stage ? W.Yellow : U.Ghost(.2f), 28);
         }
 
         public static void Toast(string m) { if (toastText == null) return; toastText.text = m; toastBox.gameObject.SetActive(true); toastBox.SetAsLastSibling(); toastT = 3.6f; }
-        public static void Tick(float dt) { if (toastT > 0 && (toastT -= dt) <= 0 && toastBox != null) toastBox.gameObject.SetActive(false); Ctx.Tick(dt); }
+        public static void Tick(float dt) { if (toastT > 0 && (toastT -= dt) <= 0 && toastBox != null) toastBox.gameObject.SetActive(false); Ctx.Tick(dt); Guide.Tick(dt); }
 
         // ---------------- sheets ----------------
         static Color AccentFor(string title)

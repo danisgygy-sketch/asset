@@ -9,7 +9,8 @@ namespace SF
     {
         public static GameState S;
         public static event Action Changed;
-        public static event Action<string> Toast;
+        public static event Action<string> Toast; public static event Action<string, string> Moment;   // celebration card
+        public static void Celebrate(string head, string text) { if (Moment != null) Moment(head, text); }
         static int counter;
         public static string SavePath { get { return Path.Combine(Application.persistentDataPath, "save.json"); } }
 
@@ -177,7 +178,7 @@ namespace SF
             Sfx.Play("launch"); p.price = price; p.target = target; p.state = (int)PState.OnMarket; p.launchMonth = Month; p.hype = .15f + .4f * campaign / (campaign + 200000f);
             S.cash -= campaign; S.brand = Mathf.Min(100, S.brand + 8f * campaign / (campaign + 400000f));
             foreach (int id in p.techIds) { var t = Tech(id); if (t != null) t.uses++; }
-            Say("Launched " + p.name); Ai.Announce(S, p); Notify();
+            Say("Launched " + p.name); Celebrate("LAUNCH DAY", p.name); Ai.Announce(S, p); Notify();
         }
 
         public static void Retire(Product p) { p.state = (int)PState.Retired; p.target = 0; Say("Retired " + p.name + (p.inventory > 0 ? " (" + p.inventory.ToString("0") + " units written off)" : "")); p.inventory = 0; Notify(); }

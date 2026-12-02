@@ -343,7 +343,7 @@ namespace SF
             Small(c, "Reviews and comments come from your real launches, prices, stock and recalls. Sentiment moves brand each month.");
             foreach (var p in S.products.Where(x => !x.reviewed && x.state != (int)PState.Developing && x.state != (int)PState.Retired && x.seeded == 0).ToList())
             {
-                var pp = p; var cd = Card(c); W.Label(cd, "SEND REVIEW UNITS: " + p.name.ToUpper(), 26); Small(cd, "$40k to four reviewers: scores +0.4, but a 25% chance a glowing review is exposed as sponsored.");
+                var pp = p; var cd = Card(c); W.Label(cd, "SEND REVIEW UNITS", 26); Small(cd, p.name + ": $40k to four reviewers: scores +0.4, but a 25% chance a glowing review is exposed as sponsored.");
                 W.TextBtn(cd, "SEND UNITS", U.Accent, 62, () => Err(Pulse.Seed(pp)), 26, S.cash >= 40000, U.OnAccent);
             }
             foreach (var f in S.feed.ToList())

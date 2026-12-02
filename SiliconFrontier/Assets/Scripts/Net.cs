@@ -113,7 +113,7 @@ namespace SF
         {
             s.net.camps.Add(new Campaign { kind = kind, owner = owner, strength = Mathf.Clamp01(strength), left = months, reason = reason }); string who = Who(s, owner); int p = kind == 0 ? 0 : kind == 1 ? 7 : kind == 2 ? 7 : 1;
             Pulse.Voice(Voice[p], kind == 0 ? "#Boycott" + who.Replace(" ", "") + ": " + reason + "." : kind == 1 ? who + " is trending everywhere: " + reason + "." : kind == 2 ? "Petition against " + who + ": " + reason + "." : who + " released open weights and " + reason + ".", kind == 0 || kind == 2 ? -.8f : .7f);
-            if (owner == -1 && kind == 0) Game.Say("Netizens are boycotting you: " + reason);
+            if (owner == -1 && kind == 0) Game.Say("Netizens are boycotting you: " + reason); if (owner == -1 && kind == 1) Game.Celebrate("TRENDING", s.company + " is all over TECHPULSE");
         }
         public static void Leak(GameState s, Competitor c, Product cur, System.Random r)
         {

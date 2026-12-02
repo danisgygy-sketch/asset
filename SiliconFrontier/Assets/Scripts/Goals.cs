@@ -20,7 +20,8 @@ namespace SF
         public static int Next(GameState s) { var st = Status(s); for (int i = 0; i < st.Length; i++) if (!st[i]) return i; return -1; }
         public static void Check(GameState s)
         {
-            if (s.mode != 0 || s.won || !Status(s)[7]) return; s.won = true; Game.Say("You built a Global Tech Empire that stands on its own platform. You win."); Pulse.News(s.company + " is now a Global Tech Empire with an ecosystem independent of Gulugulu.");
+            var st = Status(s); for (int i = 0; i < st.Length - 1; i++) if (st[i] && (s.goalMask & (1 << i)) == 0) { s.goalMask |= 1 << i; if (Game.Month > 0) Game.Celebrate("GOAL REACHED", Name[i]); }
+            if (s.mode != 0 || s.won || !st[7]) return; s.won = true; Game.Say("You built a Global Tech Empire that stands on its own platform. You win."); Pulse.News(s.company + " is now a Global Tech Empire with an ecosystem independent of Gulugulu.");
             if (Game.Victory != null) Game.Victory();
         }
     }

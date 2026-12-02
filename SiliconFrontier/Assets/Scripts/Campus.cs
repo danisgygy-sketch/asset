@@ -59,6 +59,24 @@ namespace SF
             }
         }
 
+        // city life that mirrors the player's real choices: facilities, supply chain, the app store, protests and the courts
+        readonly List<Transform> drones = new List<Transform>();
+        void BuildLife(GameState S)
+        {
+            drones.Clear(); if (S == null) return; int b = LifeSig(S);
+            if ((b & 1) != 0) { Put("cafe", -14, 20.5); Put("gym", 14, 20.5); Put("billboard", -27, 21.5, 0, 0); Put("billboard", 27, 21.5, 0, 0); }
+            if ((b & 4) != 0) Put("wafer_fab", 31.5, 3, 0, 270);
+            if ((b & 2) != 0) Put("port_crane", 31.5, -14, 0, 270);
+            if ((b & 8) != 0) Put("app_store", 31.5, 14, 0, 270);
+            if ((b & 16) != 0) Put("court", -32.5, 20.5);
+            if ((b & 32) != 0) Put("protest_crowd", 0, -9.4);
+            if ((b & 1) != 0) for (int i = 0; i < 2; i++) { var d = Put("drone", 20, -10, 6); if (d != null) { d.name = "drone" + i; drones.Add(d.transform); } }
+        }
+        void UpdateDrones()
+        {
+            for (int i = 0; i < drones.Count; i++) if (drones[i] != null) { float a = Time.time * .5f + i * Mathf.PI, r = 7f + i * 2f; drones[i].position = P(20 + Mathf.Cos(a) * r, -10 + Mathf.Sin(a) * r * .6f, 6.5f + Mathf.Sin(Time.time + i) * .4f); drones[i].rotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0); }
+        }
+
         GameObject Put(string model, double px, double py, double h = 0, double yawDeg = 0, Transform parent = null, double scale = 1.0)
         {
             var go = CampusLibrary.Make(model, parent != null ? parent : root); if (go == null) { Debug.LogWarning("missing model " + model); return null; }
@@ -88,8 +106,8 @@ namespace SF
             var fac = Put("factory", 20, -10); Pickable("factory", fac, .5); anims["factory"] = fac.GetComponent<PartAnim>();
             FillPedestals(studio);
             // rival skyline: one tower per living competitor, taller with market share; a bankrupt rival disappears
-            int ri = 0; if (S != null) foreach (var cp in S.comps) { if (!Corp.Alive(cp) || ri >= 7) continue; Put("rival_tower_" + Mathf.Clamp(cp.arch, 0, 4), -32.5, -21 + ri * 7.2, 0, 0, null, .75 + Mathf.Min(.5f, cp.share * 1.4f)); ri++; }
-            BuildAiDistrict(S);
+            int ri = 0; if (S != null) foreach (var cp in S.comps) { if (!Corp.Alive(cp) || ri >= 7) continue; Put(cp.mega ? "gulugulu_tower" : "rival_tower_" + Mathf.Clamp(cp.arch, 0, 4), -32.5, -21 + ri * 7.2, 0, 0, null, cp.mega ? .7 + Mathf.Min(.5f, cp.share * 1.2f) : .75 + Mathf.Min(.5f, cp.share * 1.4f)); ri++; }
+            BuildAiDistrict(S); BuildLife(S);
             var sign = Put("sign_company", 0, -6.4); Pickable("sign", sign, 1.2);
             // park
             Put("pond", -20, -10); foreach (var q in new[] { new Vector2(-25, -5), new Vector2(-15, -5), new Vector2(-25, -15), new Vector2(-15, -15), new Vector2(-27, -10), new Vector2(-13, -10) }) Put(q.x < -20 ? "tree_a" : "tree_b", q.x, q.y);
@@ -160,7 +178,8 @@ namespace SF
             }
         }
 
-        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0) + S.sites.Count * 17; foreach (var x in S.sites) h = h * 3 + (x.buildLeft > 0 ? 1 : 2) + x.source * 5; foreach (var c in S.comps) h = h * 31 + c.ai.sites.Count; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h; }
+        static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0) + S.sites.Count * 17; foreach (var x in S.sites) h = h * 3 + (x.buildLeft > 0 ? 1 : 2) + x.source * 5; foreach (var c in S.comps) h = h * 31 + c.ai.sites.Count; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h * 31 + LifeSig(S); }
+        static int LifeSig(GameState S) { int b = 0; if (S.stage >= 1) b |= 1; if (S.stage >= 2) b |= 2; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat <= 1)) b |= 4; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat == (int)Cat.OS)) b |= 8; if (S.comps.Exists(c => c.ai.cases > 0)) b |= 16; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 0)) b |= 32; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 1)) b |= 64; return b; }
 
         void FillPedestals(GameObject studio)
         {
@@ -237,7 +256,7 @@ namespace SF
             }
             if (auto) { float k = 1f - Mathf.Exp(-Time.deltaTime * 5f); focus = Vector3.Lerp(focus, tFocus, k); size = Mathf.Lerp(size, tSize, k); ApplyCam(); if ((focus - tFocus).sqrMagnitude < .01f && Mathf.Abs(size - tSize) < .05f) auto = false; }
             foreach (var s in spinners) if (s != null) s.Rotate(Vector3.up, 24f * Time.deltaTime, Space.World);
-            UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime); UpdateItems(Time.deltaTime);
+            UpdateDrones(); UpdateAgents(Time.deltaTime); UpdateVans(Time.deltaTime); UpdateItems(Time.deltaTime);
             if (ring != null && ring.gameObject.activeSelf) { ringT += Time.deltaTime; float k = .5f + .5f * Mathf.Sin(ringT * 3f); ringMat.SetColor("_BaseColor", new Color(1, 1, 1, .55f + .45f * k)); }
             HandleInput();
         }

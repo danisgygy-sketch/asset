@@ -94,7 +94,7 @@ namespace SF
         public List<string> log = new List<string>();
         public List<int> eventCooldown = new List<int>(); public int pendingEvent = -1, eventArg;
         public bool gameOver; public int negMonths; public float valuation;
-        public NetState net = new NetState(); public int mode; public bool won; public List<Post> feed = new List<Post>(); public float sentiment; public AiCo me = new AiCo(); public AiWorld aiw = new AiWorld(); public List<AiFeature> features = new List<AiFeature>(); public List<AiSite> sites = new List<AiSite>();
+        public NetState net = new NetState(); public int goalMask; public int mode; public bool won; public List<Post> feed = new List<Post>(); public float sentiment; public AiCo me = new AiCo(); public AiWorld aiw = new AiWorld(); public List<AiFeature> features = new List<AiFeature>(); public List<AiSite> sites = new List<AiSite>();
     }
 
     public class Field { public string name, unit; public float min, max, def, step; public Field(string n, string u, float a, float b, float d, float s) { name = n; unit = u; min = a; max = b; def = d; step = s; } }
