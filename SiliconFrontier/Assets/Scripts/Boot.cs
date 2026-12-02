@@ -89,6 +89,8 @@ namespace SF
                 Campus.I.Look(Campus.P(0, 12), 26f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_north"); Campus.I.Look(Campus.P(27, 2), 22f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_east");
                 Campus.I.Look(Campus.P(-26, 14), 22f); yield return new WaitForSeconds(1f); yield return Shot("15_campus_west"); Campus.I.Look(Campus.P(0, -8), 14f); yield return new WaitForSeconds(1f); yield return Shot("15_protest");
                 Game.Celebrate("LAUNCH DAY", "Core X"); Debug.Log("MOMENT0 " + Guide.State()); yield return new WaitForSeconds(.9f); Debug.Log("MOMENT1 " + Guide.State()); yield return Shot("15_moment"); }
+              { var A4 = Game.S; A4.valuation = 8e6f; A4.stage = 1; A4.round = 1; A4.owner = .88f; A4.disruptLeft = 3; A4.disruptSev = .4f; A4.disruptName = "a port strike"; A4.deals.Add(new Deal { id = A4.nextId++, kind = 4, client = "Orbit Systems", cat = 0, qty = 120, price = 140, minPerf = 40, penalty = 20000, dueMonth = Game.Month + 3 });
+                UIM.CloseAll(); Sheets.Company(0); UIM.SetPage(UIM.Top, 0); yield return Shot("16_finance"); UIM.Close(); UIM.MarketCat = 0; Sheets.Market(); UIM.SetPage(UIM.Top, 2); yield return Shot("16_orders"); UIM.Close(); }
               A.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("13_event"); Designers.ClearOverlays(); A.pendingEvent = -1;
               if (A.history.Count > 0) { A.history[A.history.Count - 1].platform = 360000f; Sheets.Company(0); UIM.SetPage(UIM.Top, 0); yield return Shot("13_finance_fee"); UIM.Close(); } }
         }
