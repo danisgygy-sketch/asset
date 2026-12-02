@@ -71,6 +71,10 @@ namespace SF.Tools
             Check(Ai.SetTier(S, phone, 1) != null && Ai.SetTier(S, phone, 2) != null, "no model: cloud and on-device tiers are refused"); Check(Ai.SetTier(S, phone, 3) == null && Ai.Bonus(S, phone) > 0, "NPU needs no model");
             var lab = S.comps.First(c => c.arch == 3); MakeReady(S, lab.id); lab.cash = 1e9f; Muzzle(S); lab.ai.eff = 1f; for (int i = 0; i < 60 && lab.ai.stage != 3; i++) Step(1); Check(lab.ai.stage == 3, "rival shipped a model"); float labCash = lab.cash;
             Check(Ai.License(S, lab.id) == null && Ai.SetTier(S, phone, 1) == null && Ai.Bonus(S, phone) > 0, "licensed model powers the phone"); lab.ai.onDevice = true; Check(Ai.SetTier(S, phone, 2) == null, "licensed on-device edition"); float c0 = lab.cash; Step(2); Check(lab.cash != c0 && !float.IsNaN(S.cash), "royalties flow to the licensor"); Sane(S);
+            // 9. player-designed features: reusable, capped at three per product, fit depends on the backing model, deleting cleans up
+            float before = Ai.Bonus(S, phone); Check(Ai.CreateFeature(S, "Lens", 1, 2, .8f) == null && Ai.CreateFeature(S, "Scribe", 3, 1, .5f) == null && Ai.CreateFeature(S, "Vault", 7, 2, .6f) == null && Ai.CreateFeature(S, "Guide", 0, 1, .4f) == null, "create features"); 
+            foreach (var f in S.features.Take(3)) Check(Ai.Attach(S, phone, f.id) == null, "attach"); Check(Ai.Attach(S, phone, S.features[3].id) != null, "fourth feature refused"); float after = Ai.Bonus(S, phone); Check(after > before, "features add appeal (" + before + " -> " + after + ")");
+            Check(Ai.UnitExtra(phone) > 2f, "on-device features cost hardware"); int fid = S.features[0].id; Ai.DeleteFeature(S, fid); Check(!phone.feats.Contains(fid) && S.features.All(f => f.id != fid), "delete cleans products"); Step(3); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

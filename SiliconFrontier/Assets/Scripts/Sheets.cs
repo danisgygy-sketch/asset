@@ -263,10 +263,12 @@ namespace SF
             var lr = HRow(cd, 66); var lic = S.comps.Where(x => Corp.Alive(x) && x.ai.stage == 3).ToList();
             W.TextBtn(lr, a.licensed >= 0 && a.licensed < S.comps.Count ? "LICENSED: " + S.comps[a.licensed].name.ToUpper() : "LICENSE A RIVAL'S MODEL", U.Accent, 62, () => { int n = lic.FindIndex(x => x.id == a.licensed) + 1; Err(Ai.License(S, n >= lic.Count ? -1 : lic[n].id)); UIM.RebuildTop(); }, 20, lic.Count > 0 || a.licensed >= 0, U.Hex("0B1220"));
             W.TextBtn(lr, a.distilled ? "ON-DEVICE EDITION READY" : a.distillLeft > 0 ? "DISTILLING " + a.distillLeft + " MO" : "DISTIL ON-DEVICE " + Game.Money(Ai.DistillCost(a)), U.Good, 62, () => { Err(Ai.Distill(S)); UIM.RebuildTop(); }, 20, a.stage == 3 && !a.distilled && a.distillLeft <= 0);
+            W.TextBtn(cd, "DESIGN A NEW AI FEATURE (" + S.features.Count + " created)", U.Good, 62, Designers.AiFeature, 22);
             foreach (var pp in S.products.Where(x => x.state != (int)PState.Developing && x.state != (int)PState.Retired).ToList())
             {
                 var prod = pp; var pc = Card(c, -1, .12f); var pr = HRow(pc, 44); W.Label(pr, prod.name.ToUpper(), 24, W.White); W.Chip(pr, "+" + Mathf.Round(Ai.Bonus(S, prod) * 100) + " APPEAL", U.Good, 18);
                 var tr = HRow(pc, 60); for (int tt = 0; tt < 4; tt++) { int tier = tt; W.TextBtn(tr, Ai.Tier[tt].ToUpper(), prod.ai == tt ? U.Good : new Color(1, 1, 1, .2f), 56, () => { Err(Ai.SetTier(S, prod, tier)); UIM.RebuildTop(); }, 17); }
+                for (int fi = 0; fi < S.features.Count; fi += 3) { var fr = HRow(pc, 56); foreach (var ft in S.features.Skip(fi).Take(3).ToList()) { var f2 = ft; W.TextBtn(fr, f2.name.ToUpper(), prod.feats.Contains(f2.id) ? U.Good : new Color(1, 1, 1, .2f), 52, () => { Err(Ai.Attach(S, prod, f2.id)); UIM.RebuildTop(); }, 17); } }
                 if (prod.ai > 0) Small(pc, prod.ai == 1 ? "Every active device costs inference each month." : prod.ai == 2 ? "+$2 per unit for weights and memory; works offline." : "+$6 per unit for the NPU die; best with an on-device model.", W.Yellow);
             }
         }

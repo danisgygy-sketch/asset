@@ -24,6 +24,9 @@ namespace SF
         public float hype, supply = 40f, demand, shortage, gpuIdx = 1f; public bool[] wave = new bool[5]; public List<string> history = new List<string>(); public int lastNews = -99, waveMonth; public float dataUsed;
     }
 
+    // a feature the player invented: what it does (cap), how it runs (tier 1 cloud, 2 on-device, 3 NPU) and how deep the integration goes
+    [Serializable] public class AiFeature { public int id, cap, tier; public float depth; public string name = ""; }
+
     public static class Ai
     {
         public static readonly string[] Strat = { "Public Research Preview", "Freemium", "Subscription", "Enterprise First", "API Platform", "Open-Weight Release" };
@@ -210,12 +213,54 @@ namespace SF
             if (a.licensed >= 0 && a.licensed < s.comps.Count) { var c = s.comps[a.licensed]; if (Corp.Alive(c) && c.ai.stage == 3) { onDev = c.ai.onDevice; src = a.licensed; return Qe(s, c.ai) * .9f; } }
             return 0f;
         }
+        public static readonly string[] CapName = { "Chat assistant", "Camera & vision", "Voice & translation", "Writing & summaries", "Coding helper", "Autonomous agent", "Health & wellness", "Privacy vault" };
+        static readonly float[][] CapCat = {   // how much each product category benefits: CPU GPU RAM SSD BAT BOARD PHONE LAPTOP OS
+            new[] { .6f, .6f, .2f, .2f, .1f, .5f, 1f, 1f, .9f }, new[] { .2f, .5f, .1f, .1f, .1f, .2f, 1.2f, .6f, .3f }, new[] { .15f, .15f, .1f, .1f, .1f, .15f, 1f, .7f, .6f },
+            new[] { .2f, .2f, .1f, .1f, .1f, .2f, .7f, 1.1f, .9f }, new[] { .8f, .6f, .1f, .1f, .1f, .3f, .2f, 1.2f, .9f }, new[] { .2f, .2f, .1f, .1f, .1f, .2f, .8f, .9f, 1f },
+            new[] { .1f, .1f, .1f, .1f, .3f, .1f, 1.1f, .3f, .2f }, new[] { .5f, .2f, .2f, .2f, .1f, .6f, 1f, .9f, .6f } };
+        // how well the backing model actually delivers a capability (multimodal for vision, coding focus for code, ...)
+        static float CapFit(int cap, int focus, int tier, float align)
+        {
+            switch (cap)
+            {
+                case 1: return focus == 2 ? 1.2f : .5f; case 2: return focus == 2 ? 1.1f : .6f; case 3: return focus == 0 ? 1.1f : .9f; case 4: return focus == 1 ? 1.3f : .5f;
+                case 5: return focus == 3 ? 1.3f : .5f; case 6: return .9f; case 7: return tier == 2 ? 1.3f : .3f; default: return 1f;
+            }
+        }
+        static int ModelFocus(GameState s, out float align) { var a = s.me; align = a.mAlign; if (a.stage == 3) return a.mFocus; if (a.licensed >= 0 && a.licensed < s.comps.Count) { var c = s.comps[a.licensed]; if (Corp.Alive(c) && c.ai.stage == 3) { align = c.ai.mAlign; return c.ai.mFocus; } } return 0; }
+        public static float FeatBonus(GameState s, Product p)
+        {
+            bool od; int src; float q = ModelQ(s, out od, out src), al; int fo = ModelFocus(s, out al); float tot = 0;
+            foreach (int id in p.feats)
+            {
+                var f = s.features.Find(x => x.id == id); if (f == null) continue;
+                float b = f.tier == 1 ? .25f * q : f.tier == 2 ? (od ? .3f * q * .9f : 0f) : .12f + (od ? .12f : q > 0 ? .04f : 0f);
+                tot += f.depth * b * CapFit(f.cap, fo, f.tier, al) * CapCat[f.cap][p.cat];
+            }
+            return tot * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f) * Mathf.Min(1f, 1.2f / Mathf.Max(1f, p.feats.Count));   // diminishing returns: three half-baked features beat nothing, not one great one
+        }
+        public static float FitPreview(GameState s, int cap, int tier) { float al; int fo = ModelFocus(s, out al); return CapFit(cap, fo, tier, al); }
+        public static float DesignCost(float depth, int tier) { return 120000f + 500000f * depth * (tier == 3 ? 1.5f : 1f); }
+        public static string CreateFeature(GameState s, string name, int cap, int tier, float depth)
+        {
+            if (string.IsNullOrWhiteSpace(name)) name = CapName[cap]; var e = Spend(s, DesignCost(depth, tier)); if (e != null) return e;
+            s.features.Add(new AiFeature { id = s.nextId++, name = name.Trim(), cap = cap, tier = tier, depth = depth }); Game.Notify(); return null;
+        }
+        public static string Attach(GameState s, Product p, int fid)
+        {
+            if (p.feats.Contains(fid)) { p.feats.Remove(fid); Game.Notify(); return null; } if (p.feats.Count >= 3) return "A product carries at most three AI features";
+            p.feats.Add(fid); if (p.state == (int)PState.OnMarket) Announce(s, p); Game.Notify(); return null;
+        }
+        public static void DeleteFeature(GameState s, int fid) { s.features.RemoveAll(f => f.id == fid); foreach (var p in s.products) p.feats.Remove(fid); Game.Notify(); }
         public static float Bonus(GameState s, Product p)
         {
-            if (p.ai == 0) return 0f; bool od; int src; float q = ModelQ(s, out od, out src); float b = p.ai == 1 ? .22f * q : p.ai == 2 ? (od ? .29f * q : 0f) : .1f + (od ? .15f : q > 0 ? .05f : 0f);
-            return b * CatAi[p.cat] * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f);   // customers care once the world is talking about AI
+            if (p.ai == 0) return FeatBonus(s, p); bool od; int src; float q = ModelQ(s, out od, out src); float b = p.ai == 1 ? .22f * q : p.ai == 2 ? (od ? .29f * q : 0f) : .1f + (od ? .15f : q > 0 ? .05f : 0f);
+            return b * CatAi[p.cat] * (s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f) + FeatBonus(s, p);   // customers care once the world is talking about AI
         }
-        public static float UnitExtra(Product p) { return p.owner < 0 ? (p.ai == 2 ? 2f : p.ai == 3 ? 6f : 0f) : 0f; }
+        public static float UnitExtra(Product p)
+        {
+            if (p.owner >= 0) return 0f; float x = p.ai == 2 ? 2f : p.ai == 3 ? 6f : 0f; var s = Game.S; if (s != null) foreach (int id in p.feats) { var f = s.features.Find(y => y.id == id); if (f != null) x += f.tier == 2 ? 1f + 3f * f.depth : f.tier == 3 ? 3f + 5f * f.depth : 0f; } return x;
+        }
         public static string SetTier(GameState s, Product p, int tier)
         {
             bool od; int src; float q = ModelQ(s, out od, out src);
@@ -225,9 +270,10 @@ namespace SF
         }
         public static void Announce(GameState s, Product p)
         {
-            if (p.ai == 0 || p.aiShown) return; p.aiShown = true; float buzz = s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f; s.brand = Mathf.Min(100, s.brand + 1.5f * buzz);
-            Pulse.Voice(p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop ? "Consumer" : "Tech Journalist", p.name + (p.ai == 1 ? " ships with a built-in cloud AI assistant." : p.ai == 2 ? " runs AI fully on the device: private, offline, no subscription." : " adds an NPU co-processor so AI features run efficiently on the chip."), .5f);
-            Game.Say(p.name + " launches with " + Tier[p.ai].ToLower());
+            if ((p.ai == 0 && p.feats.Count == 0) || p.aiShown) return; p.aiShown = true; float buzz = s.aiw.revolution ? .6f + .6f * s.aiw.hype : .5f; s.brand = Mathf.Min(100, s.brand + 1.5f * buzz);
+            string fn = string.Join(", ", p.feats.Select(id => s.features.Find(f => f.id == id)).Where(f => f != null).Select(f => f.name));
+            Pulse.Voice(p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop ? "Consumer" : "Tech Journalist", fn.Length > 0 ? p.name + " introduces " + fn + (p.ai > 0 ? " on top of " + Tier[p.ai].ToLower() : "") + "." : p.name + (p.ai == 1 ? " ships with a built-in cloud AI assistant." : p.ai == 2 ? " runs AI fully on the device: private, offline, no subscription." : " adds an NPU co-processor so AI features run efficiently on the chip."), .5f);
+            Game.Say(p.name + " launches with AI: " + (fn.Length > 0 ? fn : Tier[p.ai].ToLower()));
         }
         public static float DistillCost(AiCo a) { return 150000f + Mathf.Pow(10f, a.mN) / 1e9f * 8000f; }
         public static string Distill(GameState s)
@@ -258,10 +304,11 @@ namespace SF
             }
             if (s.me.distillLeft > 0 && --s.me.distillLeft <= 0) { s.me.distilled = true; Game.Say("Distilled on-device edition ready"); Pulse.News(s.company + " distilled a compact on-device model."); }
             { bool od; int src; ModelQ(s, out od, out src); float k = s.me.stage == 3 ? Mathf.Pow(Mathf.Max(.02f, Active(s.me.mN, s.me.mArch, s.me.mPrec)), .8f) : 1f;
-              foreach (var p in s.products) if (p.ai > 0 && p.state == (int)PState.OnMarket)
+              foreach (var p in s.products) if ((p.ai > 0 || p.feats.Count > 0) && p.state == (int)PState.OnMarket)
               {
+                  foreach (int fid in p.feats) { var f = s.features.Find(x => x.id == fid); if (f == null) continue; if (f.tier == 1) pCost += p.lastSold * 18f * .5f * k * f.depth; if (src >= 0 && f.tier <= 2) { float fr = p.lastSold * (f.tier == 2 ? 5f : 3f) * f.depth; pCost += fr; s.comps[src].cash += fr; } if (f.cap == 6 && s.me.mAlign < .6f && r.NextDouble() < .05 * f.depth) { s.brand = Mathf.Max(0, s.brand - 3f); s.rep = Mathf.Max(0, s.rep - 2f); Pulse.Voice("Tech Journalist", p.name + "'s " + f.name + " gave unsafe health advice. Regulators are asking questions.", -.8f); } }
                   if (p.ai == 1) pCost += p.lastSold * 18f * .5f * k;                       // cloud assistant: every active device keeps costing inference
-                  if (src >= 0 && p.ai <= 2) { float roy = p.lastSold * (p.ai == 2 ? 5f : 3f); pCost += roy; s.comps[src].cash += roy; }   // licensed model: royalty per device to the rival
+                  if (src >= 0 && p.ai >= 1 && p.ai <= 2) { float roy = p.lastSold * (p.ai == 2 ? 5f : 3f); pCost += roy; s.comps[src].cash += roy; }   // licensed model: royalty per device to the rival
               } }
             foreach (var c in s.comps.ToList()) if (Corp.Alive(c)) Rival(s, c, r);
             Serve(s, r, ref pRev, ref pCost);

@@ -277,6 +277,23 @@ namespace SF
             W.TextBtn(row, "START TRAINING", U.Good, 110, () => { var e = Ai.StartTraining(S, -1); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
+
+        static string fName = ""; static int fCap, fTier = 1; static float fDepth = .5f;
+        // feature designer: invent your own AI feature (what it does, how it runs, how deep it goes), then attach it to any product
+        public static void AiFeature()
+        {
+            var S = Game.S; GameObject o; ClearOverlays(); var r = Dialog("Design an AI feature", 1400, out o); r.localScale = new Vector3(.8f, .8f, 1f);
+            Action again = () => { UnityEngine.Object.Destroy(o); AiFeature(); };
+            U.Input(r, fName, v => fName = v, 32);
+            U.Chooser(r, "What it does", Ai.CapName, fCap, i => { fCap = i; again(); });
+            U.Chooser(r, "How it runs", new[] { Ai.Tier[1], Ai.Tier[2], Ai.Tier[3] }, fTier - 1, i => { fTier = i + 1; again(); });
+            W.Stepper(r, "Integration depth", () => Mathf.Round(fDepth * 100) + "%", () => fDepth, () => { fDepth = Mathf.Max(.1f, fDepth - .1f); again(); }, () => { fDepth = Mathf.Min(1f, fDepth + .1f); again(); });
+            float fit = Ai.FitPreview(S, fCap, fTier); float unit = fTier == 2 ? 1f + 3f * fDepth : fTier == 3 ? 3f + 5f * fDepth : 0f;
+            U.T(r, "Fit with your model: " + Mathf.Round(fit * 100) + "%" + (fit < .7f ? "  (your model is not built for this: train a matching focus)" : "") + "\nDesign cost " + Game.Money(Ai.DesignCost(fDepth, fTier)) + " · +$" + unit.ToString("0.0") + " per unit" + (fTier == 1 ? " · cloud inference per active device" : ""), 26, fit < .7f ? U.Warn : W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
+            W.TextBtn(row, "CREATE FEATURE", U.Good, 110, () => { var e = Ai.CreateFeature(S, fName, fCap, fTier, fDepth); if (e != null) UIM.Toast(e); else { fName = ""; UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
+        }
+
         public static void AiRelease()
         {
             var S = Game.S; var a = S.me; GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);

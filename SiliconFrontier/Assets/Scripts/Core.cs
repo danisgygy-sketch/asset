@@ -45,7 +45,7 @@ namespace SF
         public int state; public float progress, devCost, devMonths, defects; public int qaRounds;
         public Stats st = new Stats(); public float price; public float target; public bool outsource;
         public bool auto = true; public float shortfall; public float prevSold; public float inventory; public float lastSold, lastRevenue, lastQ; public double totalSold, totalProfit;
-        public int bornMonth, launchMonth, seeded, ai; public float hype; public bool reviewed, aiShown;   // ai: 0 none, 1 cloud assistant, 2 on-device model, 3 NPU
+        public List<int> feats = new List<int>(); public int bornMonth, launchMonth, seeded, ai; public float hype; public bool reviewed, aiShown;   // ai: 0 none, 1 cloud assistant, 2 on-device model, 3 NPU
     }
 
     [Serializable] public class Competitor
@@ -94,7 +94,7 @@ namespace SF
         public List<string> log = new List<string>();
         public List<int> eventCooldown = new List<int>(); public int pendingEvent = -1, eventArg;
         public bool gameOver; public int negMonths; public float valuation;
-        public List<Post> feed = new List<Post>(); public float sentiment; public AiCo me = new AiCo(); public AiWorld aiw = new AiWorld();
+        public List<Post> feed = new List<Post>(); public float sentiment; public AiCo me = new AiCo(); public AiWorld aiw = new AiWorld(); public List<AiFeature> features = new List<AiFeature>();
     }
 
     public class Field { public string name, unit; public float min, max, def, step; public Field(string n, string u, float a, float b, float d, float s) { name = n; unit = u; min = a; max = b; def = d; step = s; } }
