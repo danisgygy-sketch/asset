@@ -508,6 +508,8 @@ namespace SF
             var gc = Card(c, -1, .12f); Small(gc, "Paste a Gemini API key to make TECHPULSE voices and the AI advisor adaptive. The key stays on this device only. Offline play never needs it.");
             var kin = U.Input(gc, "", v => { if (v.Length > 10) Gemini.Key = v; }, 26); kin.contentType = InputField.ContentType.Password; kin.text = ""; kin.ForceLabelUpdate();
             Small(gc, Gemini.Key.Length > 10 ? "Key saved (" + Gemini.Key.Length + " characters). Model: " + Gemini.Model + " · requests per month: " + (Gemini.MonthlyCap == 0 ? "unlimited" : Gemini.MonthlyCap.ToString()) : "No key set: everything runs offline.", Gemini.Key.Length > 10 ? U.Good : U.Warn);
+            var mi = U.Input(gc, Gemini.Model, v => { if (v.Length > 5) Gemini.Model = v; }, 24); mi.ForceLabelUpdate();
+            W.TextBtn(gc, "FIND THE RIGHT MODEL FOR MY KEY", U.Accent, 56, () => Gemini.Detect(Gemini.Key.Length > 10 ? 0 : 1, p => { UIM.Toast(p != null ? "Using model: " + p : "No model found: " + Gemini.LastError); UIM.RebuildTop(); }), 20, Gemini.Key.Length > 10 || Gemini.Key2.Length > 10, U.OnAccent);
             W.TextBtn(gc, Gemini.RivalsOn ? "GULUGULU CEO = GEMINI: ON" : "GULUGULU CEO = GEMINI: OFF (RULES)", Gemini.RivalsOn ? U.Good : U.Ghost(.2f), 60, () => { Gemini.RivalsOn = !Gemini.RivalsOn; UIM.RebuildTop(); }, 20);
             var gr = HRow(gc, 64);
             W.TextBtn(gr, "REQUESTS: " + (Gemini.MonthlyCap == 0 ? "UNLIMITED" : Gemini.MonthlyCap + "/MO"), U.Ghost(.2f), 60, () => { Gemini.MonthlyCap = Gemini.MonthlyCap == 0 ? 10 : Gemini.MonthlyCap >= 100 ? 0 : Gemini.MonthlyCap * 2; UIM.RebuildTop(); }, 20);

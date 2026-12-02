@@ -24,7 +24,40 @@ namespace SF
         public static int CapOf(int ch) { int v; return int.TryParse(Get(CapPref + (ch == 1 ? "2" : ""), "30"), out v) ? v : 30; }
         public static void SetCap(int ch, int v) { Set(CapPref + (ch == 1 ? "2" : ""), Mathf.Max(0, v).ToString()); }
         public static bool NetizensOn { get { return Get("sf_gemini_net", "1") == "1"; } set { Set("sf_gemini_net", value ? "1" : "0"); } }   // let Gemini voice the netizens
-        public static string Model { get { return Get(ModelPref, "gemini-2.5-flash"); } set { Set(ModelPref, string.IsNullOrWhiteSpace(value) ? "gemini-2.5-flash" : value.Trim()); } }
+        public const string DefaultModel = "gemini-3.5-flash-lite";
+        // retired generations (1.x, 2.x) fall back to the default so an old saved name cannot keep returning 404
+        public static string Model { get { var m = Get(ModelPref, DefaultModel); return m.StartsWith("gemini-1") || m.StartsWith("gemini-2") ? DefaultModel : m; } set { Set(ModelPref, string.IsNullOrWhiteSpace(value) ? DefaultModel : value.Trim()); } }
+        [Serializable] class GModel { public string name = ""; public string[] supportedGenerationMethods = new string[0]; }
+        [Serializable] class GList { public GModel[] models = new GModel[0]; }
+        // choose the newest "lite" model your key can call: 3.5 first, then any lite, then any flash; null if nothing fits
+        public static string PickModel(string json)
+        {
+            GList l; try { l = JsonUtility.FromJson<GList>(json); } catch { return null; } if (l == null || l.models == null) return null; string best = null; int bs = 0;
+            foreach (var m in l.models)
+            {
+                if (m == null || string.IsNullOrEmpty(m.name) || Array.IndexOf(m.supportedGenerationMethods ?? new string[0], "generateContent") < 0) continue; string n = m.name.StartsWith("models/") ? m.name.Substring(7) : m.name; string lo = n.ToLowerInvariant();
+                if (!lo.StartsWith("gemini") || lo.Contains("image") || lo.Contains("tts") || lo.Contains("embed") || lo.Contains("live") || lo.Contains("audio") || lo.Contains("robotics") || lo.Contains("computer")) continue;
+                int sc = (lo.Contains("3.5") ? 100 : lo.Contains("3.") ? 60 : lo.Contains("2.5") ? 10 : 0) + (lo.Contains("lite") ? 50 : 0) + (lo.Contains("flash") ? 20 : 0) - (lo.Contains("preview") || lo.Contains("exp") ? 5 : 0) - (lo.Contains("pro") ? 30 : 0);
+                if (sc > bs) { bs = sc; best = n; }
+            }
+            return best;
+        }
+        // ask the account which models exist and keep the best match; done gets the chosen name or null
+        public static void Detect(int ch, Action<string> done)
+        {
+            if (Boot.Host == null || KeyOf(ch).Length <= 10) { done(null); return; } Boot.Host.StartCoroutine(DetectRoutine(ch, done));
+        }
+        static IEnumerator DetectRoutine(int ch, Action<string> done)
+        {
+            string pick = null;
+            using (var rq = UnityWebRequest.Get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"))
+            {
+                rq.SetRequestHeader("x-goog-api-key", KeyOf(ch)); rq.timeout = 20; yield return rq.SendWebRequest();
+                if (rq.result == UnityWebRequest.Result.Success) pick = PickModel(rq.downloadHandler.text); else LastError = rq.responseCode + " " + rq.error + " (model list)";
+            }
+            if (pick != null) { Model = pick; LastError = ""; }
+            done(pick);
+        }
         public static int MonthlyCap { get { int v; return int.TryParse(Get(CapPref, "30"), out v) ? v : 30; } set { Set(CapPref, Mathf.Max(0, value).ToString()); } }   // cost guard on requests per game month; 0 = no limit
         public static bool RivalsOn { get { return Get("sf_gemini_rivals", "1") == "1"; } set { Set("sf_gemini_rivals", value ? "1" : "0"); } }   // let Gemini act as the rival CEOs
         public static bool Ready(int ch = 0) { return !busy[ch] && KeyOf(ch).Length > 10 && (CapOf(ch) == 0 || used[ch] < CapOf(ch)); }
@@ -50,13 +83,15 @@ namespace SF
         }
         static IEnumerator Request(string prompt, Action<string> done, int maxTokens, int ch)
         {
-            string text = null;
+            string text = null; bool retried = false;
+            again:
             using (var rq = new UnityWebRequest("https://generativelanguage.googleapis.com/v1beta/models/" + UnityWebRequest.EscapeURL(Model) + ":generateContent", "POST"))
             {
                 rq.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(BuildBody(prompt, maxTokens))); rq.downloadHandler = new DownloadHandlerBuffer();
                 rq.SetRequestHeader("Content-Type", "application/json"); rq.SetRequestHeader("x-goog-api-key", KeyOf(ch)); rq.timeout = 20;
                 yield return rq.SendWebRequest();
-                if (rq.result == UnityWebRequest.Result.Success) { text = ParseText(rq.downloadHandler.text); LastError = text == null ? "Empty reply" : ""; } else LastError = rq.responseCode + " " + rq.error;   // the key is never logged
+                if (rq.result == UnityWebRequest.Result.Success) { text = ParseText(rq.downloadHandler.text); LastError = text == null ? "Empty reply" : ""; } else LastError = rq.responseCode + " " + rq.error + " (model " + Model + ")";   // the key is never logged
+                if (rq.responseCode == 404 && !retried) { retried = true; string old = Model; string pick = null; bool got = false; Detect(ch, p => { pick = p; got = true; }); while (!got) yield return null; if (pick != null && pick != old) goto again; }   // the model name is gone: find one that exists and try once more
             }
             busy[ch] = false; done(text != null ? text.Trim() : null);
         }
