@@ -17,7 +17,7 @@ namespace SF
         Transform root; readonly Dictionary<string, Bounds> bounds = new Dictionary<string, Bounds>(); readonly Dictionary<string, PartAnim> anims = new Dictionary<string, PartAnim>();
         float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1, builtProducts = -1, builtRivals = -1; float builtStaff = -1; readonly List<Transform> items = new List<Transform>(); float itemT;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
-        class Agent { public int mode = -1; public float yaw; public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
+        class Agent { public int mode = -1; public float yaw; public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; public float pause; public int emote; public bool breaks; }
         readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; public Quaternion baseRot; } readonly List<Van> vans = new List<Van>();
 
         // input
@@ -70,10 +70,18 @@ namespace SF
             if ((b & 8) != 0) Put("app_store", 31.5, 14, 0, 270);
             if ((b & 16) != 0) Put("court", -32.5, 20.5);
             if ((b & 32) != 0) Put("protest_crowd", 0, -9.4);
+            if ((b & 2) != 0) { Put("museum", 0, 21.8); balloon = Put("hot_air_balloon", 0, 0, 14); }
+            if ((b & 1) != 0) Put("food_truck", 7.4, -8.0, 0, 90);
+            if ((b & 128) != 0) { Put("wind_turbine", -34, 24); Put("wind_turbine", 34, -24); }
+            if ((b & 256) != 0) Put("ground_station", -33, -24);
+            if ((b & 512) != 0) Put("quantum_lab", 31.5, 22, 0, 270);
+            if ((b & 1024) != 0) Put("statue", -7.2, -9.8);
             if ((b & 1) != 0) for (int i = 0; i < 2; i++) { var d = Put("drone", 20, -10, 6); if (d != null) { d.name = "drone" + i; drones.Add(d.transform); } }
         }
+        GameObject balloon;
         void UpdateDrones()
         {
+            if (balloon != null) { float ba = Time.time * .04f; balloon.transform.position = P(Mathf.Cos(ba) * 20, Mathf.Sin(ba) * 12, 14f + Mathf.Sin(Time.time * .5f) * .6f); balloon.transform.rotation = Quaternion.Euler(0, Time.time * 6f, 0); }
             for (int i = 0; i < drones.Count; i++) if (drones[i] != null) { float a = Time.time * .5f + i * Mathf.PI, r = 7f + i * 2f; drones[i].position = P(20 + Mathf.Cos(a) * r, -10 + Mathf.Sin(a) * r * .6f, 6.5f + Mathf.Sin(Time.time + i) * .4f); drones[i].rotation = Quaternion.Euler(0, -a * Mathf.Rad2Deg, 0); }
         }
 
@@ -149,7 +157,8 @@ namespace SF
         // ---------------- agents and traffic ----------------
         void SpawnAgents()
         {
-            var S = Game.S; int count = Mathf.Clamp(S != null ? 3 + Game.Count(Dept.Marketing) * 2 + S.staff.Count / 6 : 5, 5, 12); string[] models = { "worker_cyan", "worker_green", "worker_cyan", "worker_green", "worker_blue" };
+            // from stage 1 three more people use the cafe and the gym
+            var S = Game.S; int count = Mathf.Clamp(S != null ? 3 + Game.Count(Dept.Marketing) * 2 + S.staff.Count / 6 : 5, 5, 12); int baseCount = count; if (S != null && S.stage >= 1) count += 3; string[] models = { "worker_cyan", "worker_green", "worker_cyan", "worker_green", "worker_blue" };
             Vector2[][] routes = {
                 new[] { new Vector2(-6.5f, 3.6f), new Vector2(6.5f, 3.6f), new Vector2(6.5f, 4.4f), new Vector2(-6.5f, 4.4f) },
                 new[] { new Vector2(-27f, 2.9f), new Vector2(27f, 2.9f), new Vector2(27f, -2.9f), new Vector2(-27f, -2.9f) },
@@ -158,12 +167,13 @@ namespace SF
                 new[] { new Vector2(-6.5f, -3.5f), new Vector2(6.5f, -3.5f), new Vector2(6.5f, -16f), new Vector2(-6.5f, -16f) },
                 new[] { new Vector2(-23.5f, 6.1f), new Vector2(-16.5f, 6.1f) }, new[] { new Vector2(15f, -14.6f), new Vector2(25f, -14.6f) },
                 new[] { new Vector2(13f, 2.8f), new Vector2(13f, 16.5f), new Vector2(27f, 16.5f), new Vector2(27f, 2.8f) },
+                new[] { new Vector2(-14f, 17.6f), new Vector2(-8f, 17.6f) }, new[] { new Vector2(14f, 17.6f), new Vector2(8f, 17.6f) }, new[] { new Vector2(-14f, 17.6f), new Vector2(14f, 17.6f) },
             };
             for (int i = 0; i < count; i++)
             {
-                var route = routes[i % routes.Length]; var go = new GameObject("Agent"); go.transform.SetParent(root, false); var m = CampusLibrary.Make(models[i % models.Length], go.transform); if (m == null) { Destroy(go); continue; }
+                var route = routes[i < baseCount ? i % 8 : 8 + (i - baseCount) % 3]; var go = new GameObject("Agent"); go.transform.SetParent(root, false); var m = CampusLibrary.Make(i >= baseCount ? new[] { "worker_chef", "worker_courier", "worker_ceo" }[(i - baseCount) % 3] : models[i % models.Length], go.transform); if (m == null) { Destroy(go); continue; }
                 m.GetComponent<PartAnim>().enabled = false; Func<string, Transform> F = n => { foreach (var t in m.GetComponentsInChildren<Transform>()) if (t.name == n) return t; return null; };
-                var a = new Agent { t = go.transform, aL = F("arm_l"), aR = F("arm_r"), lL = F("leg_l"), lR = F("leg_r"), speed = 1.5f + (i % 3) * .25f, ph = i * .9f, pts = new List<Vector3>() };
+                var a = new Agent { t = go.transform, aL = F("arm_l"), aR = F("arm_r"), lL = F("leg_l"), lR = F("leg_r"), speed = 1.5f + (i % 3) * .25f, ph = i * .9f, pts = new List<Vector3>(), breaks = i >= baseCount };
                 foreach (var r in route) a.pts.Add(P(r.x, r.y, .24f)); a.next = (i + 1) % a.pts.Count; a.pos = Vector3.Lerp(a.pts[i % a.pts.Count], a.pts[a.next], (i * .37f) % 1f); go.transform.position = a.pos;
                 if (a.aL) a.iaL = a.aL.rotation; if (a.aR) a.iaR = a.aR.rotation; if (a.lL) a.ilL = a.lL.rotation; if (a.lR) a.ilR = a.lR.rotation; agents.Add(a);
             }
@@ -171,15 +181,16 @@ namespace SF
 
         void SpawnVans()
         {
-            for (int i = 0; i < 3; i++)
+            var S0 = Game.S; int nv = S0 != null && S0.stage >= 2 ? 5 : 3;   // a bus and an EV join the traffic from stage 2
+            for (int i = 0; i < nv; i++)
             {
-                var go = CampusLibrary.Make(new[] { "van", "car_blue", "car_red" }[i], root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
-                vans.Add(new Van { t = go.transform, baseRot = go.transform.rotation, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 20, speed = 3.0f + i * .4f });
+                var go = CampusLibrary.Make(new[] { "van", "car_blue", "car_red", "bus", "ev_car" }[i], root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
+                vans.Add(new Van { t = go.transform, baseRot = go.transform.rotation, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 13, speed = 3.0f + i * .4f });
             }
         }
 
         static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0) + S.sites.Count * 17; foreach (var x in S.sites) h = h * 3 + (x.buildLeft > 0 ? 1 : 2) + x.source * 5; foreach (var c in S.comps) h = h * 31 + c.ai.sites.Count; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h * 31 + LifeSig(S); }
-        static int LifeSig(GameState S) { int b = 0; if (S.stage >= 1) b |= 1; if (S.stage >= 2) b |= 2; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat <= 1)) b |= 4; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat == (int)Cat.OS)) b |= 8; if (S.comps.Exists(c => c.ai.cases > 0)) b |= 16; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 0)) b |= 32; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 1)) b |= 64; return b; }
+        static int LifeSig(GameState S) { int b = 0; if (S.stage >= 1) b |= 1; if (S.stage >= 2) b |= 2; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat <= 1)) b |= 4; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat == (int)Cat.OS)) b |= 8; if (S.comps.Exists(c => c.ai.cases > 0)) b |= 16; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 0)) b |= 32; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 1)) b |= 64; if (S.sites.Count > 0) b |= 128; if (S.osBase[0] > 1e5f) b |= 256; if (S.stage >= 3) b |= 512; int gm = S.goalMask, gc = 0; while (gm != 0) { gc += gm & 1; gm >>= 1; } if (gc >= 4) b |= 1024; return b; }
 
         void FillPedestals(GameObject studio)
         {
@@ -261,11 +272,20 @@ namespace SF
             HandleInput();
         }
 
+        float celebrate; public void Celebrate() { celebrate = 3.4f; }
         void UpdateAgents(float dt)
         {
+            if (celebrate > 0) celebrate -= dt;
             foreach (var a in agents)
             {
                 if (a.t == null) continue;
+                if (celebrate > 0)   // launch day: everybody cheers, walkers jump
+                {
+                    var cq = a.t.rotation; float up = -150f + Mathf.Sin(Time.time * 9f + a.ph) * 20f;
+                    if (a.aL) a.aL.rotation = cq * Quaternion.AngleAxis(up, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = cq * Quaternion.AngleAxis(up, Vector3.right) * a.iaR;
+                    if (a.mode < 0) { a.t.position = a.pos + Vector3.up * Mathf.Abs(Mathf.Sin(Time.time * 7f + a.ph)) * .24f; if (a.lL) a.lL.rotation = cq * a.ilL; if (a.lR) a.lR.rotation = cq * a.ilR; }
+                    continue;
+                }
                 if (a.mode >= 0)
                 {
                     var rq = a.t.rotation; float typ = Mathf.Sin(Time.time * 7f + a.ph) * 7f;
@@ -273,8 +293,13 @@ namespace SF
                     else { if (a.aL) a.aL.rotation = rq * Quaternion.AngleAxis(-35 + typ * 1.4f, Vector3.right) * a.iaL; if (a.aR) a.aR.rotation = rq * Quaternion.AngleAxis(-30 - typ, Vector3.right) * a.iaR; }
                     continue;
                 }
+                if (a.pause > 0)   // coffee or gym break: stand, drink or wave
+                {
+                    a.pause -= dt; a.t.position = a.pos; var pq = a.t.rotation; if (a.lL) a.lL.rotation = pq * a.ilL; if (a.lR) a.lR.rotation = pq * a.ilR; if (a.aL) a.aL.rotation = pq * a.iaL;
+                    if (a.aR) a.aR.rotation = pq * Quaternion.AngleAxis(a.emote == 1 ? -125f + Mathf.Sin(Time.time * 2f) * 6f : -150f + Mathf.Sin(Time.time * 8f) * 25f, Vector3.right) * a.iaR; continue;
+                }
                 var tgt = a.pts[a.next]; var d = tgt - a.pos; d.y = 0;
-                if (d.magnitude < .15f) { a.next = (a.next + 1) % a.pts.Count; continue; }
+                if (d.magnitude < .15f) { a.next = (a.next + 1) % a.pts.Count; if (a.breaks) { a.pause = 2.2f + (a.ph % 1f) * 2f; a.emote = 1 + (int)(a.ph * 3f) % 2; } continue; }
                 var dir = d.normalized; a.pos += dir * a.speed * dt; a.t.position = a.pos; a.t.rotation = Quaternion.Slerp(a.t.rotation, Quaternion.LookRotation(dir), dt * 8f);
                 float sw = Mathf.Sin(Time.time * a.speed * 4.2f + a.ph) * 38f; var rt = a.t.rotation; var inv = Quaternion.Inverse(Quaternion.identity);
                 if (a.lL) a.lL.rotation = rt * Quaternion.AngleAxis(sw, Vector3.right) * a.ilL; if (a.lR) a.lR.rotation = rt * Quaternion.AngleAxis(-sw, Vector3.right) * a.ilR;

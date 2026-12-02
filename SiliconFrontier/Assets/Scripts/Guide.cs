@@ -42,7 +42,7 @@ namespace SF
         }
         public static void Show(string head, string text)
         {
-            if (dim == null) return; title.text = head; sub.text = text; t = 3.4f; dim.gameObject.SetActive(true); dim.SetAsLastSibling(); Sfx.Play("stinger");
+            if (dim == null) return; title.text = head; sub.text = text; t = 3.4f; if (Campus.I != null) Campus.I.Celebrate(); dim.gameObject.SetActive(true); dim.SetAsLastSibling(); Sfx.Play("stinger");
             foreach (var b in bits) if (b != null) Object.Destroy(b.gameObject); bits.Clear(); vel.Clear(); var cols = new[] { U.Accent, U.Good, U.Warn, U.Bad, W.Yellow, new Color(.55f, .45f, .9f) };
             for (int i = 0; i < 70; i++)
             {
