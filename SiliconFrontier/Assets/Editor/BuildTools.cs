@@ -64,6 +64,7 @@ namespace SF.Tools
 
         static void Build(BuildTarget t, BuildTargetGroup g, string path, BuildOptions opt)
         {
+            PlayerSettings.SetPreloadedAssets(new UnityEngine.Object[0]);   // a preloaded Input System asset breaks URP post-processing (black screen)
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var r = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { Scene }, locationPathName = path, target = t, targetGroup = g, options = opt });
             Debug.Log("BUILD " + t + " " + r.summary.result + " size=" + r.summary.totalSize + " errors=" + r.summary.totalErrors);

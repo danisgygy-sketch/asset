@@ -46,7 +46,7 @@ namespace SF
         public static string State() { return dim == null ? "no dim" : "active=" + dim.gameObject.activeSelf + " t=" + t + " bits=" + bits.Count + " card=" + card.anchoredPosition + " scale=" + card.localScale + " rect=" + card.rect + " parent=" + dim.parent.name + " sib=" + dim.GetSiblingIndex() + "/" + dim.parent.childCount; }
         public static void Tick(float dt)
         {
-            if (dim == null || !dim.gameObject.activeSelf) return; t -= dt; dt = Mathf.Min(dt, .05f);
+            if (dim == null || !dim.gameObject.activeSelf) return; dt = Mathf.Min(dt, .05f); t -= dt;   // a slow frame must not skip the celebration
             for (int i = 0; i < bits.Count; i++) { var v = vel[i]; v.y -= 1600f * dt; vel[i] = v; bits[i].anchoredPosition += new Vector2(v.x, v.y) * dt; bits[i].Rotate(0, 0, v.z * dt); }
             card.localScale = Vector3.one * Mathf.Lerp(card.localScale.x, 1f, 1f - Mathf.Exp(-dt * 14f)); if (t > 3.2f) card.localScale = Vector3.one * .6f;
             if (t <= 0) { dim.gameObject.SetActive(false); foreach (var b in bits) if (b != null) Object.Destroy(b.gameObject); bits.Clear(); vel.Clear(); }
