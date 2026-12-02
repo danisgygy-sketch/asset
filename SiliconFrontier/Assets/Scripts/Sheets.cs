@@ -310,6 +310,15 @@ namespace SF
         }
 
 
+
+        static void GoalsPage(RectTransform c)
+        {
+            var S = Game.S; Title(c, S.mode == 1 ? "Sandbox" : "Career goals");
+            if (S.mode == 1) { Small(c, "Sandbox: no goals, no bankruptcy. Build anything you like and watch the industry react."); return; }
+            var st = Goals.Status(S); int nx = Goals.Next(S); Small(c, st.Count(x => x) + " of " + st.Length + " done" + (S.won ? " · you have won, and you can keep playing" : ""), U.Accent);
+            for (int i = 0; i < st.Length; i++) { var cd = Card(c, -1, st[i] ? .08f : i == nx ? .2f : .1f); var r = HRow(cd, 44); W.Label(r, (st[i] ? "Done  " : i == nx ? "Next  " : "") + Goals.Name[i], 28, st[i] ? U.Good : i == nx ? W.Yellow : U.Dim, TextAnchor.MiddleLeft, i == nx ? FontStyle.Bold : FontStyle.Normal); if (!st[i]) Small(cd, Goals.Hint[i]); }
+        }
+
         static void EcosystemPage(RectTransform c)
         {
             var S = Game.S; var parts = new float[5]; float ind = Mega.Independence(S, parts); var g = Mega.Get(S);
@@ -384,7 +393,7 @@ namespace SF
                 W.Stat(left, "Brand", S.brand / 100f, S.brand.ToString("0"), U.Accent); W.Stat(left, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
                 W.Stat(left, "Team", S.staff.Count / (float)Game.StaffCap, S.staff.Count + "/" + Game.StaffCap, U.Accent);
             }, new List<SheetPage> {
-                new SheetPage { icon = "coin", label = "Finance", build = FinancePage }, new SheetPage { icon = "people", label = "Team", build = TeamPage },
+                new SheetPage { icon = "coin", label = "Finance", build = FinancePage }, new SheetPage { icon = "star", label = "Goals", build = GoalsPage }, new SheetPage { icon = "people", label = "Team", build = TeamPage },
                 new SheetPage { icon = "factory", label = "Facilities", build = FacilityPage }, new SheetPage { icon = "link", label = "Ecosystem", build = EcosystemPage }, new SheetPage { icon = "gear", label = "System", build = SystemPage } }, null, true);
             if (page > 0) UIM.SetPage(sh, page);
         }

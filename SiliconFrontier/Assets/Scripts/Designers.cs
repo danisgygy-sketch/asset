@@ -44,6 +44,12 @@ namespace SF
             }
         }
 
+        public static void Victory()
+        {
+            ClearOverlays(); GameObject o; var r = Dialog("You win", 1100, out o); Sfx.Play("launch");
+            U.T(r, "Your company is a Global Tech Empire and your ecosystem no longer pays Gulugulu's toll. You can keep playing as long as you like.", 32, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            W.TextBtn(r, "KEEP PLAYING", U.Good, 100, () => UnityEngine.Object.Destroy(o), 38);
+        }
         public static void GameOver()
         {
             Sfx.Play("fail");
@@ -65,7 +71,7 @@ namespace SF
 
         public static void NewGame()
         {
-            string name = "Nova Silicon"; int focus = 0, spec = 0, diff = 1; ClearOverlays(); GameObject o; var r = Dialog("Found your company", 1300, out o);
+            string name = "Nova Silicon"; int focus = 0, spec = 0, diff = 1, mode = 0; ClearOverlays(); GameObject o; var r = Dialog("Found your company", 1300, out o);
             U.Input(r, name, v => name = v, 36);
             Text fh = null;
             W.Stepper(r, "Strategy", () => K.Focus[focus].ToUpper(), () => focus / 4f, () => focus = (focus + 4) % 5, () => focus = (focus + 1) % 5, () => { if (fh != null) fh.text = K.FocusHint[focus]; });
@@ -73,7 +79,9 @@ namespace SF
             W.Stepper(r, "Specialty (+30 knowledge)", () => K.Dom[spec].ToUpper(), () => spec / 7f, () => spec = (spec + 7) % 8, () => spec = (spec + 1) % 8);
             string[] dn = { "COMFORTABLE  $4M", "STANDARD  $3M", "HARD  $2M" };
             W.Stepper(r, "Difficulty", () => dn[diff], () => diff / 2f, () => diff = (diff + 2) % 3, () => diff = (diff + 1) % 3);
-            W.TextBtn(r, "START COMPANY", U.Good, 110, () => { Game.NewGame(string.IsNullOrWhiteSpace(name) ? "Nova Silicon" : name.Trim(), focus, spec, diff); UnityEngine.Object.Destroy(o); Resume(); }, 40);
+            string[] mn = { "CAREER  goals and bankruptcy", "SANDBOX  $50M, no bankruptcy" };
+            W.Stepper(r, "Mode", () => mn[mode], () => mode, () => mode = 1 - mode, () => mode = 1 - mode);
+            W.TextBtn(r, "START COMPANY", U.Good, 110, () => { Game.NewGame(string.IsNullOrWhiteSpace(name) ? "Nova Silicon" : name.Trim(), focus, spec, diff, mode); UnityEngine.Object.Destroy(o); Resume(); }, 40);
         }
 
         // ================= RESEARCH DESIGNER =================

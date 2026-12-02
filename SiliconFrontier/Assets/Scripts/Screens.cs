@@ -39,7 +39,7 @@ namespace SF
             txtDate = U.T(topBar, "", 26, W.White, TextAnchor.MiddleRight, FontStyle.Bold); Anchor(txtDate.rectTransform, 1, 1, -705, -28, 230, 44);
             string[] si = { "pause", "play", "ff", "fff" };
             for (int i = 0; i < 4; i++) { int k = i; var b = W.RoundBtn(topBar, si[i], U.Ghost(.1f), 64, () => SetSpeed(k)); Anchor((RectTransform)b.transform, 1, 1, -(88 + 72 * (4 - i)) - 4, -18, 64, 64); spd[i] = b; }
-            var gear = W.RoundBtn(topBar, "gear", U.Ghost(.1f), 64, () => { NavTo(5); SetPage(Top, 3); }); Anchor((RectTransform)gear.transform, 1, 1, -84, -18, 64, 64);
+            var gear = W.RoundBtn(topBar, "gear", U.Ghost(.1f), 64, () => { NavTo(5); SetPage(Top, 5); }); Anchor((RectTransform)gear.transform, 1, 1, -84, -18, 64, 64);
             // ---- bottom navigation ----
             navBar = U.Img(Hud, new Color(U.Panel.r, U.Panel.g, U.Panel.b, .92f), false).rectTransform; navBar.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(0, 6); navBar.anchorMin = new Vector2(0, 0); navBar.anchorMax = new Vector2(1, 0); navBar.pivot = new Vector2(.5f, 0); navBar.sizeDelta = new Vector2(0, NavH);
             var h = navBar.gameObject.AddComponent<HorizontalLayoutGroup>(); h.padding = new RectOffset(60, 60, 0, 0); h.spacing = 8; h.childControlWidth = h.childControlHeight = true; h.childForceExpandWidth = h.childForceExpandHeight = true;

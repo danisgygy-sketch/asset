@@ -26,7 +26,7 @@ namespace SF
             cv.AddComponent<GraphicRaycaster>();
             var es = new GameObject("EventSystem"); es.AddComponent<EventSystem>(); es.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-sfgallery") >= 0) { Application.runInBackground = true; StartCoroutine(Gallery()); return; }
-            Campus.Init(); Showcase.Init(); UIM.Build(canvas);
+            Campus.Init(); Showcase.Init(); UIM.Build(canvas); Game.Victory = Designers.Victory;
             smoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-sfsmoke") >= 0; Sfx.Init(gameObject, !smoke);
             if (smoke) { Application.runInBackground = true; Debug.Log("SMOKE boot ok"); StartCoroutine(Smoke()); } else Designers.TitleScreen();
         }
@@ -82,7 +82,8 @@ namespace SF
               Campus.I.Select(""); Campus.I.Build(); Campus.I.Look(Campus.P(0, -44), 24f); yield return new WaitForSeconds(1.2f); yield return Shot("13_district"); Campus.I.Look(Campus.P(-36, -8), 14f); yield return new WaitForSeconds(.6f); yield return Shot("13_rival_dc"); Campus.I.Look(Campus.P(2, 0), 20f);
               A.comps[1].ai.lastStatement = "Doubling down on AI while margins are strong"; A.comps[1].ai.lastSource = "Gemini"; A.comps[1].ai.lastDecision = Game.Month; A.stage = 1; Designers.AiSite(); yield return Shot("13_ai_site_lock"); Designers.ClearOverlays(); A.stage = 4;
               { var mg = A.comps.Find(x => x.mega); mg.rev = 1e9f; mg.profit = 1.2e8f; mg.share = .24f; mg.ai.plan = "Ship the flagship Gulugulu model and own the AI platform"; mg.ai.planUntil = Game.Month + 3; mg.ai.lastStatement = "Gulugulu plan: ship the flagship model, then push into storage and phones"; mg.ai.lastSource = "Gemini"; mg.ai.lastDecision = Game.Month; mg.ai.decisions = 42; }
-              UIM.MarketCat = 0; Sheets.Market(); UIM.SetPage(UIM.Top, 1); yield return Shot("13_rivals_ceo"); UIM.Close(); Sheets.Company(0); UIM.SetPage(UIM.Top, 3); yield return Shot("13_ecosystem"); UIM.SetPage(UIM.Top, 4); yield return Shot("13_system"); UIM.Close();
+              UIM.MarketCat = 0; Sheets.Market(); UIM.SetPage(UIM.Top, 1); yield return Shot("13_rivals_ceo"); UIM.Close(); Sheets.Company(0); UIM.SetPage(UIM.Top, 1); yield return Shot("13_goals"); UIM.SetPage(UIM.Top, 4); yield return Shot("13_ecosystem"); UIM.SetPage(UIM.Top, 5); yield return Shot("13_system"); UIM.Close();
+              A.pendingEvent = 0; Designers.EventDialog(0); yield return Shot("13_event"); Designers.ClearOverlays(); A.pendingEvent = -1;
               if (A.history.Count > 0) { A.history[A.history.Count - 1].platform = 360000f; Sheets.Company(0); UIM.SetPage(UIM.Top, 0); yield return Shot("13_finance_fee"); UIM.Close(); } }
         }
 

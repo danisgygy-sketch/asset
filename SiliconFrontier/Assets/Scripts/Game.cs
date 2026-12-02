@@ -60,10 +60,11 @@ namespace SF
         }
 
         public static int FixedSeed;   // tests: deterministic runs
-        public static void NewGame(string name, int focus, int specialty, int difficulty)
+        public static Action Victory;
+        public static void NewGame(string name, int focus, int specialty, int difficulty, int mode = 0)
         {
             counter = 0; S = new GameState { seed = FixedSeed > 0 ? FixedSeed : Environment.TickCount, company = name, focus = focus };
-            S.cash = new[] { 4e6f, 3e6f, 2e6f }[Mathf.Clamp(difficulty, 0, 2)];
+            S.mode = mode; S.cash = mode == 1 ? 5e7f : new[] { 4e6f, 3e6f, 2e6f }[Mathf.Clamp(difficulty, 0, 2)];
             for (int i = 0; i < 9; i++) S.trend[i] = 1f;
             for (int i = 0; i < 8; i++) S.techs.Add(new Technology { id = S.nextId++, name = BaseName[i], domain = i, baseline = true, origin = "Starting technology", goal = "Industry standard" });
             S.knowledge[specialty] = 30;
@@ -339,9 +340,9 @@ namespace SF
             // world
             Market.StepWorld(S, r); RefreshCandidates(); GenOffers(r);
             Recompute(); rep.cash = S.cash; rep.cashFlow = S.cash - (S.history.Count > 0 ? S.history[S.history.Count - 1].cash : S.cash); S.history.Add(rep); if (S.history.Count > 36) S.history.RemoveAt(0);
-            if (S.cash < -100000) { if (++S.negMonths >= 3) { S.gameOver = true; Say("Bankruptcy. Your company ran out of money."); } } else S.negMonths = 0;
+            if (S.cash < -100000) { if (++S.negMonths >= 3 && S.mode == 0) { S.gameOver = true; Say("Bankruptcy. Your company ran out of money."); } } else S.negMonths = 0;
             if (r.NextDouble() < .35 && S.pendingEvent < 0) S.pendingEvent = Events.Pick(S, r);
-            Save();
+            Goals.Check(S); Save();
             Notify();
         }
 

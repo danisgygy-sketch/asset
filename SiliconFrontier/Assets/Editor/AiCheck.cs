@@ -138,6 +138,18 @@ namespace SF.Tools
             S.osBase[0] = 8e5f; S.me.users[1] = 2e5f; float ind = Mega.Independence(S); float fee1 = Mega.PlayerFee(S); Check(ind > .6f && fee1 < fee0 * .5f, "a real ecosystem (OS base, devices, developers) halves the fee or better (" + ind + ": " + fee0 + " -> " + fee1 + ")");
             float incomeBefore = S.me.osIncome; Step(36); Check(S.comps.Any(c => c.osLicense), "rivals adopt the player's OS once it is big enough"); Check(S.comps.Count(c => c.osLicense) >= 1 && Mega.Independence(S) > ind, "licensees raise independence further");
             Sane(S);
+            // 19. nothing is lost across save and load: model lines, datacenters, features, plans, licences
+            S = New(26); S.cash = 1e10f; MakeReady(S, -1); Draft(S, -1); Ai.StartTraining(S, -1); Step(16); S.me.name = "Alpha"; S.me.strategy = 1; S.me.price = 20; Ai.Release(S, -1); int ln = Ai.AddLine(S); Ai.Get(S, ln).name = "Beta"; Ai.Get(S, ln).logN = 10.5f; Ai.Get(S, ln).logD = 11.6f; Ai.Get(S, ln).focus = 2;
+            S.stage = 4; Ai.BuildSite(S, 1, 0, 1, 20f); Ai.CreateFeature(S, "Lens", 1, 1, .7f); var gl = S.comps.First(x => x.mega); Ai.Apply(S, gl, new Ai.Decision { vision = "Plan X", horizon_weeks = 12, statement = "hello" }, "Gemini", new System.Random(1)); S.comps[0].ai.lines.Add(new AiCo { name = "RivalLine", stage = 3, quality = 1.1f }); S.comps[1].osLicense = true;
+            Game.Save(); var counts = new[] { S.me.lines.Count, S.sites.Count, S.features.Count, S.comps[0].ai.lines.Count }; string plan = gl.ai.plan; float q0 = S.me.quality; Check(Game.Load(), "load"); var L = Game.S;
+            Check(L.me.lines.Count == counts[0] && L.me.lines[0].name == "Beta" && L.me.lines[0].focus == 2, "player model lines survive (" + L.me.lines.Count + ")"); Check(L.sites.Count == counts[1] && L.features.Count == counts[2], "datacenters and features survive");
+            Check(L.comps[0].ai.lines.Count == counts[3] && L.comps[0].ai.lines[0].name == "RivalLine", "rival model lines survive"); Check(L.comps.First(x => x.mega).ai.plan == plan && L.comps[1].osLicense, "Gulugulu's plan and OS licences survive"); Check(Mathf.Abs(L.me.quality - q0) < 1e-4f && L.me.stage == S.me.stage, "model state survives");
+            // 20. career goals and the win, sandbox without bankruptcy
+            S = New(27); var gs = Goals.Status(S); Check(gs.Length == 8 && !gs.Any(x => x) && Goals.Next(S) == 0, "a new career has eight open goals"); bool won = false; Game.Victory = () => won = true;
+            S.stage = 4; S.cash = 1e9f; var osG = new Product { id = S.nextId++, name = "G OS", cat = (int)Cat.OS, state = (int)PState.OnMarket }; S.products.Add(osG); S.osBase[0] = 9e5f;
+            foreach (int cat in new[] { 6, 7 }) S.products.Add(new Product { id = S.nextId++, name = "d" + cat, cat = cat, state = (int)PState.OnMarket, parts = new[] { new PartRef { pid = osG.id } } }); S.comps[0].osLicense = true; S.comps[1].osLicense = true; S.me.users[1] = 3e5f;
+            Check(Goals.Status(S)[6] && Goals.Status(S)[7], "independence and stage 4 complete the final goal"); Goals.Check(S); Goals.Check(S); Check(won && S.won, "victory fires");
+            S = New(28); S.mode = 1; S.cash = -5e6f; Step(6); Check(!S.gameOver, "sandbox has no bankruptcy"); S = New(29); S.cash = -5e7f; for (int d = 0; d < 30 * 8 && !S.gameOver; d++) { if (S.cash > -5e7f) S.cash = -5e7f; if (S.pendingEvent >= 0) Events.Choose(S, S.pendingEvent, 0); Game.AdvanceDay(); } Check(S.gameOver, "career still ends in bankruptcy");
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }
