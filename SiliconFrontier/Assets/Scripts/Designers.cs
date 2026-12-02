@@ -309,6 +309,16 @@ namespace SF
             W.TextBtn(row, "CREATE FEATURE", U.Good, 110, () => { var e = Ai.CreateFeature(S, fName, fCap, fTier, fDepth); if (e != null) UIM.Toast(e); else { fName = ""; UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 36);
         }
 
+
+        public static void AiAdvisor()
+        {
+            var S = Game.S; GameObject o; ClearOverlays(); var r = Dialog("AI advisor", 1300, out o); r.localScale = new Vector3(.85f, .85f, 1f);
+            foreach (var line in Ai.LocalAdvice(S)) U.T(r, "• " + line, 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
+            var g = U.T(r, Gemini.Key.Length > 10 ? "Asking Gemini..." : "Add a Gemini API key in Company > System for adaptive advice from the model.", 26, U.Accent, TextAnchor.MiddleLeft, FontStyle.Normal);
+            if (Gemini.Key.Length > 10) Gemini.Advise(S, t => { if (g != null) g.text = t != null ? "Gemini: " + t : "Gemini unavailable (" + Gemini.LastError + "). The offline advice above still applies."; });
+            var row = U.Row(r, 16); U.LE(row, 100); W.TextBtn(row, "CLOSE", U.Accent, 96, () => UnityEngine.Object.Destroy(o), 36, true, U.Hex("0B1220"));
+        }
+
         public static void AiRelease(int mid = -1)
         {
             var S = Game.S; var a = Ai.Get(S, mid); GameObject o; ClearOverlays(); var r = Dialog("Release " + (string.IsNullOrEmpty(a.name) ? "your model" : a.name), 1400, out o); r.localScale = new Vector3(.78f, .78f, 1f);

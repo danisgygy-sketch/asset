@@ -344,6 +344,22 @@ namespace SF
             if (comp >= s.comps.Count) return "No such company"; if (comp >= 0 && (!Corp.Alive(s.comps[comp]) || s.comps[comp].ai.stage != 3)) return "That company has no live model"; s.me.licensed = comp; Game.Notify(); return null;
         }
 
+
+        // offline advisor: rules read from the same simulation state, so it always works
+        public static List<string> LocalAdvice(GameState s)
+        {
+            var l = new List<string>(); var w = s.aiw; var me = s.me; float need = Need(s), have = SiteMW(s);
+            if (need > have) l.Add("Your clusters need " + need.ToString("0.0") + " MW but only " + have.ToString("0.0") + " MW is online. Build a datacenter, or training and serving stay throttled.");
+            foreach (int id in Lines(s, -1)) { var m = Get(s, id); if (m.stage != 3) continue; if (m.overload > .1f) l.Add(m.name + " is overloaded by " + Mathf.Round(m.overload * 100) + "%: add inference servers or tighten its usage limit."); else if (m.rev < m.cost) l.Add(m.name + " loses " + Game.Money(m.cost - m.rev) + "/month: raise its price, move to a paid plan, or distil a cheaper edition."); }
+            var lat = RegionLatency(s, -1); int worst = 0; for (int u = 1; u < 4; u++) if (lat[u] * RegW[u] > lat[worst] * RegW[worst]) worst = u; if (Coverage(s, -1, 2, 0) < .8f && (me.stage >= 2 || w.revolution)) l.Add("Users in " + RegionName[worst].Split(' ')[0] + " wait " + lat[worst].ToString("0") + " ms. A datacenter there lifts your reach.");
+            if (me.stage == 0 && Ready(s, -1)) l.Add("Every breakthrough condition is met: design a training run before a rival does.");
+            if (Top(s, -1).stage == 3 && s.products.Any(p => p.state == (int)PState.OnMarket && p.ai == 0 && p.feats.Count == 0 && (p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop))) l.Add("You run a live model but your phones and laptops carry no AI. Design a feature and attach it.");
+            if (w.revolution && w.shortage > 1f && s.products.Any(p => p.cat == (int)Cat.GPU && p.state == (int)PState.OnMarket)) l.Add("Compute is short and AI labs are ordering hardware. Push your GPUs and check Orders for lab contracts.");
+            if (s.sentiment < -.3f) l.Add("Community sentiment is negative: answer the open TECHPULSE complaints.");
+            if (l.Count == 0) l.Add("Nothing is on fire. Invest in research and data to widen your lead.");
+            return l;
+        }
+
         // ---------- monthly simulation ----------
         public static float Cap(GameState s, int id) { var a = Get(s, Own(id)); return Mathf.Max(5000f, (a.servers + .4f * a.units) * PowerFrac(s, id) * 80000f * (1f + .4f * Pillars(s, id)[5])); }   // owner-wide serving capacity in 7B-model user equivalents
         public static float CapFor(GameState s, int id) { var a = Get(s, id); return Cap(s, id) / Mathf.Pow(Mathf.Max(.02f, Active(a.mN, a.mArch, a.mPrec)), .8f); }

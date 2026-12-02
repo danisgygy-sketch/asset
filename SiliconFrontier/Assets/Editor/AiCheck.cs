@@ -91,6 +91,11 @@ namespace SF.Tools
             m2.name = "Beta Code"; m2.strategy = 4; m2.audience = 1; m2.price = 20; m2.api = true; Check(Ai.Release(S, l2) == null, "release beta"); Step(8);
             Check(S.me.stage == 3 && m2.stage == 3 && S.me.users[0] > 0 && m2.users[1] > 0, "both lines serve users"); float rev2 = S.me.rev + m2.rev; Check(rev2 > S.me.rev, "revenue adds up across lines"); Check(Ai.Top(S, -1).quality >= System.Math.Min(S.me.quality, m2.quality), "company is represented by its best line");
             Check(Ai.Lines(S, -1).Count() == 2 && Ai.Name(S, l2) == S.company && Ai.Own(l2) == -1, "line ids resolve to the owner"); Dump("S12 lines", S); Sane(S);
+            // 13. Gemini is optional: offline play unaffected, request body escaped, reply parsed, advisor falls back to local rules
+            string bd = Gemini.BuildBody("say \"hi\"\nnew line \\ tab\t"); Check(bd.Contains("\\\"hi\\\"") && bd.Contains("\\n") && bd.StartsWith("{\"contents\""), "request body is escaped JSON: " + bd);
+            Check(Gemini.ParseText("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK then\"}]}}]}") == "OK then" && Gemini.ParseText("{\"error\":{}}") == null && Gemini.ParseText("garbage") == null, "reply parsing");
+            S = New(18); S.company = "Zorbix Holdings"; Check(!Gemini.Ready(), "no key means no requests"); int fc = S.feed.Count; Pulse.Voice("Developer", "offline text", 0f); Check(S.feed.Count == fc + 1 && S.feed[0].text == "offline text", "voices work offline");
+            S.me.units = 30; Check(Ai.LocalAdvice(S).Any(x => x.Contains("MW")), "advisor spots the power shortfall"); Check(Gemini.Summary(S).Contains("My infrastructure") && !Gemini.Summary(S).Contains(S.company), "summary has numbers and no company name");
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

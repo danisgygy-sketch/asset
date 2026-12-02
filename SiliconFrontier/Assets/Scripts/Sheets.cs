@@ -266,6 +266,7 @@ namespace SF
             }
             };
             foreach (int mid in Ai.Lines(S, -1).ToList()) modelCard(mid);
+            W.TextBtn(c, "ASK THE AI ADVISOR", U.Accent, 62, Designers.AiAdvisor, 22, true, U.Hex("0B1220"));
             W.TextBtn(c, "ADD ANOTHER MODEL LINE", U.Good, 62, () => { Ai.AddLine(S); UIM.RebuildTop(); }, 22, a.gen > 0 || a.stage >= 2);
 
             Title(c, "AI inside your products");
@@ -449,6 +450,14 @@ namespace SF
             W.TextBtn(g2, "LIGHTING: " + Lighting.ModeName[Lighting.Mode], new Color(1, 1, 1, .2f), 90, () => { Lighting.SetMode(Lighting.Mode + 1); UIM.RebuildTop(); }, 26);
             W.TextBtn(g2, "QUALITY: " + Lighting.QualityName[Lighting.Quality], new Color(1, 1, 1, .2f), 90, () => { Lighting.SetQuality((Lighting.Quality + 1) % 3); UIM.RebuildTop(); }, 26);
             Small(c, "AUTO cycles morning, golden hour, dusk and night. LOW quality disables post-processing for older phones. The game autosaves every month.");
+            Title(c, "Gemini (optional)");
+            var gc = Card(c, -1, .12f); Small(gc, "Paste a Gemini API key to make TECHPULSE voices and the AI advisor adaptive. The key stays on this device only. Offline play never needs it.");
+            var kin = U.Input(gc, "", v => { if (v.Length > 10) Gemini.Key = v; }, 26); kin.contentType = InputField.ContentType.Password; kin.text = ""; kin.ForceLabelUpdate();
+            Small(gc, Gemini.Key.Length > 10 ? "Key saved (" + Gemini.Key.Length + " characters). Model: " + Gemini.Model + " · requests per month: " + (Gemini.MonthlyCap == 0 ? "unlimited" : Gemini.MonthlyCap.ToString()) : "No key set: everything runs offline.", Gemini.Key.Length > 10 ? U.Good : U.Warn);
+            var gr = HRow(gc, 64);
+            W.TextBtn(gr, "REQUESTS: " + (Gemini.MonthlyCap == 0 ? "UNLIMITED" : Gemini.MonthlyCap + "/MO"), new Color(1, 1, 1, .2f), 60, () => { Gemini.MonthlyCap = Gemini.MonthlyCap == 0 ? 10 : Gemini.MonthlyCap >= 100 ? 0 : Gemini.MonthlyCap * 2; UIM.RebuildTop(); }, 20);
+            W.TextBtn(gr, "TEST CONNECTION", U.Accent, 60, () => Gemini.Ask("Reply with the single word OK.", t => UIM.Toast(t != null ? "Gemini replied: " + t : "Gemini error: " + Gemini.LastError), 20), 20, Gemini.Key.Length > 10, U.Hex("0B1220"));
+            W.TextBtn(gr, "CLEAR KEY", U.Bad, 60, () => { Gemini.Key = ""; UIM.RebuildTop(); }, 20, Gemini.Key.Length > 10);
             var cd = Card(c, -1, .1f); Small(cd, "Silicon Frontier: Tech Empire"); U.T(cd, "\"Technology should be created by the player's decisions, not merely unlocked from a predefined list.\"", 24, W.White, TextAnchor.UpperLeft, FontStyle.Italic);
         }
     }

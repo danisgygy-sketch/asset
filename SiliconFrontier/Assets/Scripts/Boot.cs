@@ -10,13 +10,14 @@ namespace SF
 {
     public class Boot : MonoBehaviour
     {
-        float acc; bool smoke;
+        public static Boot Host; float acc; bool smoke;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Init() { if (FindFirstObjectByType<Boot>() == null) new GameObject("SiliconFrontier").AddComponent<Boot>(); }
 
         void Awake()
         {
+            Host = this;
             DontDestroyOnLoad(gameObject);
             Application.targetFrameRate = 60; QualitySettings.vSyncCount = 0; Screen.sleepTimeout = SleepTimeout.NeverSleep;
             Screen.autorotateToPortrait = Screen.autorotateToPortraitUpsideDown = false; Screen.autorotateToLandscapeLeft = Screen.autorotateToLandscapeRight = true; Screen.orientation = ScreenOrientation.AutoRotation;

@@ -17,7 +17,7 @@ namespace SF
         static void Add(GameState s, Post p) { p.id = s.nextId++; p.month = Game.Month; s.feed.Insert(0, p); if (s.feed.Count > 60) s.feed.RemoveAt(60); }
         static readonly string[] Handles = { "bytehound", "nina_builds", "gearhead42", "mobilemike", "ssd_sam", "lowpoly_lena" };
         // community voice reacting to a real simulation event (persona = audience segment)
-        public static void Voice(string persona, string text, float tone) { var s = Game.S; Add(s, new Post { kind = 2, who = persona + " @" + Handles[(s.feed.Count + text.Length) % 6], text = text, tone = tone, topic = -1 }); }
+        public static void Voice(string persona, string text, float tone) { var s = Game.S; Add(s, new Post { kind = 2, who = persona + " @" + Handles[(s.feed.Count + text.Length) % 6], text = text, tone = tone, topic = -1 }); Gemini.Flavor(s.feed[0], persona); }
         public static void News(string text) { Add(Game.S, new Post { kind = 1, who = "TECHPULSE", text = text }); }
 
         // one influencer's 1..10 score; axis-specific term makes each reviewer weigh something different
