@@ -15,7 +15,7 @@ namespace SF
         public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
         public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
-        public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+        public int openMask; public float shareMul = 1f, priceMul = 1f, mkMul = 1f; public int lastDecision = -99; public string lastStatement = "", lastSource = ""; public List<AiSite> sites = new List<AiSite>(); public List<AiCo> lines = new List<AiCo>(); public float usedUnits; public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
 
     [Serializable] public class AiWorld
@@ -68,7 +68,7 @@ namespace SF
         static float Cash(GameState s, int id) { return id < 0 ? s.cash : s.comps[id % 1000].cash; }
         static IEnumerable<int> Ids(GameState s) { yield return -1; foreach (var c in s.comps) if (Corp.Alive(c)) yield return c.id; }
         public static void Init(Competitor c, System.Random r, bool startup) { c.ai.eff = startup ? .9f + 1.3f * (float)r.NextDouble() : .75f + .9f * (float)r.NextDouble(); c.ai.path = r.Next(3); c.ai.startup = startup; }
-        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f); }
+        public static float ShareOf(GameState s, Competitor c) { return Share[Mathf.Clamp(c.arch, 0, 4)] * (s.aiw.revolution ? (c.arch == 4 ? 3f : 1.8f) : 1f) * (c.ai.startup ? 2.5f : 1f) * c.ai.shareMul; }
         static float Hype(GameState s) { return s.aiw.revolution ? .3f + .7f * s.aiw.hype : .1f; }
 
         static float Lv(GameState s, int id, Domain d, P p) { return id < 0 ? Research.Frontier(s, (int)d, (int)p) : s.comps[id % 1000].lvl[(int)d] * s.comps[id % 1000].bias[(int)p]; }
@@ -100,7 +100,7 @@ namespace SF
         public static float SiteCost(int source, int cooling, float mw) { return mw * (SrcCost[source] + CoolCost[cooling]); }
         public static string BuildSite(GameState s, int region, int source, int cooling, float mw, int id = -1)
         {
-            if (mw <= 0) return "Choose a capacity"; float cost = SiteCost(source, cooling, mw); if (Cash(s, id) < cost) return "Not enough cash"; if (id < 0) s.cash -= cost; else s.comps[id].cash -= cost;
+            if (mw <= 0) return "Choose a capacity"; if (id < 0 && !RegionOpen(s, region)) return RegionLock(region); float cost = SiteCost(source, cooling, mw); if (Cash(s, id) < cost) return "Not enough cash"; if (id < 0) s.cash -= cost; else s.comps[id].cash -= cost;
             var l = Sites(s, id); l.Add(new AiSite { id = s.nextId++, name = RegionName[region].Split(' ')[0] + " DC" + (l.Count + 1), region = region, source = source, cooling = cooling, mw = mw, buildLeft = (int)SrcMonths[source] + (int)(mw / 40f) }); Game.Notify(); return null;
         }
         // rivals build their own datacenters when their clusters outgrow their power: region by personality, nuclear for the patient
@@ -112,6 +112,17 @@ namespace SF
             BuildSite(s, region, source, cooling, mw, c.id); Pulse.News(c.name + " is building a " + mw.ToString("0") + " MW datacenter in " + RegionName[region].Split(' ')[0] + " (" + SourceName[source].ToLower() + ").");
         }
         // ---------- regions: where your users are and how far your servers are from them ----------
+        // markets open as the company grows, so expansion is something you earn: Americas at the start, then Nordics, Asia-Pacific and the Gulf
+        public static readonly int[] RegionStage = { 1, 0, 2, 3 };
+        public static bool RegionOpen(GameState s, int region) { return s.stage >= RegionStage[region]; }
+        public static string RegionLock(int region) { return "Locked: reach " + K.Stage[RegionStage[region]]; }
+        static void UnlockCheck(GameState s)
+        {
+            int mask = 0; for (int i = 0; i < 4; i++) if (RegionOpen(s, i)) mask |= 1 << i; var a = s.me;
+            if (a.openMask == 0) { a.openMask = mask; return; }
+            for (int i = 0; i < 4; i++) if ((mask & (1 << i)) != 0 && (a.openMask & (1 << i)) == 0) { Game.Say("New market open: " + RegionName[i].Split(' ')[0] + ". " + Mathf.Round(RegW[i] * 100) + "% more of the world can now use your AI."); Pulse.News(s.company + " expands into " + RegionName[i].Split(' ')[0] + "."); }
+            a.openMask = mask;
+        }
         public static readonly float[] RegW = { .2f, .35f, .30f, .15f };   // share of AI demand: Europe/Nordics, Americas, Asia-Pacific, Middle East & Africa
         static readonly float[,] Lat = { { 15, 110, 220, 90 }, { 110, 15, 160, 180 }, { 220, 160, 15, 120 }, { 90, 180, 120, 15 } };   // round-trip ms between server region and user region
         public static float[] RegionLatency(GameState s, int id)
@@ -123,7 +134,7 @@ namespace SF
         public static float Coverage(GameState s, int id, int avail, int k, float[] lat = null)
         {
             lat = lat ?? RegionLatency(s, id); float c = 0;
-            for (int u = 0; u < 4; u++) { float served = avail == 2 ? 1f : avail == 1 ? (lat[u] <= 130f ? 1f : .25f) : (lat[u] <= 40f ? 1f : 0f); float ref0 = k == 0 ? 180f : 400f; c += RegW[u] * served / (1f + Mathf.Pow(lat[u] / ref0, 2f)); }
+            for (int u = 0; u < 4; u++) { if (id < 0 && !RegionOpen(s, u)) continue; float served = avail == 2 ? 1f : avail == 1 ? (lat[u] <= 130f ? 1f : .25f) : (lat[u] <= 40f ? 1f : 0f); float ref0 = k == 0 ? 180f : 400f; c += RegW[u] * served / (1f + Mathf.Pow(lat[u] / ref0, 2f)); }
             return c;
         }
 
@@ -245,11 +256,11 @@ namespace SF
             a.tN = a.logN; a.tArch = a.arch; a.tPrec = a.prec; a.tDstrat = a.dstrat; a.tAlign = a.align; a.tFocus = a.focus; a.tLoss = pl.L; a.trainLeft = Mathf.Max(1f, Mathf.Ceil(pl.months)); s.aiw.dataUsed += Mathf.Pow(10f, a.logD);
             if (a.stage == 0) a.stage = 1; a.lastTrain = Game.Month; Game.Notify(); return null;
         }
-        static void RivalTrain(GameState s, Competitor c, System.Random r, int lid = -2)
+        static void RivalTrain(GameState s, Competitor c, System.Random r, int lid = -2, int forceFocus = -1)
         {
             if (lid == -2) lid = c.id; var a = Get(s, lid); int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; int arc = ar == 0 ? 1 : ar == 2 ? (r.NextDouble() < .5 ? 1 : 2) : 0;   // personalities pick different architectures, precision, data and alignment
             int f = 0; if (!w.wave[1] && (ar == 3 || ar == 1) && r.NextDouble() < .5) f = 2; else if (w.wave[1] && !w.wave[2] && (ar == 2 || ar == 0)) f = 1; else if (w.wave[2] && !w.wave[3] && (ar == 2 || ar == 3)) f = 3; else if (r.NextDouble() < .15) f = r.Next(4);
-            a.prec = ar == 0 || ar == 2 ? 1 : 0; a.dstrat = ar == 1 ? 1 : ar == 2 && w.revolution ? 2 : 0; a.align = ar == 1 ? .75f : ar == 2 ? .35f : .55f; var b = Best(s, lid, arc, f); a.logN = b.logN; a.logD = b.logD; a.arch = arc; a.focus = f; StartTraining(s, lid);
+            if (forceFocus >= 0) f = forceFocus; a.prec = ar == 0 || ar == 2 ? 1 : 0; a.dstrat = ar == 1 ? 1 : ar == 2 && w.revolution ? 2 : 0; a.align = ar == 1 ? .75f : ar == 2 ? .35f : .55f; var b = Best(s, lid, arc, f); a.logN = b.logN; a.logD = b.logD; a.arch = arc; a.focus = f; StartTraining(s, lid);
         }
         public static string Release(GameState s, int id)
         {
@@ -356,8 +367,78 @@ namespace SF
             if (Top(s, -1).stage == 3 && s.products.Any(p => p.state == (int)PState.OnMarket && p.ai == 0 && p.feats.Count == 0 && (p.cat == (int)Cat.Phone || p.cat == (int)Cat.Laptop))) l.Add("You run a live model but your phones and laptops carry no AI. Design a feature and attach it.");
             if (w.revolution && w.shortage > 1f && s.products.Any(p => p.cat == (int)Cat.GPU && p.state == (int)PState.OnMarket)) l.Add("Compute is short and AI labs are ordering hardware. Push your GPUs and check Orders for lab contracts.");
             if (s.sentiment < -.3f) l.Add("Community sentiment is negative: answer the open TECHPULSE complaints.");
+            { int nx = -1; for (int i = 0; i < 4; i++) if (!RegionOpen(s, i) && (nx < 0 || RegionStage[i] < RegionStage[nx])) nx = i; if (nx >= 0) l.Add(RegionName[nx].Split(' ')[0] + " opens when you reach " + K.Stage[RegionStage[nx]] + ": +" + Mathf.Round(RegW[nx] * 100) + "% of the world to serve."); }
             if (l.Count == 0) l.Add("Nothing is on fire. Invest in research and data to widen your lead.");
             return l;
+        }
+
+
+        // ---------- autonomous rival CEOs: the same decision format is produced by local rules or by Gemini ----------
+        [Serializable] public class Decision
+        {
+            public float ai_focus = -1, price_mult = -1, marketing = -1, model_price = -1; public int build_dc = -1, power_source = 0, cooling = 0, train_line = -1, strategy = -1, partner = -1; public string statement = "";
+        }
+        static bool Fin(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
+        // validation lives here: whatever the source (rules, Gemini, a hostile reply), every value is clamped, whitelisted or ignored
+        public static string Apply(GameState s, Competitor c, Decision d, string source, System.Random r)
+        {
+            var a = c.ai; var notes = new List<string>(); int ar = Mathf.Clamp(c.arch, 0, 4);
+            if (Fin(d.ai_focus) && d.ai_focus >= 0) { a.shareMul = Mathf.Clamp(d.ai_focus, .3f, 2.5f); notes.Add("AI focus x" + a.shareMul.ToString("0.0")); }
+            if (Fin(d.price_mult) && d.price_mult >= 0) { a.priceMul = Mathf.Clamp(d.price_mult, .8f, 1.25f); notes.Add("pricing x" + a.priceMul.ToString("0.00")); }
+            if (Fin(d.marketing) && d.marketing >= 0) { a.mkMul = Mathf.Clamp(d.marketing, .5f, 2f); notes.Add("marketing x" + a.mkMul.ToString("0.0")); }
+            var m = Top(s, c.id);
+            if (m.stage == 3) { if (d.strategy >= 0 && d.strategy <= 5 && d.strategy != m.strategy) { m.strategy = d.strategy; if (d.strategy == 0 || d.strategy == 5) m.price = 0; else if (m.price <= 0) m.price = 20; notes.Add("moves " + m.name + " to " + Strat[d.strategy]); } if (Fin(d.model_price) && d.model_price >= 0) { m.price = Mathf.Clamp(d.model_price, 0, 100); notes.Add("prices " + m.name + " at $" + m.price.ToString("0")); } }
+            if (d.build_dc >= 0 && d.build_dc <= 3 && !a.sites.Any(x => x.buildLeft > 0))
+            {
+                int src = Mathf.Clamp(d.power_source, 0, 3), cool = Mathf.Clamp(d.cooling, 0, 2); float mw = Mathf.Clamp(Mathf.Ceil(Need(s, c.id) * 1.6f - SiteMW(s, c.id)), 10f, 500f), cost = SiteCost(src, cool, mw);
+                if (c.cash > cost * 3f && BuildSite(s, d.build_dc, src, cool, mw, c.id) == null) notes.Add("builds a " + mw.ToString("0") + " MW datacenter in " + RegionName[d.build_dc].Split(' ')[0]);
+            }
+            if (d.train_line >= 0 && d.train_line <= 3 && a.stage == 3 && a.lines.Count < 8 && c.cash > TrainCost(s, c.id) * 6f)
+            { var ln = new AiCo { price = 20, strategy = 1, avail = 2, limit = .6f }; a.lines.Add(ln); RivalTrain(s, c, r, LineId(c.id, a.lines.Count), d.train_line); if (ln.trainLeft <= 0) a.lines.Remove(ln); else notes.Add("starts a " + Focus[d.train_line].ToLower() + " model"); }
+            if (d.partner >= 0 && d.partner < s.comps.Count && d.partner != c.id && Corp.Alive(s.comps[d.partner]) && c.partner < 0 && s.comps[d.partner].partner < 0) { c.partner = d.partner; s.comps[d.partner].partner = c.id; notes.Add("partners with " + s.comps[d.partner].name); }
+            string st = (d.statement ?? "").Replace("\n", " ").Trim(); if (st.Length > 160) st = st.Substring(0, 160);
+            a.lastDecision = Game.Month; a.lastSource = source; a.lastStatement = st.Length > 0 ? st : string.Join(", ", notes);
+            if (st.Length > 0 || notes.Count > 0) Pulse.News(c.name + (source == "Gemini" ? " (CEO): " : ": ") + (st.Length > 0 ? st : "decided to " + string.Join(", ", notes)) + ".");
+            return a.lastStatement;
+        }
+        // offline CEO: reads the same numbers and answers in the same format
+        public static Decision LocalDecision(GameState s, Competitor c, System.Random r)
+        {
+            var d = new Decision(); var a = c.ai; var w = s.aiw; float margin = c.rev > 0 ? c.profit / c.rev : 0; int ar = Mathf.Clamp(c.arch, 0, 4);
+            if (c.profit < 0 && c.loss >= 2) { d.ai_focus = a.shareMul * .8f; d.price_mult = 1.04f; d.marketing = .8f; d.statement = "Cost discipline: trimming AI spend and lifting prices to protect the balance sheet"; }
+            else if (margin > .2f && w.revolution) { d.ai_focus = a.shareMul * 1.2f; d.marketing = 1.2f; d.price_mult = .98f; d.statement = "Doubling down on AI while margins are strong"; }
+            else { d.ai_focus = a.shareMul + (1f - a.shareMul) * .3f; d.price_mult = 1f + (a.priceMul - 1f) * .5f; d.marketing = 1f + (a.mkMul - 1f) * .5f; }
+            if (w.revolution && a.stage == 3 && ar != 0 && r.NextDouble() < .2) d.train_line = !w.wave[1] ? 2 : !w.wave[2] ? 1 : 3;
+            if (Need(s, c.id) > SiteMW(s, c.id) * .9f && r.NextDouble() < .5) { d.build_dc = new[] { 3, 0, 1, 0, 2 }[ar]; d.cooling = w.revolution ? 1 : 0; }
+            if (r.NextDouble() > .35) d.statement = "";   // not every decision is a press release
+            return d;
+        }
+        static string RivalPrompt(GameState s, Competitor c)
+        {
+            var a = c.ai; var w = s.aiw; var top = Top(s, c.id); var sb = new System.Text.StringBuilder();
+            sb.AppendLine("You are the CEO of " + c.name + ", a " + K.Arch[Mathf.Clamp(c.arch, 0, 4)] + " company in a tech-industry simulation. Decide this quarter's moves.");
+            sb.AppendLine("Finances: cash " + Game.Money(c.cash) + ", debt " + Game.Money(c.debt) + ", revenue/mo " + Game.Money(c.rev) + ", profit/mo " + Game.Money(c.profit) + ", market share " + (c.share * 100).ToString("0.0") + "%, R&D " + (c.rdSpend / Mathf.Max(1, c.rev) * 100).ToString("0") + "% of revenue, loss streak " + c.loss + ".");
+            sb.AppendLine("Current stances: ai_focus x" + a.shareMul.ToString("0.0") + ", price_mult x" + a.priceMul.ToString("0.00") + ", marketing x" + a.mkMul.ToString("0.0") + ". Products: " + c.products.Count + ".");
+            sb.AppendLine("AI lab: stage " + a.stage + " (0 research, 1 training, 2 trained, 3 live), model quality " + top.quality.ToString("0.00") + ", users " + top.users[0].ToString("0") + "/" + top.users[1].ToString("0") + "/" + top.users[2].ToString("0") + ", model profit " + Game.Money(top.rev - top.cost) + ", lines " + (a.lines.Count + 1) + ", clusters " + a.units.ToString("0") + ", power need " + Need(s, c.id).ToString("0.0") + " of " + SiteMW(s, c.id).ToString("0.0") + " MW, datacenters " + a.sites.Count + ".");
+            sb.AppendLine("World: AI revolution " + (w.revolution ? "started " + Game.MonthStr(w.month) + " by " + w.pioneerName : "has not happened") + ", waves on " + string.Join("", Array.ConvertAll(w.wave, x => x ? "1" : "0")) + ", compute shortage " + w.shortage.ToString("0.00") + ", grid price index " + w.gridIdx.ToString("0.00") + ", rivals alive " + s.comps.Count(Corp.Alive) + ".");
+            sb.AppendLine("Reply with ONE JSON object only, no markdown. Omit keys you do not want to change. Keys: ai_focus (0.3-2.5 multiplier on AI R&D), price_mult (0.8-1.25), marketing (0.5-2.0), strategy (0 preview,1 freemium,2 subscription,3 enterprise,4 api,5 open-weight), model_price (0-100), build_dc (region 0 Nordics,1 Texas,2 Singapore,3 Gulf; with power_source 0 grid,1 gas,2 solar,3 nuclear and cooling 0 air,1 liquid,2 immersion), train_line (focus 0 text,1 coding,2 multimodal,3 agent: starts another model), partner (index of a rival company 0-" + (s.comps.Count - 1) + "), statement (one public sentence in your voice).");
+            sb.Append("Rival indexes: " + string.Join(", ", s.comps.Where(Corp.Alive).Select(x => x.id + "=" + x.name)));
+            return sb.ToString();
+        }
+        public static Decision ParseDecision(string reply)
+        {
+            if (string.IsNullOrEmpty(reply)) return null; int i = reply.IndexOf('{'), j = reply.LastIndexOf('}'); if (i < 0 || j <= i) return null;
+            try { return JsonUtility.FromJson<Decision>(reply.Substring(i, j - i + 1)); } catch { return null; }
+        }
+        static void Decide(GameState s, System.Random r)
+        {
+            int m = Game.Month; var due = s.comps.Where(c => Corp.Alive(c) && m - c.ai.lastDecision >= 4 + c.id % 3).OrderBy(c => c.ai.lastDecision).ToList(); if (due.Count == 0) return;
+            bool gem = Gemini.RivalsOn && Gemini.Ready();
+            foreach (var c in due)
+            {
+                if (gem) { gem = false; var cc = c; cc.ai.lastDecision = m; Gemini.Ask(RivalPrompt(s, cc), reply => { var d = ParseDecision(reply); var gs = Game.S; if (gs == null || cc.id >= gs.comps.Count || !Corp.Alive(cc)) return; Apply(gs, cc, d ?? LocalDecision(gs, cc, new System.Random(gs.seed ^ m ^ cc.id)), d != null ? "Gemini" : "rules", new System.Random(gs.seed ^ m ^ cc.id)); }, 350); }   // one Gemini CEO per month; the rest decide by rules
+                else Apply(s, c, LocalDecision(s, c, r), "rules", r);
+            }
         }
 
         // ---------- monthly simulation ----------
@@ -366,7 +447,7 @@ namespace SF
 
         public static void Month(GameState s, System.Random r, out float pRev, out float pCost)
         {
-            var w = s.aiw; pRev = pCost = 0; var ids = Ids(s).ToList();
+            var w = s.aiw; pRev = pCost = 0; var ids = Ids(s).ToList(); UnlockCheck(s);
             // global compute market: demand from every company's clusters vs. a slowly growing, lagging supply
             w.demand = ids.Sum(i => Get(s, i).units + .8f * Get(s, i).servers); w.supply += w.supply * .012f + Mathf.Max(0, w.demand * 1.1f - w.supply) * .05f; w.shortage = w.demand / w.supply;
             float elec = 1f + .3f * Mathf.Clamp(w.shortage, 0, 2);
@@ -391,7 +472,7 @@ namespace SF
               } }
             foreach (var c in s.comps.ToList()) if (Corp.Alive(c)) Rival(s, c, r);
             Serve(s, r, ref pRev, ref pCost);
-            World(s, r);
+            World(s, r); Decide(s, r);
         }
 
         static void Finish(GameState s, int id, System.Random r)

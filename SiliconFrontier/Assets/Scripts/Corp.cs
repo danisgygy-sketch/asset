@@ -42,7 +42,7 @@ namespace SF
                 foreach (var p in c.products) { rev += p.lastSold * p.price; cogs += p.lastSold * p.st.cost; need += p.lastSold * Defs.C[p.cat].capCost; }
                 float lic = 0; if (a == 3) for (int d = 0; d < 8; d++) { float avg = s.comps.Where(Alive).Average(x => x.lvl[d]); lic += Mathf.Max(0, c.lvl[d] - avg); } lic *= 1.5e6f;   // research pioneers license their lead to others
                 if (c.cap <= 0) c.cap = need * 1.3f + 1000f; float util = need > 0 ? Mathf.Min(1f, c.cap / need) : 1f; rev = rev * util + lic; cogs *= util;   // capacity shortfall = lost sales
-                float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
+                float rd = Rd[a] * c.rdMul * Mathf.Max(rev, 600000f), mk = Mk[a] * c.ai.mkMul * rev, opex = Opex(c) + .06f * rev, interest = c.debt * .01f;
                 float profit = rev - cogs - opex - rd - mk - interest; c.cash += profit; c.rev = rev; c.profit = profit; c.rdSpend = rd; c.share = tot > 0 ? rev / tot : 0;
                 // R&D: funded research moves technology; Fast Followers close the gap to the leaders (rivals and the player) instead
                 float k = .018f * rd / (rd + 250000f) * (a == 3 ? 1.5f : a == 4 ? .3f : 1f) * (1f - .5f * Mathf.Min(1f, Ai.ShareOf(s, c)));   // AI programmes crowd out other R&D
@@ -54,6 +54,7 @@ namespace SF
                 // pricing: react to own sales and to the player's price war
                 foreach (var p in c.products)
                 {
+                    p.price *= 1f + (c.ai.priceMul - 1f) * .08f;   // the CEO's pricing stance (rules or Gemini); the clamps below still apply
                     float floor = p.st.cost * 1.10f; if (p.prevSold > 0) { if (p.lastSold < p.prevSold * .85f) p.price *= .97f; else if (p.lastSold > p.prevSold * 1.1f && util > .9f) p.price *= 1.015f; }
                     var mine = s.products.Find(x => x.cat == p.cat && x.state == (int)PState.OnMarket && x.lastSold > p.lastSold * 1.3f && x.price < p.price); if (mine != null && (a == 0 || a == 2)) p.price *= .96f;
                     if (profit < 0 && c.loss >= 2) p.price *= 1.03f; float fair = Calc.PriceRef(p.cat, 1) * Mathf.Pow(p.st.perf / Calc.PerfRef(1, Calc.Yrs(s)), .8f); p.price = Mathf.Round(Mathf.Clamp(p.price, floor, Mathf.Max(floor * 1.2f, fair * 1.5f))); p.prevSold = p.lastSold;

@@ -45,7 +45,7 @@ namespace SF.Tools
         {
             // 1. the player triggers it
             var S = New(5); Muzzle(S); MakeReady(S, -1); Debug.Log("CONDS " + string.Join(",", Ai.Conds(S, -1).Select(x => x.ToString("0.00"))) + " best " + Ai.Best(S, -1).Q + " tok " + Ai.Tokens(S, -1)); Check(Ai.Ready(S, -1), "player readiness"); Draft(S, -1); var e1 = Ai.StartTraining(S, -1); Check(e1 == null, "start training: " + e1); Step(16); Check(S.me.stage == 2, "player model trained (q " + S.me.quality + ")");
-            S.me.name = "Aurora"; S.me.strategy = 1; S.me.price = 20; S.me.avail = 2; S.me.limit = .6f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
+            S.me.name = "Aurora"; S.me.strategy = 0; S.me.price = 0; S.me.avail = 2; S.me.limit = .8f; Check(Ai.Release(S, -1) == null, "release"); float cash0 = S.cash; Step(30); Dump("S1 player", S);
             Check(S.aiw.revolution && S.aiw.pioneer == -1, "player should be the pioneer"); Check(S.aiw.history.Count > 0 && S.feed.Any(f => f.who.Contains("@")), "history + community voices"); Check(S.aiw.shortage >= 0, "world"); Sane(S);
             // 2. a large NPC corporation
             S = New(6); S.cash = 1e12f; var effs = S.comps.ToDictionary(c => c.id, c => c.ai.eff); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = 0; var big = S.comps.First(c => c.arch == 3); MakeReady(S, big.id); big.cash = 5e8f; for (int i = 0; i < 48 && !S.aiw.revolution; i++) Step(1); Dump("S2 pre", S); Debug.Log("S2 conds " + string.Join(",", Ai.Conds(S, big.id).Select(x => x.ToString("0.00"))) + " plan " + Ai.Best(S, big.id).L); Check(S.aiw.revolution, "big NPC revolution"); foreach (var c in S.comps) if (c.arch != 3) c.ai.eff = effs[c.id]; Step(48); Dump("S2 big NPC", S);
@@ -76,12 +76,12 @@ namespace SF.Tools
             foreach (var f in S.features.Take(3)) Check(Ai.Attach(S, phone, f.id) == null, "attach"); float with3 = Ai.Bonus(S, phone); Check(Ai.Attach(S, phone, S.features[3].id) == null && phone.feats.Count == 4, "no cap on features per product"); Check(Ai.Bonus(S, phone) >= with3 * .9f, "an extra feature never wrecks the product"); float after = with3; Check(after > before, "features add appeal (" + before + " -> " + after + ")");
             Check(Ai.UnitExtra(phone) > 2f, "on-device features cost hardware"); int fid = S.features[0].id; Ai.DeleteFeature(S, fid); Check(!phone.feats.Contains(fid) && S.features.All(f => f.id != fid), "delete cleans products"); Step(3); Sane(S);
             // 10. datacenters: power throttles clusters until sites come online; physics-based costs; no feature cap
-            S = New(14); S.cash = 1e10f; var m0 = Ai.SiteMW(S); S.me.units = 40; S.me.servers = 20; float fr0 = Ai.PowerFrac(S, -1); Check(fr0 < 1f && Ai.Need(S) > m0, "40 clusters exceed the 2 MW campus connection (frac " + fr0 + ")");
+            S = New(14); S.cash = 1e10f; S.stage = 4; var m0 = Ai.SiteMW(S); S.me.units = 40; S.me.servers = 20; float fr0 = Ai.PowerFrac(S, -1); Check(fr0 < 1f && Ai.Need(S) > m0, "40 clusters exceed the 2 MW campus connection (frac " + fr0 + ")");
             Check(Ai.BuildSite(S, 0, 0, 1, 20f) == null, "build site"); Check(Ai.SiteMW(S) == m0, "site is under construction"); Step(8); Check(Ai.SiteMW(S) > m0 && Ai.PowerFrac(S, -1) > fr0, "site online raises power and frac");
             Check(Ai.BuildSite(S, 1, 3, 2, 50f) == null && Ai.SiteCost(3, 2, 50f) > Ai.SiteCost(0, 0, 50f), "nuclear immersion costs more"); Check(Ai.Pue(S) < 1.5f && Ai.PowerCost(S) > 0, "liquid cooling in a cold region lowers PUE"); Step(60); Check(Ai.SiteMW(S) > 60f, "nuclear online after years");
             var huge = Ai.Evaluate(S, -1, 13f, 13.5f, 0, 0); Check(!float.IsNaN(huge.L) && huge.months > 240f && !huge.ok, "a 10T-parameter run is simply impractical, not forbidden"); Sane(S);
             // 11. regions: latency and market coverage; rivals build their own datacenters
-            S = New(15); S.cash = 1e10f; float cg = Ai.Coverage(S, -1, 2, 0), cw = Ai.Coverage(S, -1, 0, 0), cl = Ai.Coverage(S, -1, 1, 0); Check(cw < cl && cl < cg, "waitlist < limited < global coverage (" + cw + "," + cl + "," + cg + ")");
+            S = New(15); S.cash = 1e10f; S.stage = 4; float cg = Ai.Coverage(S, -1, 2, 0), cw = Ai.Coverage(S, -1, 0, 0), cl = Ai.Coverage(S, -1, 1, 0); Check(cw < cl && cl < cg, "waitlist < limited < global coverage (" + cw + "," + cl + "," + cg + ")");
             Ai.BuildSite(S, 2, 0, 0, 5f); Step(8); Check(Ai.RegionLatency(S, -1)[2] < 50f && Ai.Coverage(S, -1, 2, 0) > cg, "an Asian site cuts Asian latency and widens coverage");
             Check(Ai.Pue(S) > 1.45f && Ai.PowerPrice(S) > 0, "hot-region air cooling keeps PUE high");
             S = New(16); S.cash = 1e12f; Step(96); int built = S.comps.Count(c => c.ai.sites.Count > 0); Dump("S11 rivals", S); Check(built >= 1, "at least one rival built a datacenter (" + built + ")"); Sane(S);
@@ -96,6 +96,18 @@ namespace SF.Tools
             Check(Gemini.ParseText("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"OK then\"}]}}]}") == "OK then" && Gemini.ParseText("{\"error\":{}}") == null && Gemini.ParseText("garbage") == null, "reply parsing");
             S = New(18); S.company = "Zorbix Holdings"; Check(!Gemini.Ready(), "no key means no requests"); int fc = S.feed.Count; Pulse.Voice("Developer", "offline text", 0f); Check(S.feed.Count == fc + 1 && S.feed[0].text == "offline text", "voices work offline");
             S.me.units = 30; Check(Ai.LocalAdvice(S).Any(x => x.Contains("MW")), "advisor spots the power shortfall"); Check(Gemini.Summary(S).Contains("My infrastructure") && !Gemini.Summary(S).Contains(S.company), "summary has numbers and no company name");
+            // 14. autonomous rival CEOs: rules and Gemini share one validated decision path; hostile replies cannot break the economy
+            S = New(19); S.cash = 1e10f; var ceo = S.comps[1]; ceo.cash = 1e9f; float partnerBefore = ceo.partner;
+            var dm = Ai.ParseDecision("Sure! ```json\n{\"ai_focus\": 9, \"price_mult\": 0.1, \"marketing\": 7, \"build_dc\": 7, \"partner\": 99, \"strategy\": 9, \"model_price\": -5, \"statement\": \"We will win.\"}\n``` hope it helps");
+            Check(dm != null, "reply with prose and fences still parses"); Ai.Apply(S, ceo, dm, "Gemini", new System.Random(1));
+            Check(ceo.ai.shareMul <= 2.5f && ceo.ai.priceMul >= .8f && ceo.ai.mkMul <= 2f && ceo.ai.sites.Count == 0 && ceo.partner == partnerBefore, "out-of-range values are clamped or ignored"); Check(ceo.ai.lastStatement == "We will win." && ceo.ai.lastSource == "Gemini", "statement kept");
+            Check(Ai.ParseDecision("no json here") == null && Ai.ParseDecision("") == null && Ai.ParseDecision("{broken") == null, "garbage is rejected");
+            var dd = Ai.ParseDecision("{\"build_dc\": 3, \"power_source\": 0, \"cooling\": 1}"); ceo.ai.units = 50; Ai.Apply(S, ceo, dd, "Gemini", new System.Random(2)); Check(ceo.ai.sites.Count == 1 && ceo.cash < 1e9f, "a valid datacenter order is executed and paid");
+            S = New(20); S.cash = 1e12f; Step(96); Check(S.comps.Any(c => c.ai.lastSource == "rules" && c.ai.lastDecision > 0), "rival CEOs decide on their own, offline"); Check(S.comps.All(c => c.ai.shareMul >= .3f && c.ai.shareMul <= 2.5f && c.ai.priceMul >= .8f && c.ai.priceMul <= 1.25f), "stances stay in range"); Dump("S14 CEOs", S); Sane(S);
+            // 15. markets open as the company grows: locked regions cannot host datacenters and add no reach until unlocked
+            S = New(21); S.cash = 1e9f; S.stage = 0; float cv0 = Ai.Coverage(S, -1, 2, 0); Check(Ai.RegionOpen(S, 1) && !Ai.RegionOpen(S, 2) && !Ai.RegionOpen(S, 3), "only the Americas are open at the start");
+            Check(Ai.BuildSite(S, 2, 0, 0, 5f) != null && Ai.BuildSite(S, 3, 0, 0, 5f) != null, "locked regions refuse datacenters"); S.stage = 2; float c2 = Ai.Coverage(S, -1, 2, 0); Check(c2 > cv0 && Ai.RegionOpen(S, 0) && Ai.RegionOpen(S, 2) && !Ai.RegionOpen(S, 3), "stage 2 opens Nordics and Asia-Pacific and widens reach (" + cv0 + " -> " + c2 + ")");
+            Check(Ai.BuildSite(S, 2, 0, 0, 5f) == null, "an unlocked region accepts a datacenter"); S.stage = 4; Check(Ai.Coverage(S, -1, 2, 0) > c2, "the Gulf adds reach at stage 4");
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

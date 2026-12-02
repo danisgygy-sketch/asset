@@ -20,6 +20,7 @@ namespace SF
         public static string Key { get { return Get(KeyPref, ""); } set { Set(KeyPref, (value ?? "").Trim()); } }
         public static string Model { get { return Get(ModelPref, "gemini-2.5-flash"); } set { Set(ModelPref, string.IsNullOrWhiteSpace(value) ? "gemini-2.5-flash" : value.Trim()); } }
         public static int MonthlyCap { get { int v; return int.TryParse(Get(CapPref, "30"), out v) ? v : 30; } set { Set(CapPref, Mathf.Max(0, value).ToString()); } }   // cost guard on requests per game month; 0 = no limit
+        public static bool RivalsOn { get { return Get("sf_gemini_rivals", "1") == "1"; } set { Set("sf_gemini_rivals", value ? "1" : "0"); } }   // let Gemini act as the rival CEOs
         public static bool Ready() { return !Busy && Key.Length > 10 && (MonthlyCap == 0 || used < MonthlyCap); }
         public static void NewMonth() { used = 0; }
 

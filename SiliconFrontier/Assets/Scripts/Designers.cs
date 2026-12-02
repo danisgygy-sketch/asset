@@ -285,12 +285,12 @@ namespace SF
         {
             var S = Game.S; GameObject o; ClearOverlays(); var r = Dialog("Build a datacenter", 1400, out o); r.localScale = new Vector3(.8f, .8f, 1f);
             Action again = () => { UnityEngine.Object.Destroy(o); AiSite(); };
-            U.Chooser(r, "Region", Ai.RegionName, sReg, i => { sReg = i; again(); }); U.Chooser(r, "Power source", Ai.SourceName, sSrc, i => { sSrc = i; again(); }); U.Chooser(r, "Cooling", Ai.CoolName, sCool, i => { sCool = i; again(); });
+            U.Chooser(r, "Region", System.Array.ConvertAll(new[] { 0, 1, 2, 3 }, i => Ai.RegionName[i] + (Ai.RegionOpen(S, i) ? "" : "  [" + Ai.RegionLock(i) + "]")), sReg, i => { sReg = i; again(); }); U.Chooser(r, "Power source", Ai.SourceName, sSrc, i => { sSrc = i; again(); }); U.Chooser(r, "Cooling", Ai.CoolName, sCool, i => { sCool = i; again(); });
             W.Stepper(r, "Capacity", () => sMw.ToString("0") + " MW", () => Mathf.Clamp01(Mathf.Log10(sMw) / 4f), () => { sMw = Mathf.Max(1f, sMw > 100 ? sMw - 100 : sMw > 10 ? sMw - 10 : sMw - 1); again(); }, () => { sMw = sMw >= 100 ? sMw + 100 : sMw >= 10 ? sMw + 10 : sMw + 1; again(); });
             float cost = Ai.SiteCost(sSrc, sCool, sMw); int months = new[] { 6, 10, 9, 48 }[sSrc] + (int)(sMw / 40f); float pue = new[] { 1.5f, 1.2f, 1.08f }[sCool] + new[] { -.12f, 0f, .15f, .2f }[sReg];
             U.T(r, "Cost " + Game.Money(cost) + " · online in " + months + " months · PUE " + pue.ToString("0.00") + " · supports about " + Mathf.Floor(sMw * new[] { 1f, 1f, .45f, 1f }[sSrc] / Ai.MwPerUnit) + " clusters\nNow: " + Ai.Need(S).ToString("0.0") + " MW needed, " + Ai.SiteMW(S).ToString("0.0") + " MW available." + (Ai.Need(S) > Ai.SiteMW(S) ? " Short of power: your clusters are throttled." : ""), 26, W.White, TextAnchor.MiddleLeft, FontStyle.Normal);
             var row = U.Row(r, 16); U.LE(row, 110); W.TextBtn(row, "CANCEL", new Color(1, 1, 1, .2f), 110, () => UnityEngine.Object.Destroy(o), 36);
-            W.TextBtn(row, "BUILD", U.Good, 110, () => { var e = Ai.BuildSite(S, sReg, sSrc, sCool, sMw); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
+            W.TextBtn(row, Ai.RegionOpen(S, sReg) ? "BUILD" : "LOCKED", U.Good, 110, () => { var e = Ai.BuildSite(S, sReg, sSrc, sCool, sMw); if (e != null) UIM.Toast(e); else { UnityEngine.Object.Destroy(o); UIM.RebuildTop(); } }, 40);
         }
 
         static string fName = ""; static int fCap, fTier = 1; static float fDepth = .5f;
