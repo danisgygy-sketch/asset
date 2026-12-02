@@ -90,6 +90,7 @@ namespace SF
                     if (S.stage + 1 < K.StageVal.Length) Block(body, "Progress to " + K.Stage[S.stage + 1], Mathf.Clamp01((S.valuation - K.StageVal[S.stage]) / (K.StageVal[S.stage + 1] - K.StageVal[S.stage])), Game.Money(S.valuation), c);
                     Block(body, "Staff", S.staff.Count / (float)Game.StaffCap, S.staff.Count + " / " + Game.StaffCap, U.Accent); Block(body, "Office level", S.officeLevel / 5f, "Lv " + S.officeLevel + " / 5", c);
                     Block(body, "Reputation", S.rep / 100f, S.rep.ToString("0"), S.rep >= 50 ? U.Good : U.Warn);
+                    if (S.stage < 4) { Sub("Next stage unlocks"); var uk = U.T(body, new[] { "Cafe, gym, Series A funding, framework contracts, more staff", "Museum of Tech, bus and EV traffic, port crane, Series B, university", "Quantum lab, IPO and the stock exchange, bigger datacenters", "A global ecosystem: the way out of Gulugulu's shadow" }[S.stage], 22, U.Dim, TextAnchor.UpperLeft); U.LE(uk, 90); }
                     U.Space(body, 4); Btn("OPEN COMPANY", c, () => UIM.NavTo(5)); Btn(S.officeLevel >= 5 ? "OFFICE MAX LEVEL" : "UPGRADE OFFICE  " + Game.Money(Game.OfficeCost()), U.Ghost(.85f), () => { var e = Game.UpgradeOffice(); if (e != null) UIM.Toast(e); }, S.officeLevel < 5 && S.cash >= Game.OfficeCost()); break;
                 }
                 case "museum":

@@ -76,6 +76,13 @@ namespace SF
             if ((b & 256) != 0) Put("ground_station", -33, -24);
             if ((b & 512) != 0) Put("quantum_lab", 31.5, 22, 0, 270);
             if ((b & 1024) != 0) Put("statue", -7.2, -9.8);
+            // cause and effect you can see: customers queue when a product sells, parts pile up when the factory cannot keep up, milestones add buildings
+            if ((b & 2048) != 0) { Put("shopper_queue", 20, 4.6, 0, 0, null, (b & 4096) != 0 ? 1.0 : .7); if ((b & 4096) != 0) Put("shopper_queue", 25.5, 5.6, 0, 0, null, .9); }
+            if ((b & 8192) != 0) { Put("pallet_crates", 14.2, -3.4); Put("pallet_crates", 15.6, -3.9, 0, 40); Put("pallet_crates", 16.4, -3.0, 0, 15); Put("pallet_crates", 13.4, -4.4, 0, 70); }
+            if ((b & 2) != 0) Put("university", -17, -22.5);
+            if ((b & 8) != 0) Put("cell_tower", 25, -21.5);
+            if ((b & 32768) != 0) { Put("parking_garage", 0, -22.5); Put("ev_charger", -6.5, -20); Put("ev_charger", 6.5, -20); }
+            if ((b & 16384) != 0) Put("stock_exchange", 17, -22.5);
             if ((b & 1) != 0) for (int i = 0; i < 2; i++) { var d = Put("drone", 20, -10, 6); if (d != null) { d.name = "drone" + i; drones.Add(d.transform); } }
         }
         // weather: some stretches of days it rains (particles that follow the camera, a rain bed in the soundtrack)
@@ -207,7 +214,9 @@ namespace SF
         }
 
         static int RivalSig() { var S = Game.S; if (S == null) return 0; int h = S.comps.Count * 131 + (S.me.units > 0 ? 7 : 0) + S.sites.Count * 17; foreach (var x in S.sites) h = h * 3 + (x.buildLeft > 0 ? 1 : 2) + x.source * 5; foreach (var c in S.comps) h = h * 31 + c.ai.sites.Count; foreach (var c in S.comps) h = h * 31 + c.status + 1; return h * 31 + LifeSig(S); }
-        static int LifeSig(GameState S) { int b = 0; if (S.stage >= 1) b |= 1; if (S.stage >= 2) b |= 2; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat <= 1)) b |= 4; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat == (int)Cat.OS)) b |= 8; if (S.comps.Exists(c => c.ai.cases > 0)) b |= 16; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 0)) b |= 32; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 1)) b |= 64; if (S.sites.Count > 0) b |= 128; if (S.osBase[0] > 1e5f) b |= 256; if (S.stage >= 3) b |= 512; int gm = S.goalMask, gc = 0; while (gm != 0) { gc += gm & 1; gm >>= 1; } if (gc >= 4) b |= 1024; return b; }
+        static int LifeSig(GameState S) { int b = 0; if (S.stage >= 1) b |= 1; if (S.stage >= 2) b |= 2; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat <= 1)) b |= 4; if (S.products.Exists(p => p.state == (int)PState.OnMarket && p.cat == (int)Cat.OS)) b |= 8; if (S.comps.Exists(c => c.ai.cases > 0)) b |= 16; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 0)) b |= 32; if (S.net.camps.Exists(c => c.owner == -1 && c.kind == 1)) b |= 64; if (S.sites.Count > 0) b |= 128; if (S.osBase[0] > 1e5f) b |= 256; if (S.stage >= 3) b |= 512; int gm = S.goalMask, gc = 0; while (gm != 0) { gc += gm & 1; gm >>= 1; } if (gc >= 4) b |= 1024;
+            float sold = 0; bool short0 = false; foreach (var p in S.products) if (p.state == (int)PState.OnMarket) { sold += p.lastSold; if (p.lastSold > 0 && p.shortfall > p.lastSold * .3f) short0 = true; }
+            if (sold > 0) b |= 2048; if (sold > 3000) b |= 4096; if (short0) b |= 8192; if (S.round >= 4) b |= 16384; if (S.staff.Count >= 12) b |= 32768; return b; }
 
         void FillPedestals(GameObject studio)
         {

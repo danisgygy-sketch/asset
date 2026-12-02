@@ -15,6 +15,7 @@ MonoBehaviour:
   names:
   - app_store
   - cafe
+  - cell_tower
   - chiller_plant
   - court
   - datacenter
@@ -31,6 +32,7 @@ MonoBehaviour:
   - hq_l3
   - lab
   - museum
+  - parking_garage
   - port_crane
   - quantum_lab
   - rival_tower_0
@@ -40,8 +42,10 @@ MonoBehaviour:
   - rival_tower_4
   - smr_plant
   - solar_array
+  - stock_exchange
   - studio
   - substation
+  - university
   - wafer_fab
   - wind_turbine
   - worker_blue
@@ -102,6 +106,7 @@ MonoBehaviour:
   - billboard
   - conveyor_segment
   - drone
+  - ev_charger
   - hot_air_balloon
   - item_box
   - item_chip
@@ -115,11 +120,13 @@ MonoBehaviour:
   - printer3d
   - protest_crowd
   - server_rack
+  - shopper_queue
   - storage_shelf
   - workstation
   models:
   - {fileID: 919132149155446097, guid: 034a81cee12f5866a821304edbf027c2, type: 3}
   - {fileID: 919132149155446097, guid: 727126507900e3c489ed750b8c024ec0, type: 3}
+  - {fileID: 919132149155446097, guid: 126c62486bc698732858dd3559fdf49e, type: 3}
   - {fileID: 919132149155446097, guid: 0283e75913e34994da284ddc264c072b, type: 3}
   - {fileID: 919132149155446097, guid: c55da2916545ca5a5adf10badaa6ec68, type: 3}
   - {fileID: 919132149155446097, guid: ed1b070331ed352c5bc1d87c012b7a4e, type: 3}
@@ -136,6 +143,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 2a6564094bd6a38999e67d3c425e840f, type: 3}
   - {fileID: 919132149155446097, guid: 9ce491253fed5091caadcd166727a06d, type: 3}
   - {fileID: 919132149155446097, guid: e8eeca5a3e965d5d88017449f3df1199, type: 3}
+  - {fileID: 919132149155446097, guid: 35b1aeb54402a772cb4403898d3941f0, type: 3}
   - {fileID: 919132149155446097, guid: 7f76b1873b5045205a38e1fb5f93d670, type: 3}
   - {fileID: 919132149155446097, guid: d08ab0b5ef84fe52b9dd28981d13c6f9, type: 3}
   - {fileID: 919132149155446097, guid: d109f6a454f1d18d5bd64dbd59ba1d17, type: 3}
@@ -145,8 +153,10 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: b260f8d7482fed6cc86ea62778c00ce3, type: 3}
   - {fileID: 919132149155446097, guid: 6ae369099788fddaeb400f568c8395d7, type: 3}
   - {fileID: 919132149155446097, guid: bca5b1c517d86dd018ba0e8ede15bcc5, type: 3}
+  - {fileID: 919132149155446097, guid: ae12f240b2951a2f7a2faa8e9763b834, type: 3}
   - {fileID: 919132149155446097, guid: 8710dfe421cb83973a006bef1444aab7, type: 3}
   - {fileID: 919132149155446097, guid: db5908ad99634836b8323de850f41988, type: 3}
+  - {fileID: 919132149155446097, guid: 39f66de33610646c68ee4c9793726e36, type: 3}
   - {fileID: 919132149155446097, guid: 032cae4a38231360b8a997d4080a5b32, type: 3}
   - {fileID: 919132149155446097, guid: 1f9a129939aa6d6c79bd5295bdb8937a, type: 3}
   - {fileID: 919132149155446097, guid: d8c7afddc039e916480376f25e1f6c60, type: 3}
@@ -207,6 +217,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 48d1cb1da18869e518aecbfd690e3815, type: 3}
   - {fileID: 919132149155446097, guid: 811ed4941b9127998a1b9313690bccb3, type: 3}
   - {fileID: 919132149155446097, guid: f1782e061450eda89b81802be39d1ccf, type: 3}
+  - {fileID: 919132149155446097, guid: 12671cee38f3a781492549640da69141, type: 3}
   - {fileID: 919132149155446097, guid: 305bab1d613a15ce4bc899d852bd9473, type: 3}
   - {fileID: 919132149155446097, guid: 6d3dfad134ef914199db558e588e346b, type: 3}
   - {fileID: 919132149155446097, guid: 8fca115dffbb12e079279db496cb772e, type: 3}
@@ -220,6 +231,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 487d12aa7659e98319691e06b6fe53ca, type: 3}
   - {fileID: 919132149155446097, guid: 6c36f68878b81e2f2b88ed00eb9a422f, type: 3}
   - {fileID: 919132149155446097, guid: e909c08055905f4c48e58c8a102b58ba, type: 3}
+  - {fileID: 919132149155446097, guid: c066c81f999d3c837ae252cd91095b30, type: 3}
   - {fileID: 919132149155446097, guid: f8f4167c79942bbab9c16614ccbb5f7c, type: 3}
   - {fileID: 919132149155446097, guid: a89852a08a782e33b81c7124e1936582, type: 3}
   atlas: {fileID: 2100000, guid: 80385e6c409f3500daaa0cdf72118bc0, type: 2}
