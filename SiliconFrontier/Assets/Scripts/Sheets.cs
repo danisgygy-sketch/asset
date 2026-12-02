@@ -414,6 +414,10 @@ namespace SF
             var sc = Card(c, -1, .12f); W.Label(sc, "SUPPLY CHAIN · " + (S.sourcing == 1 ? "TWO SOURCES" : "ONE SOURCE"), 24);
             Small(sc, S.disruptLeft > 0 ? "Disruption: " + S.disruptName + ". Parts cost x" + Capital.CostMul(S).ToString("0.00") + " for " + S.disruptLeft + " more months." : "No disruption. Two sources cost 6% more but cut a shock's damage by 70%.", S.disruptLeft > 0 ? U.Bad : (Color?)null);
             W.TextBtn(sc, S.sourcing == 1 ? "SWITCH TO ONE SOURCE (CHEAPER)" : "SWITCH TO TWO SOURCES (SAFER)", U.Accent, 60, () => { S.sourcing = 1 - S.sourcing; UIM.RebuildTop(); }, 20, true, U.OnAccent);
+            var pc = Card(c, -1, .12f); W.Label(pc, "PATENTS · " + S.patents.Count + " FILED · LAWSUIT RISK -" + Mathf.Round(Patents.Defence(S) * 100) + "%", 24);
+            Small(pc, "Rivals pay royalties on your patents each month, and a portfolio wins court cases. Only technologies you invented qualify.");
+            foreach (var tc in Patents.Candidates(S).Take(3)) { var tt = tc; float pcost = Patents.Cost(S, tt); W.TextBtn(pc, "PATENT " + tt.name.ToUpper() + " · " + Game.Money(pcost), U.Accent, 56, () => { Err(Patents.File(S, tt.id)); UIM.RebuildTop(); }, 20, S.cash >= pcost, U.OnAccent); }
+            if (Patents.Candidates(S).Count == 0) Small(pc, S.techs.Exists(t => !t.baseline) ? "All your inventions are patented." : "Invent a technology in Research first.");
             Title(c, "Profit by month");
             var hist = S.history.Skip(Mathf.Max(0, S.history.Count - 14)).ToList(); float mx = Mathf.Max(50000f, hist.Count > 0 ? hist.Max(h => Mathf.Abs(h.profit)) : 0);
             var row = U.Row(c, 8, TextAnchor.MiddleCenter); U.LE(row, 300); row.GetComponent<HorizontalLayoutGroup>().childForceExpandHeight = true;

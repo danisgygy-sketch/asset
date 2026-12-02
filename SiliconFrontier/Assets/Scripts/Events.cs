@@ -20,7 +20,8 @@ namespace SF
                 C("Pass the cost on", "Raise all prices 8%, reputation -3", (s, r) => { foreach (var p in s.products) if (p.state == (int)PState.OnMarket) p.price = Mathf.Round(p.price * 1.08f); s.rep = Mathf.Max(0, s.rep - 3); }) } },
             new EventDef { Title = "Patent lawsuit", Text = "A rival claims your reverse-engineered design infringes their patents.", Choices = new[] {
                 C("Settle out of court", "-$300k", (s, r) => { s.cash -= 300000; }),
-                C("Fight in court", "50%: win (+5 reputation). 50%: lose -$900k, -5 reputation", (s, r) => { if (r.NextDouble() < .5) s.rep = Mathf.Min(100, s.rep + 5); else { s.cash -= 900000; s.rep = Mathf.Max(0, s.rep - 5); } }) } },
+                C("Counter-sue with your patents", "Needs patents: win chance rises with each one. Win +$250k and +5 reputation, lose -$700k", (s, r) => { if (s.patents.Count > 0 && r.NextDouble() < Patents.WinChance(s, .3f)) { s.cash += 250000; s.rep = Mathf.Min(100, s.rep + 5); } else { s.cash -= 700000; s.rep = Mathf.Max(0, s.rep - 5); } }),
+                C("Fight in court", "50%+: win (+5 reputation); each patent adds 8%. Lose -$900k, -5 reputation", (s, r) => { if (r.NextDouble() < Patents.WinChance(s, .5f)) s.rep = Mathf.Min(100, s.rep + 5); else { s.cash -= 900000; s.rep = Mathf.Max(0, s.rep - 5); } }) } },
             new EventDef { Title = "Talent poached", Text = "A competitor is trying to hire away your best researcher.", Choices = new[] {
                 C("Counteroffer", "Their salary +30% permanently", (s, r) => { var e = Best(s); if (e != null) e.salary = Mathf.Round(e.salary * 1.3f); }),
                 C("Let them go", "Lose your top researcher", (s, r) => { var e = Best(s); if (e != null) { foreach (var p in s.projects) p.team.Remove(e.id); s.staff.Remove(e); } }) } },

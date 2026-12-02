@@ -318,7 +318,7 @@ namespace SF
             foreach (var pa in S.partners) { S.cash -= pa.fee; rep.rd += pa.fee; S.knowledge[pa.domain] += 4f; pa.monthsLeft--; }
             S.partners.RemoveAll(p => p.monthsLeft <= 0);
             float roy = 0; foreach (var l in S.licenses) if (l.kind == 2) { roy += l.royalty; l.monthsLeft--; } else l.monthsLeft--;
-            S.licenses.RemoveAll(l => l.monthsLeft <= 0); rep.revenue += roy;
+            S.licenses.RemoveAll(l => l.monthsLeft <= 0); roy += Patents.Month(S, new System.Random(Month * 104729 + 7)); rep.revenue += roy;
             S.cash += roy - rep.salaries - rep.upkeep - rep.marketing - interest;   // R&D, recalls and loan principal were paid above
             float profit = rep.revenue - rep.cogs - rep.salaries - rep.rd - rep.marketing - rep.upkeep - interest - recall;
             if (profit > 0) { rep.tax = profit * (.15f + S.investorShare + (1f - S.owner) * .3f); S.cash -= rep.tax; }
