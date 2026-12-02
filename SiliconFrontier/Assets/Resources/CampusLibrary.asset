@@ -13,9 +13,13 @@ MonoBehaviour:
   m_Name: CampusLibrary
   m_EditorClassIdentifier: Assembly-CSharp::SF.CampusLibrary
   names:
+  - chiller_plant
   - datacenter
+  - dc_large
+  - dc_small
   - expo_hall
   - factory
+  - gas_plant
   - hq_l1
   - hq_l2
   - hq_l3
@@ -25,7 +29,10 @@ MonoBehaviour:
   - rival_tower_2
   - rival_tower_3
   - rival_tower_4
+  - smr_plant
+  - solar_array
   - studio
+  - substation
   - worker_blue
   - worker_cyan
   - worker_green
@@ -84,9 +91,13 @@ MonoBehaviour:
   - storage_shelf
   - workstation
   models:
+  - {fileID: 919132149155446097, guid: 0283e75913e34994da284ddc264c072b, type: 3}
   - {fileID: 919132149155446097, guid: ed1b070331ed352c5bc1d87c012b7a4e, type: 3}
+  - {fileID: 919132149155446097, guid: 4355ba6d66c962e35a6b887526b3fe36, type: 3}
+  - {fileID: 919132149155446097, guid: ed0c16fe8f4bea5e6bf0587ff4e0bade, type: 3}
   - {fileID: 919132149155446097, guid: b111ce1537ef31d009324d2a8a23a3b7, type: 3}
   - {fileID: 919132149155446097, guid: c0310af2fc29357439eba0b187d5daa9, type: 3}
+  - {fileID: 919132149155446097, guid: 4144d2c0d1834bc928e61934989cdf6f, type: 3}
   - {fileID: 919132149155446097, guid: 2550ab5b0cc34ae61ade01026c236a0d, type: 3}
   - {fileID: 919132149155446097, guid: 51d2355b3454e5afc86c08d58bff15cb, type: 3}
   - {fileID: 919132149155446097, guid: 2a6564094bd6a38999e67d3c425e840f, type: 3}
@@ -96,7 +107,10 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 2e1f3f5f72046fd778bb5d6a1167c8d0, type: 3}
   - {fileID: 919132149155446097, guid: 3aaea976f0962a8af94f2a3a4c220fdc, type: 3}
   - {fileID: 919132149155446097, guid: b260f8d7482fed6cc86ea62778c00ce3, type: 3}
+  - {fileID: 919132149155446097, guid: 6ae369099788fddaeb400f568c8395d7, type: 3}
+  - {fileID: 919132149155446097, guid: bca5b1c517d86dd018ba0e8ede15bcc5, type: 3}
   - {fileID: 919132149155446097, guid: 8710dfe421cb83973a006bef1444aab7, type: 3}
+  - {fileID: 919132149155446097, guid: db5908ad99634836b8323de850f41988, type: 3}
   - {fileID: 919132149155446097, guid: d8c7afddc039e916480376f25e1f6c60, type: 3}
   - {fileID: 919132149155446097, guid: 4abf6d8014f054d9dbbe4bb87ba6ccab, type: 3}
   - {fileID: 919132149155446097, guid: 19da875087592f0b89b653c9b7335754, type: 3}

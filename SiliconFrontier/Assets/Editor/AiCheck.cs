@@ -80,6 +80,11 @@ namespace SF.Tools
             Check(Ai.BuildSite(S, 0, 0, 1, 20f) == null, "build site"); Check(Ai.SiteMW(S) == m0, "site is under construction"); Step(8); Check(Ai.SiteMW(S) > m0 && Ai.PowerFrac(S, -1) > fr0, "site online raises power and frac");
             Check(Ai.BuildSite(S, 1, 3, 2, 50f) == null && Ai.SiteCost(3, 2, 50f) > Ai.SiteCost(0, 0, 50f), "nuclear immersion costs more"); Check(Ai.Pue(S) < 1.5f && Ai.PowerCost(S) > 0, "liquid cooling in a cold region lowers PUE"); Step(60); Check(Ai.SiteMW(S) > 60f, "nuclear online after years");
             var huge = Ai.Evaluate(S, -1, 13f, 13.5f, 0, 0); Check(!float.IsNaN(huge.L) && huge.months > 240f && !huge.ok, "a 10T-parameter run is simply impractical, not forbidden"); Sane(S);
+            // 11. regions: latency and market coverage; rivals build their own datacenters
+            S = New(15); S.cash = 1e10f; float cg = Ai.Coverage(S, -1, 2, 0), cw = Ai.Coverage(S, -1, 0, 0), cl = Ai.Coverage(S, -1, 1, 0); Check(cw < cl && cl < cg, "waitlist < limited < global coverage (" + cw + "," + cl + "," + cg + ")");
+            Ai.BuildSite(S, 2, 0, 0, 5f); Step(8); Check(Ai.RegionLatency(S, -1)[2] < 50f && Ai.Coverage(S, -1, 2, 0) > cg, "an Asian site cuts Asian latency and widens coverage");
+            Check(Ai.Pue(S) > 1.45f && Ai.PowerPrice(S) > 0, "hot-region air cooling keeps PUE high");
+            S = New(16); S.cash = 1e12f; Step(96); int built = S.comps.Count(c => c.ai.sites.Count > 0); Dump("S11 rivals", S); Check(built >= 1, "at least one rival built a datacenter (" + built + ")"); Sane(S);
             Debug.Log("AICHECK PASSED"); Game.FixedSeed = 0;
         }
     }

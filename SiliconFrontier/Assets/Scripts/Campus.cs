@@ -18,7 +18,7 @@ namespace SF
         float size = 20f, yaw = 135f, pitch = 31f; Vector3 focus = new Vector3(2f, 0, .5f); bool auto; Vector3 tFocus; float tSize = 20f; const float OverviewSize = 20f; int builtStage = -1, builtProducts = -1, builtRivals = -1; float builtStaff = -1; readonly List<Transform> items = new List<Transform>(); float itemT;
         Transform ring; Material ringMat; float ringT; readonly List<Transform> spinners = new List<Transform>();
         class Agent { public int mode = -1; public float yaw; public Transform t, aL, aR, lL, lR; public Quaternion iaL, iaR, ilL, ilR; public List<Vector3> pts; public int next; public float speed, ph; public Vector3 pos; }
-        readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; } readonly List<Van> vans = new List<Van>();
+        readonly List<Agent> agents = new List<Agent>(); class Van { public Transform t; public float dir, lane, x, speed; public Quaternion baseRot; } readonly List<Van> vans = new List<Van>();
 
         // input
         Vector2 dragLast; bool dragging, startedOnUI; float pressT; Vector2 pressPos; float pinchLast;
@@ -134,7 +134,7 @@ namespace SF
             for (int i = 0; i < 3; i++)
             {
                 var go = CampusLibrary.Make(new[] { "van", "car_blue", "car_red" }[i], root); if (go == null) break; go.GetComponent<PartAnim>().enabled = false;
-                vans.Add(new Van { t = go.transform, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 20, speed = 3.0f + i * .4f });
+                vans.Add(new Van { t = go.transform, baseRot = go.transform.rotation, dir = i % 2 == 0 ? 1 : -1, lane = i % 2 == 0 ? -.85f : .85f, x = -28 + i * 20, speed = 3.0f + i * .4f });
             }
         }
 
@@ -251,7 +251,7 @@ namespace SF
             foreach (var v in vans)
             {
                 v.x += v.dir * v.speed * dt; if (v.x > 33) v.x = -33; if (v.x < -33) v.x = 33; v.t.position = P(v.x, v.lane, .12f);
-                var heading = new Vector3(-v.dir, 0, 0); v.t.rotation = Quaternion.LookRotation(heading) * Quaternion.Euler(0, 90, 0);
+                v.t.rotation = Quaternion.Euler(0, v.dir > 0 ? 0f : 180f, 0) * v.baseRot;   // keep the FBX root rotation: overwriting it is what tipped the cars over
             }
         }
 

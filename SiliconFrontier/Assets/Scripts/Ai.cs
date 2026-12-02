@@ -15,7 +15,7 @@ namespace SF
         public int stage, gen, releaseMonth = -1, strategy, audience, avail = 1, loss, path, lastTrain = -99, dataBuys, focus, mFocus, tFocus; public bool api, devTools, startup, onDevice, distilled;
         public int arch, mArch, tArch, prec, mPrec, tPrec, dstrat, tDstrat, distillLeft, licensed = -1; public float align = .5f, mAlign = .5f, tAlign = .5f;   // free design choices: architecture, precision, data strategy, alignment effort
         public float logN = 10.5f, logD = 11.8f, mN = 10f, tN, tLoss;   // draft plan (log10 params / tokens), live model, snapshot of the run in progress
-        public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
+        public List<AiSite> sites = new List<AiSite>(); public float trainLeft, quality, price, limit = .5f, buzz, overload; public float[] users = new float[3]; public float rev, cost; public string name = "";
     }
 
     [Serializable] public class AiWorld
@@ -78,17 +78,41 @@ namespace SF
         public static readonly string[] RegionName = { "Nordics (cold, cheap hydro)", "US Texas (big grid)", "Singapore (hot, dear)", "Gulf (cheap power, very hot)" }, SourceName = { "Grid connection", "On-site gas turbines", "Solar + storage", "Nuclear (SMR)" }, CoolName = { "Air cooling", "Liquid cooling", "Immersion" };
         static readonly float[] RegPue = { -.12f, 0f, .15f, .2f }, RegPrice = { .8f, 1f, 1.3f, .6f }, SrcCost = { 6e6f, 9e6f, 12e6f, 30e6f }, SrcMonths = { 6, 10, 9, 48 }, SrcPrice = { 70f, 90f, 30f, 25f }, SrcAvail = { 1f, 1f, .45f, 1f }, CoolPue = { 1.5f, 1.2f, 1.08f }, CoolCost = { 0f, 1.5e6f, 3e6f };
         public const float MwPerUnit = .14f, MwPerServer = .06f;
-        public static float SiteMW(GameState s) { float m = 2f; foreach (var x in s.sites) if (x.buildLeft <= 0) m += x.mw * SrcAvail[x.source]; return m; }   // 2 MW: the campus' own connection
-        public static float Need(GameState s) { return s.me.units * MwPerUnit + s.me.servers * MwPerServer; }
-        public static float PowerFrac(GameState s, int id) { if (id >= 0) return 1f; float n = Need(s); return n <= 0 ? 1f : Mathf.Min(1f, SiteMW(s) / n); }
-        public static float Pue(GameState s) { float m = 0, v = 0; foreach (var x in s.sites) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * (CoolPue[x.cooling] + RegPue[x.region]); } return m > 0 ? (v / m * m + 1.5f * 2f) / (m + 2f) : 1.5f; }
-        public static float PowerPrice(GameState s) { float m = 0, v = 0; foreach (var x in s.sites) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * SrcPrice[x.source] * RegPrice[x.region] * (x.source <= 1 ? s.aiw.gridIdx : 1f); } return (v + 2f * 70f * s.aiw.gridIdx) / (m + 2f); }
-        public static float PowerCost(GameState s) { return Mathf.Min(Need(s), SiteMW(s)) * Pue(s) * 720f * PowerPrice(s); }   // MW x PUE x hours x $/MWh
+        static List<AiSite> Sites(GameState s, int id) { return id < 0 ? s.sites : s.comps[id].ai.sites; }
+        public static float SiteMW(GameState s, int id = -1) { float m = 2f; foreach (var x in Sites(s, id)) if (x.buildLeft <= 0) m += x.mw * SrcAvail[x.source]; return m; }   // 2 MW: the campus' own connection
+        public static float Need(GameState s, int id = -1) { var a = Get(s, id); return a.units * MwPerUnit + a.servers * MwPerServer; }
+        public static float PowerFrac(GameState s, int id) { float n = Need(s, id); return n <= 0 ? 1f : Mathf.Min(1f, SiteMW(s, id) / n); }
+        public static float Pue(GameState s, int id = -1) { float m = 0, v = 0; foreach (var x in Sites(s, id)) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * (CoolPue[x.cooling] + RegPue[x.region]); } return (v + 3f) / (m + 2f); }
+        public static float PowerPrice(GameState s, int id = -1) { float m = 0, v = 0; foreach (var x in Sites(s, id)) if (x.buildLeft <= 0) { m += x.mw; v += x.mw * SrcPrice[x.source] * RegPrice[x.region] * (x.source <= 1 ? s.aiw.gridIdx : 1f); } return (v + 2f * 70f * s.aiw.gridIdx) / (m + 2f); }
+        public static float PowerCost(GameState s, int id = -1) { return Mathf.Min(Need(s, id), SiteMW(s, id)) * Pue(s, id) * 720f * PowerPrice(s, id); }   // MW x PUE x hours x $/MWh
         public static float SiteCost(int source, int cooling, float mw) { return mw * (SrcCost[source] + CoolCost[cooling]); }
-        public static string BuildSite(GameState s, int region, int source, int cooling, float mw)
+        public static string BuildSite(GameState s, int region, int source, int cooling, float mw, int id = -1)
         {
-            if (mw <= 0) return "Choose a capacity"; var e = Spend(s, SiteCost(source, cooling, mw)); if (e != null) return e;
-            s.sites.Add(new AiSite { id = s.nextId++, name = RegionName[region].Split(' ')[0] + " DC" + (s.sites.Count + 1), region = region, source = source, cooling = cooling, mw = mw, buildLeft = (int)SrcMonths[source] + (int)(mw / 40f) }); Game.Notify(); return null;
+            if (mw <= 0) return "Choose a capacity"; float cost = SiteCost(source, cooling, mw); if (Cash(s, id) < cost) return "Not enough cash"; if (id < 0) s.cash -= cost; else s.comps[id].cash -= cost;
+            var l = Sites(s, id); l.Add(new AiSite { id = s.nextId++, name = RegionName[region].Split(' ')[0] + " DC" + (l.Count + 1), region = region, source = source, cooling = cooling, mw = mw, buildLeft = (int)SrcMonths[source] + (int)(mw / 40f) }); Game.Notify(); return null;
+        }
+        // rivals build their own datacenters when their clusters outgrow their power: region by personality, nuclear for the patient
+        static void RivalSite(GameState s, Competitor c, System.Random r)
+        {
+            var a = c.ai; if (a.sites.Any(x => x.buildLeft > 0) || Need(s, c.id) <= SiteMW(s, c.id) * .85f) return; int ar = Mathf.Clamp(c.arch, 0, 4);
+            int region = new[] { 3, 0, 1, r.NextDouble() < .5 ? 0 : 1, 2 }[ar], source = ar == 3 && r.NextDouble() < .2 ? 3 : ar == 2 && r.NextDouble() < .3 ? 1 : 0, cooling = s.aiw.revolution || ar == 1 ? 1 : 0;
+            float mw = Mathf.Max(10f, Mathf.Ceil(Need(s, c.id) * 1.6f - SiteMW(s, c.id))); float cost = SiteCost(source, cooling, mw); if (c.cash < cost * 3f) { mw = Mathf.Max(5f, mw / 3f); cost = SiteCost(source, cooling, mw); if (c.cash < cost * 3f) return; }
+            BuildSite(s, region, source, cooling, mw, c.id); Pulse.News(c.name + " is building a " + mw.ToString("0") + " MW datacenter in " + RegionName[region].Split(' ')[0] + " (" + SourceName[source].ToLower() + ").");
+        }
+        // ---------- regions: where your users are and how far your servers are from them ----------
+        public static readonly float[] RegW = { .2f, .35f, .30f, .15f };   // share of AI demand: Europe/Nordics, Americas, Asia-Pacific, Middle East & Africa
+        static readonly float[,] Lat = { { 15, 110, 220, 90 }, { 110, 15, 160, 180 }, { 220, 160, 15, 120 }, { 90, 180, 120, 15 } };   // round-trip ms between server region and user region
+        public static float[] RegionLatency(GameState s, int id)
+        {
+            var lat = new float[4]; for (int u = 0; u < 4; u++) { lat[u] = Lat[1, u]; foreach (var x in Sites(s, id)) if (x.buildLeft <= 0) lat[u] = Mathf.Min(lat[u], Lat[x.region, u]); }   // the campus connection sits in the Americas
+            return lat;
+        }
+        // share of each customer segment you can actually serve well: interactive chat is latency sensitive, API and enterprise less so
+        public static float Coverage(GameState s, int id, int avail, int k, float[] lat = null)
+        {
+            lat = lat ?? RegionLatency(s, id); float c = 0;
+            for (int u = 0; u < 4; u++) { float served = avail == 2 ? 1f : avail == 1 ? (lat[u] <= 130f ? 1f : .25f) : (lat[u] <= 40f ? 1f : 0f); float ref0 = k == 0 ? 180f : 400f; c += RegW[u] * served / (1f + Mathf.Pow(lat[u] / ref0, 2f)); }
+            return c;
         }
 
         static float Validated(GameState s, int id)
@@ -320,9 +344,10 @@ namespace SF
             w.gridDemand = ids.Sum(i => { var g = Get(s, i); return g.units * MwPerUnit + g.servers * MwPerServer; }); w.gridMW += w.gridMW * .01f + Mathf.Max(0, w.gridDemand * 1.2f - w.gridMW) * .04f; w.gridIdx = 1f + 1.2f * Mathf.Max(0, w.gridDemand / w.gridMW - .5f);
             if (w.gridIdx > 1.4f && s.aiw.revolution && (Game.Month + 3) % 9 == 0) Pulse.Voice("Business Owner", "Electricity for data centers is now a bottleneck: grid prices are up " + Mathf.Round((w.gridIdx - 1f) * 100) + "%.", -.5f);
             foreach (var x in s.sites) if (x.buildLeft > 0 && --x.buildLeft <= 0) { Game.Say(x.name + " is online: " + x.mw.ToString("0") + " MW"); Pulse.News(s.company + " opened a " + x.mw.ToString("0") + " MW datacenter (" + SourceName[x.source].ToLower() + ")."); }
+            foreach (var c in s.comps) if (Corp.Alive(c)) foreach (var x in c.ai.sites) if (x.buildLeft > 0 && --x.buildLeft <= 0) Pulse.News(c.name + " opened a " + x.mw.ToString("0") + " MW datacenter in " + RegionName[x.region].Split(' ')[0] + ".");
             foreach (int id in ids)
             {
-                var a = Get(s, id); float opex = (id < 0 ? PowerCost(s) + a.units * 6000f + a.servers * 3000f : (a.units * 30000f + a.servers * 12000f) * Mathf.Max(elec, w.gridIdx)) + (a.stage == 3 && a.devTools ? 30000f : 0);
+                var a = Get(s, id); float opex = PowerCost(s, id) + a.units * 6000f + a.servers * 3000f + (a.stage == 3 && a.devTools ? 30000f : 0);
                 float rent = a.stage == 1 ? 0 : a.units * PowerFrac(s, id) * .85f * RentPrice(s) * Mathf.Min(1f, w.shortage * 1.3f);
                 if (id < 0) { pRev += rent; pCost += opex; } else s.comps[id].cash += rent - opex;
                 if (a.trainLeft > 0 && --a.trainLeft <= 0) Finish(s, id, r);
@@ -355,7 +380,7 @@ namespace SF
         // rival decisions: invest, train, release, adapt, refresh
         static void Rival(GameState s, Competitor c, System.Random r)
         {
-            var a = c.ai; int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; int m = Game.Month;
+            var a = c.ai; int ar = Mathf.Clamp(c.arch, 0, 4); var w = s.aiw; int m = Game.Month; RivalSite(s, c, r);
             float extra = a.startup && a.stage == 0 ? Mathf.Max(0, c.cash) * .03f : 0; c.cash -= extra;
             float budget = Mathf.Min(c.rdSpend * ShareOf(s, c), Mathf.Max(0, c.cash) * .25f) * CostScale + extra;
             if (budget > 0 && (a.stage == 0 || a.overload > .1f || a.stage == 3)) Invest(s, c, budget, r);
@@ -374,7 +399,7 @@ namespace SF
             {
                 float profit = a.rev - a.cost; a.loss = profit < 0 ? a.loss + 1 : 0;
                 if (a.loss >= 6 && a.strategy < 2 && a.cost - a.rev > c.cash * .03f) { a.strategy = 2; a.price = 20; a.loss = 0; }
-                else if (a.loss >= 12 && a.strategy != 5) { Sunset(s, c.id); a.loss = 0; }
+                else if (a.loss >= 12 && a.strategy != 5 && a.cost - a.rev > c.cash * .02f) { Sunset(s, c.id); a.loss = 0; }
                 else if (m - a.lastTrain >= 24 && a.trainLeft <= 0 && c.cash > TrainCost(s, c.id) * 4 && r.NextDouble() < .15) RivalTrain(s, c, r);
                 if (w.wave[3] && !a.onDevice && c.products.Any(x => x.cat == (int)Cat.Phone || x.cat == (int)Cat.Laptop) && r.NextDouble() < .06) { a.onDevice = true; Pulse.News(c.name + " shipped an on-device edition of " + a.name + " for its phones and laptops."); }
             }
@@ -399,12 +424,12 @@ namespace SF
         // appeal of one released model per customer segment (consumers, developers, enterprises)
         public static float[] Appeal(GameState s, int id, AiCo m)
         {
-            float q = Qe(s, m) * (m.onDevice ? .85f : 1f), dist = new[] { .35f, .65f, 1f }[m.avail] * (id < 0 ? .5f + .5f * s.brand / 100f : .5f + Mathf.Min(.5f, s.comps[id].reach * 4f));
+            float q = Qe(s, m) * (m.onDevice ? .85f : 1f), brand = id < 0 ? .5f + .5f * s.brand / 100f : .5f + Mathf.Min(.5f, s.comps[id].reach * 4f); var lat = RegionLatency(s, id);
             float lim = .6f + .4f * m.limit, rel = 1f / (1f + 1.5f * m.overload); var ap = new float[3]; var T = Acc[m.strategy];
             for (int k = 0; k < 3; k++)
             {
                 float dev = k == 1 ? ((m.strategy >= 4 || m.api ? 1f : .35f) * (m.devTools ? 1.25f : 1f)) : 1f;
-                ap[k] = Mathf.Pow(q, 3f) * T[k] * dev * Ease[m.strategy] * lim * dist * rel / (1f + Mathf.Pow(m.price * PriceMul[k] / PriceRef[k], 1.6f)) * AudM[m.audience][k] * (1f + (FocusM[m.mFocus][k] - 1f) * (s.aiw.wave[FocusWave[m.mFocus]] ? 1f : .3f));
+                ap[k] = Mathf.Pow(q, 3f) * T[k] * dev * Ease[m.strategy] * lim * brand * Coverage(s, id, m.avail, k, lat) * rel / (1f + Mathf.Pow(m.price * PriceMul[k] / PriceRef[k], 1.6f)) * AudM[m.audience][k] * (1f + (FocusM[m.mFocus][k] - 1f) * (s.aiw.wave[FocusWave[m.mFocus]] ? 1f : .3f));
             }
             return ap;
         }
