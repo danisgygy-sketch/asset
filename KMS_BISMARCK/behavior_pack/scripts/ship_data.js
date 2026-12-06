@@ -17,84 +17,84 @@ export const SHIP = {
   {
    "x": 16,
    "y": 7,
-   "z": 2,
+   "z": 4,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX17-28"
   },
   {
    "x": 30,
    "y": 7,
-   "z": 1,
+   "z": 3,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX31-42"
   },
   {
    "x": 44,
    "y": 7,
-   "z": 1,
+   "z": 2,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX45-56"
   },
   {
    "x": 58,
    "y": 7,
-   "z": 1,
+   "z": 2,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX59-70"
   },
   {
    "x": 72,
    "y": 7,
-   "z": 1,
+   "z": 2,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX73-84"
   },
   {
    "x": 86,
    "y": 7,
-   "z": 1,
+   "z": 2,
    "facing": 3,
    "text": "LIGHTS\nPORT passage\nX87-98"
   },
   {
    "x": 16,
    "y": 7,
-   "z": 16,
+   "z": 14,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX17-28"
   },
   {
    "x": 30,
    "y": 7,
-   "z": 17,
+   "z": 15,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX31-42"
   },
   {
    "x": 44,
    "y": 7,
-   "z": 17,
+   "z": 16,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX45-56"
   },
   {
    "x": 58,
    "y": 7,
-   "z": 17,
+   "z": 16,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX59-70"
   },
   {
    "x": 72,
    "y": 7,
-   "z": 17,
+   "z": 16,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX73-84"
   },
   {
    "x": 86,
    "y": 7,
-   "z": 17,
+   "z": 16,
    "facing": 2,
    "text": "LIGHTS\nSTBD passage\nX87-98"
   },

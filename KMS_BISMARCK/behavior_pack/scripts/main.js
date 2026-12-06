@@ -372,7 +372,7 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
       system.run(() => void action(e));
       return { status: CustomCommandStatus.Success, message: "KMS Bismarck: perintah diterima." };
     });
-  reg("bismarck:survey", "Survei laut/daratan untuk KMS Bismarck (126x19, haluan ke timur)", async (p) => {
+  reg("bismarck:survey", "Survei laut/daratan untuk KMS Bismarck (126x17, haluan ke timur)", async (p) => {
     const o = originOf(p);
     p.sendMessage(PREFIX + "Memindai lokasi...");
     p.sendMessage(surveyReport(o, await surveySite(p.dimension, o.x, o.y, o.z)));

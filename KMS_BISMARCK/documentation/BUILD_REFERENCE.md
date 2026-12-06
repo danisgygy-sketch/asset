@@ -15,7 +15,10 @@ Pratinjau datar (bukan tangkapan layar game): `preview_side.png`, `preview_top.p
 | Data | Kapal asli | Model (blok) | Catatan |
 |---|---|---|---|
 | Panjang keseluruhan | ≈ 251 m | 126 (X 0–125) = 252 m | sesuai target |
-| Lebar maksimum | 36 m | 19 (Z 0–18) = 38 m | ganjil agar ada kolom garis tengah (Z=9) untuk turret, cerobong, tiang |
+| Lebar maksimum | 36 m | 17 (Z 1–17) = 34 m | lebar ganjil agar ada kolom garis tengah (Z=9) untuk turret, cerobong, dan tiang; Z 0 dan Z 18 di file struktur kosong (void) |
+| Rasio panjang/lebar | ≈ 7,0 (gambar referensi tampak atas: 7,4–7,9) | 126 / 17 = 7,4 | 19 blok (6,6) terlihat terlalu gemuk; 18 tidak punya garis tengah |
+| Bentuk bidang air | badan sejajar pendek, menyempit panjang ke haluan dan buritan | lebar penuh hanya X 44–80; lebar 9 blok di X 106 (85%), 11 di X 12 (10%) | diukur dari gambar tampak atas referensi |
+| Turret utama | lebar rumah turret ≈ 10–11 m | 5 blok (Z 7–11) = 10 m, barbette Ø ≈ 11 m | sebelumnya 7 blok (14 m) |
 | Sarat (draught) | ≈ 9,3 m desain | 4 blok di bawah air (Y 0–3) | dibulatkan ke bawah |
 | Geladak utama di atas air | ≈ 6–7 m tengah kapal | 4 blok (Y 4–7), naik ke 7 blok di haluan | sheer haluan Atlantik |
 | Puncak menara depan (foretop) | ≈ 34 m di atas air | Y 22 (≈ 36 m di atas air) | |
@@ -41,12 +44,12 @@ dibuat**: area itu dibiarkan geladak baja polos. Tidak ada simbol politik di mod
 ### Sistem koordinat (lokal = koordinat di dalam file struktur)
 
 ```
-        Z=0  (kiri kapal / PORT / utara)
+        Z=0  (kosong; sisi kiri lambung PORT / utara ada di Z=1)
          |
 X=0 -----+--------------------------------------------- X=125
 buritan  |  Z=9 = garis tengah (centreline)              haluan (menghadap TIMUR, +X)
          |
-        Z=18 (kanan kapal / STARBOARD / selatan)
+        Z=18 (kosong; sisi kanan lambung STARBOARD / selatan ada di Z=17)
 
 Y=0  lunas          Y=1  tank top (lantai dek bawah)    Y=2–4 dek bawah (ruang mesin, magasin)
 Y=5  lantai dek tengah    Y=6–7 dek tengah (akomodasi, lorong)    Y=8 geladak utama (Y=9 tempat berdiri)

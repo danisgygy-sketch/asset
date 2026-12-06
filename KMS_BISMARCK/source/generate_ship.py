@@ -8,7 +8,7 @@ Writes:
 
 Local frame (same as the structure file):
   +X = toward the bow (east when placed), X=0 stern tip, X=125 stem.
-  +Z = starboard (south), -Z = port (north). Centreline Z=9.
+  +Z = starboard (south), -Z = port (north). Centreline Z=9; hull Z 1..17 (Z 0/18 stay void).
   Y=0 keel. Water fills Y<=3, Y=4 is the boot-topping, main deck plate Y=8 amidships.
 """
 import json
@@ -162,24 +162,29 @@ def bottom_y(x):
     return 0
 
 
+HW_MAX = 8.0      # max half-beam: 17 blocks (Z 1..17) = 34 m; an odd width keeps a centreline column (Z=9)
+MID_AFT, MID_FWD = 44, 80   # short parallel midbody, as on the real ship (roughly 35%..64% of the length)
+
+
 def half_width(x, y):
-    if x > 92:
+    """Waterplane taken from the 1941 plan view: long fine run forward of Bruno, gradual taper aft of Caesar."""
+    if x > MID_FWD:
         end = stem_x(y)
         if x > end + 0.01:
             return -1.0
-        t = (x - 92) / (end - 92)
-        hw = 9.0 * (1 - t ** 1.55)
+        t = (x - MID_FWD) / (end - MID_FWD)
+        hw = HW_MAX * (1 - t ** 1.8)
         if y > 4:                       # Atlantic-bow flare above the waterline
-            hw = min(9.0, hw * (1 + 0.05 * (y - 4)))
-    elif x < 28:
-        t = (28 - x) / 28
-        hw = 9.0 * (1 - 0.52 * t ** 1.7)
+            hw = min(HW_MAX, hw * (1 + 0.05 * (y - 4)))
+    elif x < MID_AFT:
+        t = (MID_AFT - x) / MID_AFT
+        hw = HW_MAX * (1 - 0.55 * t ** 1.6)
         if x < 3:                       # rounded cruiser stern
             hw *= math.sqrt(max(0.0, 1 - ((3 - x) / 3.6) ** 2))
         if y <= 4 and x < 20:           # fine underwater run aft
             hw -= (20 - x) / 20 * (4 - y + 1) * 0.55
     else:
-        hw = 9.0
+        hw = HW_MAX
     yb = y - bottom_y(x)
     if yb == 0:
         hw -= 1.7                       # bilge radius
@@ -285,7 +290,7 @@ def railings():
                     G.set(x, dy + 1, z, BARS)
 
 
-def barbette(xc, ytop, r=3.2):
+def barbette(xc, ytop, r=2.7):
     for x in range(int(xc - r) - 1, int(xc + r) + 2):
         for z in range(LZ):
             d = math.hypot(x - xc, z - CZ)
@@ -307,16 +312,16 @@ def main_turret(xc, base_y, fwd):
     s = fwd
     back, front = xc - 4 * s, xc + 4 * s
     xs = sorted((back, front))
-    G.box(xs[0], xs[1], base_y, base_y + 2, 6, 12, HULL)
-    G.box(xs[0], xs[1], base_y + 3, base_y + 3, 6, 12, DARK)        # roof
+    G.box(xs[0], xs[1], base_y, base_y + 2, 7, 11, HULL)            # house 10 m wide
+    G.box(xs[0], xs[1], base_y + 3, base_y + 3, 7, 11, DARK)        # roof
     # sloped front plate
-    for z in range(6, 13):
+    for z in range(7, 12):
         G.set(front, base_y + 2, z, stairs("light_gray_concrete_stairs", W if s > 0 else E))
         G.set(front, base_y + 3, z, AIR)
     # rangefinder arms at the rear
-    for z in (5, 13):
+    for z in (6, 12):
         G.box(back, back + s, base_y + 2, base_y + 2, z, z, DARK)
-    G.box(back + s, back + 2 * s, base_y + 3, base_y + 3, 4, 14, slab("gray_concrete_slab"))
+    G.box(back + s, back + 2 * s, base_y + 3, base_y + 3, 5, 13, slab("gray_concrete_slab"))
     # guns
     for z in (8, 10):
         for i in range(1, 8):
@@ -488,9 +493,9 @@ def build_forward_superstructure():
             G.set(x, 12, z, SUP)
         G.set(78, 13, z, BARS)
         G.set(85, 13, z, BARS)
-    for x in range(78, 86):
-        G.set(x, 13, 0, BARS)
-        G.set(x, 13, 18, BARS)
+    for x in (79, 80, 84):             # outer rail; X81..83 hold the side light and its lens glass
+        G.set(x, 13, 1, BARS)
+        G.set(x, 13, 17, BARS)
     # foretop tower on the bridge roof: X 74..79, Z 6..12, Y 17..19, roof 20
     G.shell(74, 79, 16, 20, 6, 12, SUP, roof=SUP)
     windows_row(75, 78, 18, 6)
@@ -545,7 +550,7 @@ def build_funnel_and_hangar():
     for z in range(1, 18):
         G.set(55, 13, z, slab("smooth_stone_slab"))
         G.set(56, 13, z, slab("smooth_stone_slab"))
-    for z in (0, 1, 2, 3, 15, 16, 17, 18):
+    for z in (1, 2, 3, 15, 16, 17):
         G.set(55, 12, z, B("gray_concrete"))
         G.set(56, 12, z, B("gray_concrete"))
     arado(56, 15, 6, S)           # on the catapult, nose to starboard
@@ -773,7 +778,6 @@ def redstone():
         G.set(xb, 14, z, B(glass))
         G.set(xb + 1, 13, z, B(glass))
         G.set(xb - 1, 13, z, B(glass))
-        G.set(xb, 13, 0 if z == 1 else 18, B(glass))
     G.set(84, 13, CZ, B("gray_concrete"))           # helm stand
     # 3) Funnel searchlights: one lever per side, each lights the two lamps on its side
     for zs in (-1, 1):

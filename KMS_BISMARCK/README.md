@@ -1,6 +1,6 @@
 # KMS BISMARCK — Replika Historis untuk Minecraft Bedrock
 
-Kapal tempur Bismarck (konfigurasi 24 Mei 1941) skala 1:2: **126 × 19 blok**, lambung, superstruktur, interior yang bisa dijelajahi,
+Kapal tempur Bismarck (konfigurasi 24 Mei 1941) skala 1:2: **126 blok panjang × 17 blok lebar** (rasio 7,4, mengikuti gambar tampak atas), lambung, superstruktur, interior yang bisa dijelajahi,
 dan sistem redstone non-tempur. Penempatannya otomatis di laut, atau di darat dengan menggali kolam pelabuhan, memakai mesin yang
 sama seperti "Regional Airport Peak v2".
 
@@ -20,7 +20,7 @@ Resource Pack tidak diperlukan karena kapal hanya memakai blok vanilla.
 3. Aktifkan **Cheats**. Tidak ada toggle eksperimen yang diperlukan.
 
 ## Cara memakai
-Berdiri di **sudut barat-laut** lokasi. Kapal memanjang **126 blok ke timur (+X, haluan)** dan **19 blok ke selatan (+Z)**.
+Berdiri di **sudut barat-laut** lokasi. Kapal memanjang **126 blok ke timur (+X, haluan)** dan **19 blok ke selatan (+Z)** (lambung 17 blok di Z 1–17; baris Z 0 dan Z 18 kosong).
 
 | Perintah | Fungsi |
 |---|---|
