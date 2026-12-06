@@ -1,7 +1,8 @@
 // Minimal in-memory stand-in for the parts of @minecraft/server that main.js uses.
 export const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
-export const CustomCommandParamType = { Boolean: 0, Integer: 1, Float: 2, String: 3, Location: 6 };
+export const CustomCommandParamType = { Boolean: 0, Integer: 1, Float: 2, String: 3, Location: 6, Enum: 7 };
+export const StructureRotation = { None: "None", Rotate90: "Rotate90", Rotate180: "Rotate180", Rotate270: "Rotate270" };
 
 let terrain = () => "minecraft:air";
 export const types = new Map();
@@ -65,6 +66,13 @@ const dimension = {
   createExplosion(location, radius, options) { explosions.push({ location, radius, options }); return true; },
   spawnParticle(id, location) { particles.push({ id, location }); },
   playSound() {},
+  containsBlock(vol, filter) {
+    const { from: a, to: b } = vol;
+    for (let x = a.x; x <= b.x; x++)
+      for (let y = a.y; y <= b.y; y++)
+        for (let z = a.z; z <= b.z; z++) if (!filter.excludeTypes.includes(typeAt(x, y, z))) return true;
+    return false;
+  },
   fillBlocks(vol, block) {
     const { from: a, to: b } = vol;
     const n = (b.x - a.x + 1) * (b.y - a.y + 1) * (b.z - a.z + 1);
@@ -118,7 +126,8 @@ export const system = {
 
 export function startup() {
   const cmds = {};
-  for (const f of startupSubs) f({ customCommandRegistry: { registerCommand: (def, cb) => { cmds[def.name] = cb; } } });
+  for (const f of startupSubs) f({ customCommandRegistry: { registerCommand: (def, cb) => { cmds[def.name] = cb; },
+    registerEnum: () => {} } });
   return cmds;
 }
 

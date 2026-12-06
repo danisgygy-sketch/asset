@@ -38,6 +38,23 @@ Progres tampil di action bar. Setelah selesai kamu dipindahkan ke geladak belaka
 **PENTING — merusak.** Area 263 × 48 blok (kapal + margin 6) dibersihkan sampai di atas tiang dan dikeruk menjadi air sampai 2 blok di bawah lunas.
 Tanggul stone bricks dibuat di tempat air bisa tumpah. Jangan bangun di atas base atau desa.
 
+## Museum: tambat di kolam yang sudah ada (`/bismarck:berth`)
+Untuk kolam museum yang sudah dibangun: **tidak ada yang digali, diisi, atau dibersihkan**, dan tembakan dikunci (mode museum).
+
+```
+/bismarck:berth <X> <Y> <Z> [barat|timur]
+```
+* `X Z` = sudut **barat-laut** kotak kapal (251 × 36). `Y` = **lapisan air teratas** (garis air). Lunas = Y − 8.
+* `barat` (default) = haluan ke barat (−X); kapal diputar 180°, jadi sisi kanan (starboard) menghadap utara. `timur` = haluan ke timur.
+* Sebelum memasang, seluruh kotak kapal (Y lunas sampai Y + 50) diperiksa: kalau ada blok selain udara/air, **tidak ada yang dipasang**
+  dan rentang yang terisi dilaporkan.
+* Di mode museum `/bismarck:fire`, `/bismarck:level` dan tombol TEMBAK menolak menembak. Putar turret, radar, lampu otomatis,
+  telegraf, alarm, pintu, dan lift pesawat tetap berfungsi.
+
+Contoh untuk `berth_bismarck_main` (X 84–334, Z 352–387, garis air ly −1): `/bismarck:berth 84 <Y absolut dari ly −1> 352 barat`.
+Lunas jatuh di ly −9, satu lapis air di atas dasar air ly −10; lantai bata ly −11 tidak disentuh. Puncak tiang utama
+(lampu tiang) ada di ly +49 dan sensor siang-malamnya di ly +50, yaitu 1–2 blok di atas batas bebas ly +48.
+
 ## Kendali tembak (redstone) dan turret yang bisa berputar
 **Feuerleitstand** (pusat kendali tembak): dek platform seksi XV, tepat di depan Kommandozentrale. Turun lewat tangga di X 152.
 * 4 tombol **TEMBAK**: kiri Dora (X 153) dan Anton (X 155), kanan Cäsar dan Bruno. Tiap tombol tersambung kabel redstone

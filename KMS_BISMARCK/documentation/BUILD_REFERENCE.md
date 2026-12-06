@@ -89,6 +89,12 @@ lalu turun ke ruang turbin. Kabel kiri/kanan berbelok ke lajur 5 (Z 12 / Z 23) d
 * **Putar turret**: tombol PUTAR → lampu motor menyala → script menggambar ulang rumah turret dan laras pada heading ±45°
   (bentuk dari `generate_ship.turret_shape`, diputar dengan sampling terbalik di sekitar sel (X, 17); self-test memastikan hasil JS
   sama persis dengan Python untuk semua heading). Ditolak jika sel baru terisi blok lain. Heading disimpan per kapal.
+* **Berth museum** `/bismarck:berth <X Y Z> [barat|timur]`: tanpa survei, galian, atau pembersihan. Per segmen
+  `dimension.containsBlock` memeriksa kotak kapal (hanya udara/air yang boleh); jika bersih, segmen ditempatkan dengan
+  `StructureRotation.Rotate180` (haluan barat) di X = sudut + 251 − segmen.x − lebar. Semua offset script (papan tanda, note block,
+  sensor, radar, tombol, lampu, sel turret, moncong) melewati satu fungsi `W(s, x, y, z)` yang mencerminkan X dan Z di dalam kotak;
+  `facing_direction` papan/tombol ditukar 2↔3, 4↔5; baringan perintah dikurangi 180°. Kapal dicatat dengan `rot: 180, museum: true`;
+  semua penembakan ditolak.
 * **Papan tanda** (18), **note block** bel (4) dan **sensor siang-malam** (22) dipasang script setelah struktur ditempatkan (blok dengan block entity).
 
 ## Arsitektur add-on
@@ -111,7 +117,9 @@ dynamic property `bismarck:ships` → pemain dipindahkan ke geladak belakang (30
   state blok Bedrock 1.26.60 (`source/data/block_schema_1.26.60.json`, dari PrismarineJS minecraft-data);
 * self-test simulator redstone dan verifikasi 21 sirkuit;
 * self-test script offline (`source/test/selftest.mjs`, tiruan `@minecraft/server`): build di laut (4 segmen), 3 konsol radar,
-  salvo depan/belakang sesuai sektor, penolakan sasaran dekat kapal, jeda isi ulang, mode peratakan, build di darat, hapus kapal;
+  salvo depan/belakang sesuai sektor, penolakan sasaran dekat kapal, jeda isi ulang, mode peratakan, build di darat, hapus kapal; berth museum (berth terisi ditolak,
+  segmen dicerminkan + `Rotate180`, papan tanda menghadap balik, dasar kolam tidak tersentuh, radar dan putar turret di kapal yang
+  diputar, tembakan dikunci);
 * ZIP tanpa entri folder kosong.
 
 ### Belum diuji di Minecraft
@@ -119,7 +127,8 @@ Add-on ini **belum diimpor atau dijalankan di klien Minecraft**. Yang hanya bisa
 perilaku redstone setelah struktur dimuat, ID partikel/suara, kekuatan ledakan yang terasa, performa dan ticking area di Android.
 
 ### Keterbatasan
-* Haluan selalu ke **timur (+X)**. Turret berputar per 45°, bukan halus; laras tidak naik-turun (elevasi).
+* `build`/`build_auto`: haluan selalu ke **timur (+X)**; hanya `berth` yang bisa menghadap barat. Bahwa `Rotate180` Bedrock menaruh
+  sudut minimum kotak di titik tempat (seperti `/structure load`) adalah asumsi yang belum dicek di game. Turret berputar per 45°, bukan halus; laras tidak naik-turun (elevasi).
 * Persiapan lokasi **merusak** area 263 × 48 blok. `/bismarck:fire` dan `/bismarck:level` juga merusak dunia di titik sasaran.
 * Belum dibangun: jaringan listrik E-Werk, kemudi dengan piston, papan Leckwehrzentrale (lihat RESEARCH §6).
 * Pusat rotasi turret 0,5 m di kiri garis tengah (rotasi 90° harus jatuh tepat di grid blok).

@@ -35,7 +35,7 @@ mock.setTerrain(terrain);
 await import(pathToFileURL(path.join(tmp, "main.js")));
 const { SHIP } = await import(pathToFileURL(path.join(tmp, "ship_data.js")));
 const cmds = mock.startup();
-assert.deepEqual(Object.keys(cmds).sort(), ["bismarck:build", "bismarck:build_auto", "bismarck:fire", "bismarck:level",
+assert.deepEqual(Object.keys(cmds).sort(), ["bismarck:berth", "bismarck:build", "bismarck:build_auto", "bismarck:fire", "bismarck:level",
   "bismarck:remove", "bismarck:survey"]);
 
 // 1) build_auto at sea: origin x=-60 (whole footprint over water)
@@ -183,6 +183,63 @@ cmds["bismarck:remove"]({ sourceEntity: p2 });
 await mock.drain();
 assert.equal(mock.typeAt(250, 90, 45), "minecraft:air");
 assert.equal(JSON.parse(mock.dynamic.get("bismarck:ships")).length, 1, "registry keeps the sea ship only");
+
+// 6) museum berth: existing basin (brick floor Y=29, water Y=30..40), bow west, nothing dug or cleared, firing locked
+mock.setTerrain((x, y, z) => (x >= 900 ? (y <= 29 ? "minecraft:bricks" : y <= 40 ? "minecraft:water" : "minecraft:air") : terrain(x, y, z)));
+mock.placed.length = 0;
+const curator = mock.makePlayer({ x: 1100.5, y: 49, z: 340.5 });
+mock.types.set(mock.key(1200, 60, 370), "minecraft:stone");                   // something left in the berth
+cmds["bismarck:berth"]({ sourceEntity: curator }, { x: 1084.2, y: 40, z: 352.7 });
+await mock.drain();
+assert.match(curator.msgs.at(-1), /Berth tidak kosong/, curator.msgs.at(-1));
+assert.equal(mock.placed.length, 0, "nothing placed into an occupied berth");
+mock.types.delete(mock.key(1200, 60, 370));
+cmds["bismarck:berth"]({ sourceEntity: curator }, { x: 1084.2, y: 40, z: 352.7 });
+await mock.drain();
+assert.match(curator.msgs.at(-1), /haluan ke .*barat/, curator.msgs.at(-1));
+const LX = SHIP.size[0], LZ = SHIP.size[2], mk = 40 - SHIP.waterTop;
+mock.placed.forEach((p, i) => {
+  const sg = SHIP.segments[i];
+  assert.deepEqual(p.location, { x: 1084 + LX - sg.x - sg.size[0], y: mk, z: 352 }, "segments mirrored end to end");
+  assert.equal(p.options.rotation, "Rotate180");
+});
+const Wm = (p) => ({ x: 1084 + LX - 1 - p[0], y: mk + p[1], z: 352 + LZ - 1 - p[2] });
+for (const sg of SHIP.signs) {
+  const q = Wm([sg.x, sg.y, sg.z]), k = mock.key(q.x, q.y, q.z);
+  assert.equal(mock.signText.get(k), sg.text);
+  assert.equal(mock.blockStates.get(k).facing_direction, [0, 1, 3, 2, 5, 4][sg.facing], "sign turned with the ship");
+}
+assert.equal(mock.typeAt(1084 + 100, 29, 360), "minecraft:bricks", "basin floor untouched");
+assert.equal(mock.typeAt(1084 - 3, 40, 360), "minecraft:water", "basin around the berth untouched");
+const museum = JSON.parse(mock.dynamic.get("bismarck:ships")).find((x) => x.museum);
+assert.equal(main.bearing(museum, { x: 500, z: 352 + 18 }), 0, "dead west is dead ahead");
+assert.equal(main.bearing(museum, { x: 1084 + LX / 2, z: 0 }), 90, "north is starboard");
+const con = SHIP.radar[0], lv = Wm(con.lever);
+mock.fireLever(lv, true);
+mock.tickIntervals(3);
+const c0 = Wm(con.cells[0]);
+assert.equal(mock.typeAt(c0.x, c0.y, c0.z), "minecraft:verdant_froglight", "radar works on the mirrored ship");
+mock.fireLever(lv, false);
+const visitor = mock.makePlayer({ x: 1200, y: 60, z: 340 });
+visitor.view = { x: 600, y: 41, z: 370 };
+cmds["bismarck:fire"]({ sourceEntity: visitor });
+await mock.drain();
+assert.match(visitor.msgs.at(-1), /kapal museum/);
+const nExp = mock.explosions.length;
+const ml = Wm(anton.control.lamp);
+mock.types.set(mock.key(ml.x, ml.y, ml.z), "minecraft:lit_redstone_lamp");
+mock.pushButton(Wm(anton.control.central), visitor);
+mock.tickIntervals(3);
+assert.match(visitor.msgs.at(-1), /Turret Anton: kapal museum/);
+assert.equal(mock.explosions.length, nExp, "museum ship never fires");
+const cellW = (g, hd) => main.turretCells(g, hd).filter((c) => c[3] !== "air").map((c) => [Wm([g.x + c[0], g.base + c[2], g.z + c[1]]), c[3]]);
+for (const [q, n] of cellW(anton, 0)) mock.types.set(mock.key(q.x, q.y, q.z), "minecraft:" + n);
+const rl = Wm(anton.control.right.lamp);
+mock.types.set(mock.key(rl.x, rl.y, rl.z), "minecraft:lit_redstone_lamp");
+mock.pushButton(Wm(anton.control.right.button), visitor);
+mock.tickIntervals(3);
+assert.match(visitor.msgs.at(-1), /Anton -> 45/, visitor.msgs.at(-1));
+for (const [q, n] of cellW(anton, 45)) assert.equal(mock.typeAt(q.x, q.y, q.z), "minecraft:" + n, "trained on the mirrored ship");
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("selftest: all assertions passed");

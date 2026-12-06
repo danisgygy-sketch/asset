@@ -8,6 +8,7 @@ import {
   CommandPermissionLevel,
   CustomCommandParamType,
   CustomCommandStatus,
+  StructureRotation,
   system,
   world
 } from "@minecraft/server";
@@ -34,7 +35,18 @@ const CFG = {
 };
 const REGISTRY_KEY = "bismarck:ships";
 const PREFIX = "§b[KMS Bismarck]§r ";
+const MUSEUM = "kapal museum: tembakan dinonaktifkan (turret tetap bisa diputar).";
 let activeBuild = false;
+
+// ship-local block (x, y, z) -> world. A ship berthed bow-west (rot 180) is the same model turned half round inside its
+// box, so both horizontal axes are mirrored. Wf is the same for continuous points (muzzles, aim points).
+function W(s, x, y, z) {
+  return s.rot === 180 ? { x: s.x + CFG.sizeX - 1 - x, y: s.y + y, z: s.z + CFG.sizeZ - 1 - z } : { x: s.x + x, y: s.y + y, z: s.z + z };
+}
+function Wf(s, x, y, z) {
+  return s.rot === 180 ? { x: s.x + CFG.sizeX - x, y: s.y + y, z: s.z + CFG.sizeZ - z } : { x: s.x + x, y: s.y + y, z: s.z + z };
+}
+const same = (s, p, l) => { const w = W(s, p[0], p[1], p[2]); return w.x === l.x && w.y === l.y && w.z === l.z; };
 
 // ----------------------------------------------------------------------------- helpers
 const VEGETATION = ["leaves", "log", "wood", "stem", "sapling", "bush", "fern", "grass", "flower", "dandelion", "poppy",
@@ -220,7 +232,7 @@ async function buildShip(dim, ox, waterline, oz, player) {
         world.structureManager.place(world.structureManager.get(sg.id), dim, { x: ox + sg.x, y: keel, z: oz },
           { includeEntities: false, waterlogged: false });
         await system.waitTicks(2);
-        decorate(dim, ox, keel, oz, sg.x, sg.x + sg.size[0] - 1);
+        decorate(dim, { x: ox, y: keel, z: oz }, sg.x, sg.x + sg.size[0] - 1);
       });
       progress(90 + Math.round(((i + 1) / SHIP.segments.length) * 9), `memasang kapal, bagian ${i + 1}/${SHIP.segments.length}...`);
     }
@@ -240,6 +252,58 @@ async function buildShip(dim, ox, waterline, oz, player) {
   }
 }
 
+// Museum berth: the basin already exists, so nothing is dug, filled or cleared. The ship's whole box (keel to masthead)
+// must hold only air or water, otherwise nothing is placed. Firing is locked; turret training, radar and lights work.
+const OPEN = ["minecraft:air", "minecraft:water", "minecraft:flowing_water"];
+
+async function berthShip(dim, o, bowWest, player) {
+  const say = (m) => player?.sendMessage(PREFIX + m);
+  if (activeBuild) return say("Pembangunan lain sedang berjalan, tunggu hingga 100%.");
+  const keel = o.y - CFG.waterTop;
+  const r = dim.heightRange;
+  if (keel < r.min || keel + CFG.sizeY - 1 > r.max - 1) return say(`§cGaris air Y=${o.y} terlalu dekat batas dunia.§r`);
+  const missing = SHIP.segments.find((sg) => !world.structureManager.get(sg.id));
+  if (missing) return say(`§cStruktur ${missing.id} tidak ditemukan. Pastikan Behavior Pack aktif.§r`);
+  activeBuild = true;
+  const s = { dim: dim.id, x: o.x, y: keel, z: o.z, rot: bowWest ? 180 : 0, museum: true, radar: [], headings: {} };
+  const span = (sg) => {   // world X range of a segment
+    const a = bowWest ? s.x + CFG.sizeX - sg.x - sg.size[0] : s.x + sg.x;
+    return [a, a + sg.size[0] - 1];
+  };
+  const z1 = s.z + CFG.sizeZ - 1, top = keel + CFG.sizeY - 1;
+  try {
+    for (const sg of SHIP.segments) {
+      const [a, b] = span(sg);
+      const blocked = await withLoadedArea(dim, a, s.z, b, z1, () =>
+        dim.containsBlock(new BlockVolume({ x: a, y: keel, z: s.z }, { x: b, y: top, z: z1 }), { excludeTypes: OPEN }, false));
+      if (blocked) {
+        return say(`§cBerth tidak kosong: ada blok padat di X ${a}..${b}, Y ${keel}..${top}, Z ${s.z}..${z1}. ` +
+          "Tidak ada yang dipasang.§r");
+      }
+    }
+    for (let i = 0; i < SHIP.segments.length; i++) {
+      const sg = SHIP.segments[i];
+      const [a, b] = span(sg);
+      await withLoadedArea(dim, a, s.z, b, z1, async () => {
+        world.structureManager.place(world.structureManager.get(sg.id), dim, { x: a, y: keel, z: s.z },
+          { includeEntities: false, waterlogged: false, rotation: bowWest ? StructureRotation.Rotate180 : StructureRotation.None });
+        await system.waitTicks(2);
+        decorate(dim, s, sg.x, sg.x + sg.size[0] - 1);
+      });
+      player?.isValid && player.onScreenDisplay.setActionBar(`§b§l[KMS Bismarck]§r berth museum, bagian ${i + 1}/${SHIP.segments.length}`);
+    }
+    registerShip(s);
+    if (player?.isValid) {
+      const sp = SHIP.spawn;
+      player.teleport(Wf(s, sp[0] + 0.5, sp[1], sp[2] + 0.5));
+    }
+    say(`Tertambat di berth museum: X ${s.x}..${s.x + CFG.sizeX - 1}, Z ${s.z}..${z1}, lunas Y=${keel}, garis air Y=${o.y}, ` +
+      `haluan ke §e${bowWest ? "barat (-X), sisi kanan (starboard) menghadap utara" : "timur (+X)"}§r. Mode museum: tembakan dikunci.`);
+  } finally {
+    activeBuild = false;
+  }
+}
+
 function sealColumn(dim, x, z, bed, waterline) {
   for (let y = bed; y <= waterline; y++) {
     const b = dim.getBlock({ x, y, z });
@@ -247,22 +311,23 @@ function sealColumn(dim, x, z, bed, waterline) {
   }
 }
 
-function decorate(dim, ox, oy, oz, xa, xb) {
-  const at = (p) => (p.x >= xa && p.x <= xb ? dim.getBlock({ x: ox + p.x, y: oy + p.y, z: oz + p.z }) : undefined);
+function decorate(dim, s, xa, xb) {
+  const at = (p) => (p.x >= xa && p.x <= xb ? dim.getBlock(W(s, p.x, p.y, p.z)) : undefined);
+  const face = (f) => (s.rot === 180 ? [0, 1, 3, 2, 5, 4][f] : f);    // facing_direction turned half round
   for (const nb of SHIP.noteblocks) {
     at(nb)?.setType("minecraft:noteblock");
     if (nb.button) at(nb.button)?.setPermutation(BlockPermutation.resolve("minecraft:stone_button",
-      { facing_direction: nb.button.facing, button_pressed_bit: false }));
+      { facing_direction: face(nb.button.facing), button_pressed_bit: false }));
   }
   for (const p of SHIP.sensors) {     // inverted daylight sensors: deck, navigation and masthead lights at night
     at({ x: p[0], y: p[1], z: p[2] })?.setType("minecraft:daylight_detector_inverted");
   }
-  for (const s of SHIP.signs) {
-    const b = at(s);
+  for (const sg of SHIP.signs) {
+    const b = at(sg);
     if (!b) continue;
-    b.setPermutation(BlockPermutation.resolve("minecraft:wall_sign", { facing_direction: s.facing }));
+    b.setPermutation(BlockPermutation.resolve("minecraft:wall_sign", { facing_direction: face(sg.facing) }));
     const sign = b.getComponent("minecraft:sign");
-    sign?.setText(s.text);
+    sign?.setText(sg.text);
     sign?.setWaxed(true);
   }
 }
@@ -285,9 +350,10 @@ async function removeNearest(player) {
   const dim = player.dimension;
   SHIP.radar.forEach((_, c) => stopRadar(s, c));
   for (const g of SHIP.guns) {         // a trained turret can reach past the ship's box: clear its cells first
-    await withLoadedArea(dim, s.x + g.x - 22, s.z + g.z - 22, s.x + g.x + 22, s.z + g.z + 22, () => {
+    const o = W(s, g.x, 0, g.z);
+    await withLoadedArea(dim, o.x - 22, o.z - 22, o.x + 22, o.z + 22, () => {
       for (const c of turretCells(g, headingOf(s, g)))
-        safe(() => dim.getBlock({ x: s.x + g.x + c[0], y: s.y + g.base + c[2], z: s.z + g.z + c[1] })?.setType("minecraft:air"));
+        safe(() => dim.getBlock(W(s, g.x + c[0], g.base + c[2], g.z + c[1]))?.setType("minecraft:air"));
     });
   }
   const waterline = s.y + CFG.waterTop;
@@ -327,7 +393,7 @@ const keyOf = (s, c) => `${s.dim}|${s.x}|${s.y}|${s.z}|${c}`;
 
 function radarCells(s, c) {
   const dim = world.getDimension(s.dim);
-  return SHIP.radar[c].cells.map((p) => () => dim.getBlock({ x: s.x + p[0], y: s.y + p[1], z: s.z + p[2] }));
+  return SHIP.radar[c].cells.map((p) => () => dim.getBlock(W(s, p[0], p[1], p[2])));
 }
 
 function startRadar(s, c) {
@@ -372,7 +438,7 @@ world.afterEvents.leverAction.subscribe((ev) => {
   const ships = loadShips();
   for (const s of ships) {
     if (s.dim !== dimId) continue;
-    const c = SHIP.radar.findIndex((r) => l.x - s.x === r.lever[0] && l.y - s.y === r.lever[1] && l.z - s.z === r.lever[2]);
+    const c = SHIP.radar.findIndex((r) => same(s, r.lever, l));
     if (c < 0) continue;
     s.radar = radarOn(s).filter((i) => i !== c).concat(ev.isPowered ? [c] : []);
     saveShips(ships);
@@ -404,7 +470,7 @@ function nearestShip(player, maxD) {
 // relative bearing of a point from the ship, clockwise from the bow (+X); starboard (+Z) = 90
 export function bearing(s, p) {
   const deg = Math.atan2(p.z - (s.z + CFG.sizeZ / 2), p.x - (s.x + CFG.sizeX / 2)) * 180 / Math.PI;
-  return (deg + 360) % 360;
+  return (deg - (s.rot ?? 0) + 720) % 360;
 }
 
 export function inArc(b, [from, to]) {
@@ -444,6 +510,7 @@ function clearColumn(dim, c, floorY) {
 function salvo(player, mode, floorY) {
   const s = nearestShip(player, 300);
   if (!s) return "Tidak ada KMS Bismarck terdaftar dalam radius 300 blok.";
+  if (s.museum) return MUSEUM;
   const k = keyOf(s, "guns");
   if (system.currentTick - (lastSalvo.get(k) ?? -1e9) < CFG.salvoCooldown) return "Meriam sedang diisi ulang...";
   const hit = player.getBlockFromViewDirection({ maxDistance: CFG.gunRange, includeLiquidBlocks: true });
@@ -502,11 +569,11 @@ function headingOf(s, g) {
 
 function muzzlesOf(s, g) {
   const h = headingOf(s, g) * Math.PI / 180, c = Math.cos(h), sn = Math.sin(h);
-  return [-2, 2].map((v) => ({ x: s.x + g.x + 0.5 + 21 * c - v * sn, y: s.y + g.base + 3.5, z: s.z + g.z + 0.5 + 21 * sn + v * c }));
+  return [-2, 2].map((v) => Wf(s, g.x + 0.5 + 21 * c - v * sn, g.base + 3.5, g.z + 0.5 + 21 * sn + v * c));
 }
 
 function blockAt(dim, s, p) {
-  return dim.getBlock({ x: s.x + p[0], y: s.y + p[1], z: s.z + p[2] });
+  return dim.getBlock(W(s, p[0], p[1], p[2]));
 }
 
 function leverOn(dim, s, p) {
@@ -521,7 +588,7 @@ function trainTurret(dim, s, g, to) {
   const key = (c) => `${c[0]},${c[1]},${c[2]}`;
   const oldCells = turretCells(g, from), newCells = turretCells(g, to);
   const old = new Set(oldCells.map(key));
-  const at = (c) => dim.getBlock({ x: s.x + g.x + c[0], y: s.y + g.base + c[2], z: s.z + g.z + c[1] });
+  const at = (c) => dim.getBlock(W(s, g.x + c[0], g.base + c[2], g.z + c[1]));
   for (const c of newCells) {
     if (old.has(key(c))) continue;
     const b = at(c);
@@ -544,11 +611,12 @@ function rotateStep(dim, s, g, dir, say) {
   if (i < 0 || i >= list.length) return say(`Turret ${g.name}: batas sektor latih (${h}°).`);
   const err = trainTurret(dim, s, g, list[i]);
   if (err) return say(`Turret ${g.name}: tidak bisa berputar ke ${list[i]}° (${err}).`);
-  safe(() => dim.playSound("random.anvil_land", { x: s.x + g.x, y: s.y + g.base + 2, z: s.z + g.z }, { volume: 0.6, pitch: 0.5 }));
+  safe(() => dim.playSound("random.anvil_land", W(s, g.x, g.base + 2, g.z), { volume: 0.6, pitch: 0.5 }));
   say(`Turret ${g.name} -> ${list[i]}° (dari haluan, searah jarum jam).`);
 }
 
 function turretFire(dim, s, g, say) {
+  if (s.museum) return say(`Turret ${g.name}: ${MUSEUM}`);
   const k = keyOf(s, g.name);
   if (system.currentTick - (lastSalvo.get(k) ?? -1e9) < CFG.salvoCooldown) return say(`Turret ${g.name}: sedang diisi ulang...`);
   const fc = SHIP.fireControl;
@@ -556,7 +624,8 @@ function turretFire(dim, s, g, say) {
   const range = 100 + n * 50;
   const mode = leverOn(dim, s, fc.mode) ? "level" : "fire";
   const h = headingOf(s, g), rad = h * Math.PI / 180;
-  const tx = Math.floor(s.x + g.x + 0.5 + (21 + range) * Math.cos(rad)), tz = Math.floor(s.z + g.z + 0.5 + (21 + range) * Math.sin(rad));
+  const aim = Wf(s, g.x + 0.5 + (21 + range) * Math.cos(rad), 0, g.z + 0.5 + (21 + range) * Math.sin(rad));
+  const tx = Math.floor(aim.x), tz = Math.floor(aim.z);
   const top = dim.getTopmostBlock({ x: tx, z: tz });
   if (!top) return say(`Turret ${g.name}: titik jatuh (${tx}, ${tz}) belum dimuat. Kurangi jarak atau mendekatlah.`);
   const t = top.location;
@@ -584,8 +653,6 @@ function whenLit(dim, s, lamp, ticks, then, otherwise) {
     if (lit) { system.clearRun(id); then(); } else if (n >= ticks) { system.clearRun(id); otherwise(); }
   }, 1);
 }
-
-const same = (s, p, l) => l.x - s.x === p[0] && l.y - s.y === p[1] && l.z - s.z === p[2];
 
 world.afterEvents.buttonPush.subscribe((ev) => {
   const l = ev.block.location;
@@ -672,6 +739,22 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
   reg("bismarck:build", "Bangun KMS Bismarck: blok di bawah kakimu menjadi lapisan air teratas", (p) => {
     const o = originOf(p);
     return buildShip(p.dimension, o.x, o.y - 1, o.z, p);
+  });
+  customCommandRegistry.registerEnum("bismarck:haluan", ["barat", "timur"]);
+  customCommandRegistry.registerCommand({
+    name: "bismarck:berth",
+    description: "Tambatkan KMS Bismarck di kolam museum yang sudah ada: sudut barat-laut kotak kapal, Y = lapisan air teratas",
+    permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: true,
+    mandatoryParameters: [{ name: "sudut", type: CustomCommandParamType.Location }],
+    optionalParameters: [{ name: "bismarck:haluan", type: CustomCommandParamType.Enum }]
+  }, (origin, corner, bow) => {
+    const e = origin.sourceEntity;
+    if (!e || e.typeId !== "minecraft:player") {
+      return { status: CustomCommandStatus.Failure, message: "Jalankan perintah ini sebagai pemain." };
+    }
+    const o = { x: Math.floor(corner.x), y: Math.floor(corner.y), z: Math.floor(corner.z) };
+    system.run(() => void berthShip(e.dimension, o, (bow ?? "barat") === "barat", e));
+    return { status: CustomCommandStatus.Success, message: "KMS Bismarck: perintah tambat diterima." };
   });
   reg("bismarck:remove", "Hapus KMS Bismarck terdekat yang dibangun oleh add-on ini", removeNearest);
   const gun = (name, description, mode, params) => customCommandRegistry.registerCommand(
