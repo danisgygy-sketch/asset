@@ -70,28 +70,32 @@ Ruang mesin dan ketel dibuat tinggi, mencakup beberapa dek, seperti di kapal asl
 
 Sabuk baja dan citadel membentang dari frame 32 sampai 202,7 (170,7 m = 70% garis air) dan mencakup **17 dari 22 seksi**.
 
-| Seksi | Frame (sebagian perkiraan) | Isi (menurut sumber) |
-|---|---|---|
-| I | −2,5 – 10,5 | buritan, jangkar buritan kiri |
-| II | 10,5 – 21 | **mesin kemudi listrik**, motor kemudi (Oberplattformdeck) |
-| III | 21 – 32 | (perkiraan) gudang, ruang awak |
-| IV | 32 – 52 | **turret Dora** (frame 46,15), magasin |
-| VI | 62 – 72 | **turret Cäsar** (frame 64,35), pendingin magasin |
-| VII | 72 – 82 | ruang hitung tembak belakang, ruang motor diesel No.1 (AC 550 kVA) |
-| VIII | 82 – 91,3 | **turbin tengah**; pembangkit listrik No.1 (kanan) dan No.2 (kiri): 4 × 500 kW diesel masing-masing |
-| IX | 91,3 – 102 | gudang bom pesawat (kiri) |
-| X | 102 – 112 | **turbin kiri dan kanan** |
-| XI | 112 – 122 | **ruang ketel No.1** kiri/tengah/kanan (2 ketel Wagner per ruang) |
-| XII | 122 – 132 | mesin bantu ketel |
-| XIII | 132 – 142 | **ruang ketel No.2** kiri/tengah/kanan |
-| XIV | 142 – 152 | pembangkit No.3 dan No.4 (5 × 690 kW + 1 × 460 kW turbo-generator), ketel bantu, **Kommandozentrale** |
-| XV | 152 – 162 | ruang hitung tembak depan dan ruang hitung AA |
-| XVII | 172 – 182 | **turret Bruno** (frame 174,35), mesin pendingin dan gudang dingin |
-| XIX | 192 – 202,7 | **turret Anton** (frame 192,55) |
-| XX–XXII | 202,7 – 248 | haluan; tergenang setelah terkena tembakan di Selat Denmark |
+| Seksi | Frame (sebagian perkiraan) | X di model | Isi (menurut sumber) |
+|---|---|---|---|
+| I | −2,5 – 10,5 | 0–12 | buritan, jangkar buritan kiri |
+| II | 10,5 – 21 | 14–23 | **mesin kemudi listrik**, motor kemudi (Oberplattformdeck) |
+| III | 21 – 32 | 25–34 | (perkiraan) gudang, ruang awak |
+| IV | 32 – 43,86 | 36–45 | awal citadel, magasin belakang |
+| V | 43,86 – 55,72 | 47–57 | **turret Dora** (frame 46,15), magasin |
+| VI | 55,72 – 67,58 | 59–69 | **turret Cäsar** (frame 64,35), pendingin magasin |
+| VII | 67,58 – 79,44 | 71–81 | ruang hitung tembak belakang, ruang motor diesel No.1 (AC 550 kVA) |
+| VIII | 79,44 – 91,3 | 83–93 | **turbin tengah**; pembangkit listrik No.1 (kanan) dan No.2 (kiri) |
+| IX | 91,3 – 100,58 | 95–102 | gudang bom pesawat (kiri, frame 91,3–95,55) |
+| X | 100,58 – 109,87 | 104–111 | **turbin kiri dan kanan** |
+| XI | 109,87 – 119,15 | 113–121 | **ruang ketel No.1** kiri/tengah/kanan (2 ketel Wagner per ruang) |
+| XII | 119,15 – 128,43 | 123–130 | mesin bantu ketel |
+| XIII | 128,43 – 137,72 | 132–139 | **ruang ketel No.2** kiri/tengah/kanan |
+| XIV | 137,72 – 147 | 141–149 | pembangkit No.3/No.4 (turbo-generator), ketel bantu, **Kommandozentrale** |
+| XV | 147 – 156,28 | 151–158 | ruang hitung tembak depan dan ruang hitung AA |
+| XVI | 156,28 – 165,57 | 160–167 | (perkiraan) magasin 15 cm, gudang |
+| XVII | 165,57 – 174,85 | 169–176 | **turret Bruno** (frame 174,35), mesin pendingin dan gudang dingin |
+| XVIII | 174,85 – 184,13 | 178–186 | (perkiraan) magasin |
+| XIX | 184,13 – 193,42 | 188–195 | **turret Anton** (frame 192,55) |
+| XX | 193,42 – 202,7 | 197–204 | ujung depan citadel |
+| XXI–XXII | 202,7 – 248 | 206–249 | haluan; tergenang setelah terkena tembakan di Selat Denmark |
 
-Batas seksi selain frame 32 dan 202,7 adalah perkiraan, dibagi rata sekitar 10 m dan disesuaikan dengan isi yang diketahui.
-Contohnya, gudang bom di frame 91,3–95,55 berada di seksi IX, jadi seksi IX dimulai paling lambat di frame 91,3.
+Batas seksi selain frame 32 dan 202,7 adalah perkiraan: citadel dibagi rata dengan titik tetap di frame 32, 91,3 (gudang bom di
+seksi IX) dan 202,7, sehingga Dora jatuh di V, Cäsar di VI, ruang ketel di XI/XIII, Bruno di XVII dan Anton di XIX.
 Rencana kompartemen asli ada di Royal Museums Greenwich, tetapi tidak tersedia online.
 
 ## 5. Sistem kapal
@@ -119,7 +123,7 @@ Rencana kompartemen asli ada di Royal Museums Greenwich, tetapi tidak tersedia o
 ### Navigasi, sensor, dan komunikasi
 * **3 radar FuMO 23** (antena "kasur" 2 × 4 m) di foretop, pos komando depan, dan pos komando belakang.
   Layarnya **A-scope** (garis jarak dengan satu titik pantul), **bukan layar putar PPI**.
-  Model 1:2 sebelumnya memakai sapuan berputar; versi 1:1 akan diperbaiki menjadi A-scope.
+  Model 1:2 sebelumnya memakai sapuan berputar; versi 1:1 sudah memakai A-scope.
 * Hidrofon GHG: 2 × 60 mikrofon, satu panel di tiap sisi lambung.
 * Rangefinder Zeiss: 10,5 m di foretop, pos belakang, dan turret; 7 m di pos depan; 4 SL-8 untuk AA.
   Dua SL-8 di samping tiang depan berkubah ("Wackeltopf").
@@ -140,40 +144,42 @@ Rencana kompartemen asli ada di Royal Museums Greenwich, tetapi tidak tersedia o
   **Model ini tidak memuat simbol politik apa pun.**
 * Ada "gelombang haluan" putih palsu di sisi haluan.
 
-## 6. Rencana sistem redstone (non-tempur) untuk model 1:1
+## 6. Sistem redstone dan script di model 1:1
 
-Turret, meriam, dan semua sistem amunisi tetap **dekoratif**. Tidak ada mekanisme yang melontarkan proyektil atau meledak.
+Rencana awal punya 12 sistem. Yang **sudah dibangun** di versi ini (setiap sirkuit diperiksa simulator redstone di
+`source/redstone.py`: menyalakan satu input hanya boleh menyalakan output miliknya sendiri):
 
-| # | Sistem di kapal asli | Implementasi di Minecraft | Lokasi |
-|---|---|---|---|
-| 1 | **Jaringan listrik 4 E-Werk** | Tuas "start generator" per pembangkit menyalakan lampu indikator. Bus listrik ke papan hubung utama memakai logika **ATAU**: penerangan seksi menyala selama setidaknya satu pembangkit yang memasoknya hidup. Jalur panjang memakai repeater. | seksi VIII dan XIV → Kommandozentrale |
-| 2 | **Penerangan per seksi** + penerangan tempur (merah) | Satu sirkuit per seksi per dek. Saklar mode normal/tempur: lampu redstone, atau kaca merah untuk mode tempur. | semua dek awak |
-| 3 | **Telegraf mesin** (anjungan → 3 ruang turbin) | Per poros, beberapa tuas posisi (Stop, Pelan, Setengah, Penuh, Mundur) di anjungan. Lampu posisi di ruang turbin dan lampu ulangan di anjungan. Jalur panjang (≈ 60 blok) memakai repeater. | anjungan ↔ seksi VIII/X |
-| 4 | **Kemudi listrik** | Tuas kemudi kiri/kanan di anjungan, Kommandozentrale, dan pos belakang menggerakkan **sticky piston** di ruang mesin kemudi. Daun kemudi di bawah air ikut bergeser, dan lampu indikator sudut kemudi ada di anjungan. | anjungan → seksi II |
-| 5 | **Leckwehrzentrale**: papan status | Panel lampu dengan satu lampu per seksi (I–XXII). Tuas "pompa" dan "pembanjiran kompensasi" per kelompok seksi hanya menyalakan indikator; tidak ada air sungguhan, supaya dunia pemain tidak rusak. | seksi XIV |
-| 6 | **Semprot dan pendingin magasin** | Tuas per magasin menyalakan lampu "SPRAY AKTIF". Pendingin magasin: lampu "COOLING ON" yang disuplai pembangkit. | seksi IV, VI, XVII, XIX |
-| 7 | **Alarm umum** (Alarmglocken) | Satu tombol di anjungan membunyikan note block di setiap dek lewat jalur repeater bercabang. Tombol lokal tetap berfungsi. | seluruh kapal |
-| 8 | **Ketel dan turbin** | Tuas "pembakar" per ruang ketel; tungku menyala (lampu/campfire di dalam ruang tertutup). Indikator "uap tersedia" di ruang turbin menyala jika setidaknya satu ruang ketel aktif (ATAU). | seksi XI–XIII → VIII/X |
-| 9 | **Lampu navigasi dan 7 lampu sorot** | Lampu sisi merah/hijau, lampu tiang, lampu buritan. Tuas per kelompok lampu sorot. | anjungan, tiang, cerobong |
-| 10 | **Radar FuMO 23 (A-scope)** | Script: tuas ON → "blip" berjalan di garis jarak. Tiga konsol: foretop, pos depan, pos belakang. | bangunan atas |
-| 11 | **Hangar dan katapel** | Pintu hangar (iron door / piston) dan troli katapel digeser piston sebagai peraga. Tidak ada peluncuran. | hangar, katapel |
-| 12 | **Pintu kedap air** | Iron door dengan tombol di kedua sisi di setiap sekat yang memiliki pintu asli. Pintu pada sekat utama di bawah dek baja hanya bisa dilewati lewat tangga, seperti aslinya. | semua sekat |
+| Sistem di kapal asli | Implementasi | Lokasi |
+|---|---|---|
+| **Telegraf mesin**, 3 poros | 3 tuas lantai di Kommandozentrale → kabel naik menembus dek baja, ke belakang di sepanjang garis tengah Zwischendeck (repeater tiap 14 blok), turun ke ruang turbin. Lampu menyala = MAJU. | seksi XIV → VIII (tengah) dan X (kiri/kanan) |
+| **7 lampu sorot** | tuas di dasar tiap lampu sorot | tiang depan, cerobong, tiang utama, menara belakang |
+| **Lampu navigasi** | tuas merah (kiri) dan hijau (kanan) di ujung sayap anjungan | anjungan |
+| **Pintu hangar** | satu tuas di sebelah setiap iron door hangar | hangar ganda dan 2 hangar tunggal |
+| **Radar FuMO 23 (A-scope)** | script: tuas → pulsa kirim di sel pertama, jejak berjalan, dan satu gema di sel jarak | Vormars, anjungan navigasi, pos komando belakang |
+| **Pintu kedap air** | iron door dengan tombol di kedua sisi pada setiap sekat di Zwischendeck dan dek baterai | semua sekat |
 
-**Logika yang dipakai.**
-* Gerbang ATAU dibuat dari dust yang bertemu.
-* Gerbang TIDAK dibuat dari obor redstone, misalnya untuk lampu "generator mati".
-* Repeater dipakai sebagai penguat dan dioda untuk jalur di atas 15 blok.
-* Sticky piston dipakai untuk kemudi dan pintu hangar.
-* Script hanya untuk radar A-scope, papan tanda, dan blok yang butuh block entity.
+**Belum dibangun** (masih rencana): jaringan listrik 4 E-Werk dan penerangan per seksi, kemudi listrik dengan sticky piston,
+papan Leckwehrzentrale, semprot/pendingin magasin, alarm umum, dan indikator ketel → turbin.
+Penerangan kapal saat ini memakai lentera yang selalu menyala.
 
-**Arah repeater dan piston** akan diverifikasi dengan data state blok resmi 1.26.60, sama seperti blok lain di proyek ini, sebelum dipakai.
+### Meriam utama (script, atas permintaan pengguna)
+Spesifikasi awal meminta turret dekoratif. Pengguna kemudian secara eksplisit meminta sistem meriam yang bisa dipakai untuk
+meratakan bukit, jadi meriam 38 cm sekarang bisa "menembak" lewat script. **TNT tidak dipakai**: TNT yang ditembakkan
+dispenser/piston tidak bisa dibidik ratusan blok dan mudah jatuh lalu meledak di kapal sendiri.
+* `/bismarck:fire`: salvo ke blok yang kamu lihat (≤ 480 blok). Tiap laras: kilatan di moncong, jejak partikel melengkung,
+  lalu `createExplosion` (kekuatan 6, menghancurkan blok, tanpa api).
+* `/bismarck:level [tinggi]`: salvo peratakan. Di setiap titik jatuh, silinder radius 8 dikosongkan dari `tinggi + 1` sampai
+  160 blok di atasnya. Default `tinggi` = garis air kapal + 1.
+* Hanya turret yang sasarannya masuk sektor tembaknya yang menembak: Anton/Bruno 215°–0°–145°, Cäsar/Dora 035°–180°–325°
+  (baringan relatif dari haluan, searah jarum jam).
+* Pengaman: sasaran yang < 40 blok dari kapal terdaftar mana pun ditolak; jeda isi ulang 3 detik per kapal.
+* Batasan: turret dan laras **tidak berputar** (blok statis); hanya chunk yang sudah dimuat yang bisa disasar.
 
 ## 7. Konsekuensi skala 1:1 di Minecraft
 
-* **Ukuran struktur**: kira-kira 251 × 62 × 36 blok (lunas sampai puncak tiang sekitar 58 m, ditambah ruang).
-  Diperkirakan lebih dari 150.000 blok terpasang, sekitar 10 kali model 1:2.
+* **Ukuran struktur**: 251 × 60 × 36 blok (lunas sampai puncak tiang 58 m). Sekitar 65.600 blok non-udara.
 * **Area kerja**: sekitar 263 × 48 blok dibersihkan dan dijadikan laut. Pemasangan bertahap per 64 blok seperti sekarang.
-  Strukturnya akan dipecah menjadi beberapa segmen **≤ 64 blok** panjangnya, karena batas ukuran file struktur Bedrock untuk ukuran sebesar ini belum terverifikasi.
+  Strukturnya dipecah menjadi 4 segmen **≤ 64 blok** panjangnya, karena batas ukuran file struktur Bedrock untuk ukuran sebesar ini belum terverifikasi.
 * **Android**: struktur dipasang bertahap dengan progres di action bar. Di perangkat lemah, render distance perlu cukup jauh untuk melihat kapal utuh,
   dan pembangunan bisa memakan waktu lebih lama. Belum diuji di perangkat apa pun.
 * **Interior 1:1**: koridor 2 blok, pintu 2 blok, dan kabin bertempat tidur susun bisa dibuat realistis karena tinggi dek asli (2,4 m) hampir sama dengan 3 blok Minecraft.

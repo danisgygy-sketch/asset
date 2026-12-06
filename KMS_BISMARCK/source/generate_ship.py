@@ -1,15 +1,16 @@
-"""KMS Bismarck (24 May 1941) - procedural 1:2 block model for Minecraft Bedrock.
+"""KMS Bismarck (24 May 1941) - procedural 1:1 block model for Minecraft Bedrock (1 block = 1 m).
 
 Run:  python3 generate_ship.py [block schema or minecraft-data blockStates.json]  (normally via build.py)
+Reads source/data/bismarck_reference.json (measured lines and positions, see documentation/RESEARCH_BISMARCK.md).
 Writes:
-  behavior_pack/structures/bismarck/kms_bismarck.mcstructure
-  behavior_pack/scripts/ship_data.js   (sign / noteblock / radar offsets for the script)
-  documentation/BLUEPRINT_MAPS.txt     (top-down plan, profile and deck plans)
+  behavior_pack/structures/bismarck/kms_bismarck_<n>.mcstructure   (segments of <= 64 blocks along X)
+  behavior_pack/scripts/ship_data.js                                 (offsets used by the script)
+  documentation/BLUEPRINT_MAPS.txt
 
-Local frame (same as the structure file):
-  +X = toward the bow (east when placed), X=0 stern tip, X=125 stem.
-  +Z = starboard (south), -Z = port (north). Centreline Z=9; hull Z 1..17 (Z 0/18 stay void).
-  Y=0 keel. Water fills Y<=3, Y=4 is the boot-topping, main deck plate Y=8 amidships.
+Local frame (same as the structure files):
+  +X = toward the bow (east when placed). X = metres from the stern tip; German frame F is at X = F + 2.5.
+  +Z = starboard (south). The centreline lies between Z=17 and Z=18 (36 blocks = 36 m beam).
+  Y = 0 keel. Water fills Y <= 8 (draught 9 m). Upper deck plate Y=14 amidships (15 m depth), rising to Y=18 at the stem.
 """
 import json
 import math
@@ -17,45 +18,52 @@ import os
 import sys
 
 import nbt_le
+import redstone as rs
 from nbt_le import Tag, BYTE, INT, STRING, LIST, COMPOUND
+from redstone import B, N, S, W, E, DVEC, OPP, CARD, WIRE, TRAY
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LX, LY, LZ = 126, 34, 19
-CZ = 9
-WATER_TOP = 3          # highest local Y that is sea water
-BLOCK_VERSION = 18168865  # block-state version used by 1.21.60 .. 1.26.60 palettes
+REF = json.load(open(os.path.join(ROOT, "source", "data", "bismarck_reference.json")))
+LX, LY, LZ = 251, 60, 36
+WATER_TOP = 8
+SEG = 64                     # export segment length along X
+BLOCK_VERSION = 18168865
+FX = REF["frame_to_x_offset_m"]
+
+
+def rnd(v):
+    return int(math.floor(v + 0.5))
+
+
+def fx(frame):
+    return frame + FX
+
 
 # ----------------------------------------------------------------------------- blocks
-N, S, W, E = "N", "S", "W", "E"
-FACE_INT = {N: 2, S: 3, W: 4, E: 5}          # facing_direction (ladder, button, sign)
-CARD = {N: "north", S: "south", W: "west", E: "east"}
-OPP = {N: S, S: N, W: E, E: W}
-DVEC = {N: (0, -1), S: (0, 1), W: (-1, 0), E: (1, 0)}   # (dx, dz)
-STAIR_DIR = {E: 0, W: 1, S: 2, N: 3}         # weirdo_direction: side of the tall back
-
-
-def B(name, **st):
-    return ("minecraft:" + name, tuple(sorted(st.items())))
-
+FACE_INT = {N: 2, S: 3, W: 4, E: 5}
+STAIR_DIR = {E: 0, W: 1, S: 2, N: 3}
 
 AIR = B("air")
-HULL = B("light_gray_concrete")      # Hellgrau 50: hull sides and superstructure
+HULL = B("light_gray_concrete")      # Hellgrau 50 (hull sides, superstructure)
 SUP = HULL
-DARK = B("gray_concrete")            # Dunkelgrau 51: turret roofs, platforms
+DARK = B("gray_concrete")            # Dunkelgrau 51 (turret roofs, platforms, armour)
 BOOT = B("black_concrete")           # boot-topping
-RED = B("red_terracotta")            # anti-fouling below the waterline
-TEAK = B("birch_planks")             # teak deck
-STEEL_DECK = B("smooth_stone")       # steel forecastle / quarterdeck areas
-INT_WALL = B("white_concrete")       # interior bulkheads painted white
+RED = B("brown_terracotta")          # dark red-brown anti-fouling
+TEAK = B("birch_planks")             # teak deck planking
+STEEL = B("smooth_stone")            # steel deck areas fore and aft
+INT_WALL = B("white_concrete")       # painted bulkheads
+TBULK = B("gray_concrete")           # torpedo bulkhead / armour
 FLOOR = B("polished_andesite")
 LAMP = B("redstone_lamp")
 GLASS = B("glass_pane")
-SCUTTLE = B("black_stained_glass")
+PORTHOLE = B("black_stained_glass")
 BARS = B("iron_bars")
 IRON = B("iron_block")
-WIRE = B("redstone_wire")
 BRONZE = B("waxed_copper")
 BRONZE_CUT = B("waxed_cut_copper")
+LANTERN = B("lantern", hanging=1)
+BARREL_BLOCK = B("polished_deepslate_wall")
+WHITE = B("white_concrete")
 
 
 def slab(name="light_gray_concrete_slab", top=False):
@@ -66,7 +74,7 @@ def stairs(name, back, upside=False):
     return B(name, weirdo_direction=STAIR_DIR[back], upside_down_bit=int(upside), **{"minecraft:corner": "none"})
 
 
-def ladder(support):          # support = side the wall is on
+def ladder(support):
     return B("ladder", facing_direction=FACE_INT[OPP[support]])
 
 
@@ -82,18 +90,17 @@ def lever_floor(axis="east_west"):
     return B("lever", lever_direction="up_" + axis, open_bit=0)
 
 
-def door(facing, upper, hinge=0):
-    return B("iron_door", door_hinge_bit=hinge, open_bit=0, upper_block_bit=int(upper),
+def door(facing, upper, hinge=0, kind="iron_door"):
+    return B(kind, door_hinge_bit=hinge, open_bit=0, upper_block_bit=int(upper),
              **{"minecraft:cardinal_direction": CARD[facing]})
 
 
-def hatch():
-    # closed wooden hatch in the top half of the deck opening (opened by hand)
-    return B("spruce_trapdoor", direction=0, open_bit=0, upside_down_bit=1)
+def trapdoor(kind="spruce_trapdoor", open_=0, top=1, direction=0):
+    return B(kind, direction=direction, open_bit=open_, upside_down_bit=top)
 
 
 def wall_block(name="andesite_wall"):
-    return B(name)   # connection states are filled in by connect_pass()
+    return B(name)      # connection states are filled in by connect_pass()
 
 
 # ----------------------------------------------------------------------------- grid
@@ -114,23 +121,31 @@ class Grid:
                 for z in range(min(z0, z1), max(z0, z1) + 1):
                     self.set(x, y, z, b)
 
-    def shell(self, x0, x1, y0, y1, z0, z1, wall, floor=None, roof=None, inside=AIR):
-        """Closed room: walls on the box faces, optional floor/roof, cleared inside."""
-        self.box(x0, x1, y0, y1, z0, z1, wall)
-        self.box(x0 + 1, x1 - 1, y0 + (1 if floor else 0), y1 - (1 if roof else 0), z0 + 1, z1 - 1, inside)
-        if floor:
-            self.box(x0, x1, y0, y0, z0, z1, floor)
-        if roof:
-            self.box(x0, x1, y1, y1, z0, z1, roof)
-
-    def mirror(self, z):
-        return 2 * CZ - z
-
 
 G = Grid()
-SIGNS = []        # {x,y,z,support,text}
-NOTEBLOCKS = []   # {x,y,z, button:{x,y,z,support}}
+SIGNS = []        # {x,y,z,facing,text}
+NOTEBLOCKS = []   # {x,y,z,under, button?}
 CONTROLS = {}     # named offsets for the script
+CIRCUITS = []     # redstone circuit test cases: {name, inputs:[pos], expect_on:[pos], expect_off:[pos]}
+
+
+def kz(z):
+    """Lane index from the centreline: Z17/Z18 -> 0, Z16/Z19 -> 1 ... Z0/Z35 -> 17."""
+    return int(math.floor(abs(z + 0.5 - 18)))
+
+
+def zk(k, side):
+    """Z of lane k on a side (-1 port, +1 starboard)."""
+    return 17 - k if side < 0 else 18 + k
+
+
+def zo(o):
+    """Z of the cell containing offset o metres from the centreline (o < 0 = port)."""
+    return int(math.floor(18 + o))
+
+
+def mz(z):
+    return LZ - 1 - z
 
 
 def sign(x, y, z, support, text):
@@ -138,702 +153,1002 @@ def sign(x, y, z, support, text):
     G.set(x, y, z, AIR)
 
 
-# ----------------------------------------------------------------------------- hull lines
+# ----------------------------------------------------------------------------- hull lines (measured)
+HB = REF["half_beam_m"]
+_SHEER = REF["hull_side_top_above_keel_m"]
+
+
+def _deck_table():
+    out = []
+    for x in range(LX):
+        win = sorted(_SHEER[max(0, x - 4):x + 5])
+        out.append(rnd(win[len(win) // 2]) - 1)
+    return out
+
+
+DECK = _deck_table()
+
+
 def deck_y(x):
-    """Main deck plate height. Sheer rises over the Atlantic bow."""
-    if x >= 119:
-        return 11
-    if x >= 111:
-        return 10
-    if x >= 100:
-        return 9
-    return 8
+    return DECK[max(0, min(LX - 1, x))]
 
 
-def stem_x(y):
-    """Raked stem: forefoot at X~117 on the keel, stem head at X=125."""
-    return 117.0 + min(y, deck_y(125)) * (8.0 / deck_y(125))
+_BOTTOM = [(0, 9), (6, 8), (11, 6), (13, 4), (19, 1), (30, 0), (251, 0)]
 
 
 def bottom_y(x):
-    """Keel line: flat, rising aft into the cut-up under the stern counter."""
-    if x < 16:
-        return int(round((16 - x) / 16 * 4))
+    for (x0, y0), (x1, y1) in zip(_BOTTOM, _BOTTOM[1:]):
+        if x0 <= x <= x1:
+            return rnd(y0 + (y1 - y0) * (x - x0) / (x1 - x0))
     return 0
 
 
-HW_MAX = 8.0      # max half-beam: 17 blocks (Z 1..17) = 34 m; an odd width keeps a centreline column (Z=9)
-MID_AFT, MID_FWD = 44, 80   # short parallel midbody, as on the real ship (roughly 35%..64% of the length)
+def hb(x):
+    return (HB[x] + HB[min(x + 1, LX - 1)]) / 2
 
 
-def half_width(x, y):
-    """Waterplane taken from the 1941 plan view: long fine run forward of Bruno, gradual taper aft of Caesar."""
-    if x > MID_FWD:
-        end = stem_x(y)
-        if x > end + 0.01:
-            return -1.0
-        t = (x - MID_FWD) / (end - MID_FWD)
-        hw = HW_MAX * (1 - t ** 1.8)
-        if y > 4:                       # Atlantic-bow flare above the waterline
-            hw = min(HW_MAX, hw * (1 + 0.05 * (y - 4)))
-    elif x < MID_AFT:
-        t = (MID_AFT - x) / MID_AFT
-        hw = HW_MAX * (1 - 0.55 * t ** 1.6)
-        if x < 3:                       # rounded cruiser stern
-            hw *= math.sqrt(max(0.0, 1 - ((3 - x) / 3.6) ** 2))
-        if y <= 4 and x < 20:           # fine underwater run aft
-            hw -= (20 - x) / 20 * (4 - y + 1) * 0.55
+def _hw(x, y):
+    d = hb(x)
+    phi = min(1.0, (d / 18.0) ** 2.2)
+    yc = y + 0.5
+    if yc < 9.0:
+        w = d * (phi + (1 - phi) * (yc / 9.0) ** 0.6)
     else:
-        hw = HW_MAX
-    yb = y - bottom_y(x)
-    if yb == 0:
-        hw -= 1.7                       # bilge radius
-    elif yb == 1:
-        hw -= 0.6
-    return hw
+        w = d
+    if phi > 0.85 and yc < 2.5:          # bilge radius amidships
+        w -= 2.5 - math.sqrt(max(0.0, 2.5 ** 2 - (2.5 - yc) ** 2))
+    return w
+
+
+HW = [[_hw(x, y) for y in range(LY)] for x in range(LX)]
 
 
 def in_hull(x, y, z):
-    if not (0 <= x < LX and 0 <= z < LZ):
+    if not (0 <= x < LX and 0 <= z < LZ and 0 <= y < LY):
         return False
-    if y < bottom_y(x) or y > deck_y(x):
+    if y < bottom_y(x) or y > DECK[x]:
         return False
-    return abs(z - CZ) <= half_width(x, y) + 0.35
+    return abs(z + 0.5 - 18) <= HW[x][y]
 
 
-def hull_colour(y):
-    if y <= WATER_TOP:
-        return RED
-    if y == WATER_TOP + 1:
-        return BOOT
-    return HULL
+def hull_k(x, y):
+    """Largest lane index inside the plating at (x, y) (-1 if none)."""
+    if y < bottom_y(x) or y > DECK[x]:
+        return -1
+    return int(math.floor(HW[x][y] - 0.5))
 
 
-def interior_hw(x, y):
-    """Largest |z-CZ| that is inside the plating at (x, y)."""
-    m = -1
-    for dz in range(0, 10):
-        if in_hull(x, y, CZ + dz) and in_hull(x, y, CZ + dz + 1) and in_hull(x + 1, y, CZ + dz) \
-                and in_hull(x - 1, y, CZ + dz) and in_hull(x, y - 1, CZ + dz):
-            m = dz
-    return m
+# ----------------------------------------------------------------------------- sections (frames -> X)
+SEC_X = [fx(f) for f in REF["section_bulkheads_estimate_frames"]]
+BULK = [rnd(v) for v in SEC_X[1:-1]]               # 21 internal transverse bulkheads
+ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI",
+         "XVII", "XVIII", "XIX", "XX", "XXI", "XXII"]
+CIT0, CIT1 = rnd(fx(32.0)), rnd(fx(202.7))
 
 
+def section_of(x):
+    for i, b in enumerate(BULK):
+        if x < b:
+            return i + 1
+    return 22
+
+
+def sec_range(n):
+    """Interior X range (exclusive of bulkheads) of section n (1..22)."""
+    lo = BULK[n - 2] + 1 if n > 1 else 1
+    hi = BULK[n - 1] - 1 if n < 22 else LX - 2
+    return lo, hi
+
+
+TURRETS = {name: fx(v["frame"]) for name, v in REF["main_turrets"].items() if not name.startswith("_")}
+BARBETTE_R = 5.2
+
+
+def in_barbette(x, z, margin=0.0):
+    return any(math.hypot(x + 0.5 - xc, z + 0.5 - 18) <= BARBETTE_R + margin for xc in TURRETS.values())
+
+
+# ----------------------------------------------------------------------------- hull
 def build_hull():
     for x in range(LX):
-        dy = deck_y(x)
-        for y in range(LY):
+        dy = DECK[x]
+        for y in range(bottom_y(x), dy + 1):
             for z in range(LZ):
                 if not in_hull(x, y, z):
                     continue
-                edge = any(not in_hull(x + a, y + b, z + c) for a, b, c in
-                           ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)))
                 if y == dy:
-                    side_edge = not in_hull(x, y, z + 1) or not in_hull(x, y, z - 1) or \
-                        not in_hull(x + 1, y, z) or not in_hull(x - 1, y, z)
-                    if side_edge:
+                    side = not in_hull(x, y, z + 1) or not in_hull(x, y, z - 1) or x == 0 or \
+                        not in_hull(x + 1, min(y, DECK[min(x + 1, LX - 1)]), z)
+                    if side:
                         G.set(x, y, z, HULL)
-                    elif x > 107 or x < 6:
-                        G.set(x, y, z, STEEL_DECK)
+                    elif x < 20 or 216 <= x <= 233:
+                        G.set(x, y, z, STEEL)
                     else:
                         G.set(x, y, z, TEAK)
-                elif edge:
-                    G.set(x, y, z, hull_colour(y))
+                    continue
+                edge = any(not in_hull(x + a, y + b, z + c) for a, b, c in
+                           ((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)))
+                if edge:
+                    G.set(x, y, z, RED if y <= WATER_TOP - 1 else BOOT if y <= WATER_TOP + 1 else HULL)
                 else:
                     G.set(x, y, z, AIR)
-    # inner bottom (tank top) and the middle-deck floor
-    for x in range(LX):
-        for z in range(LZ):
-            yb = bottom_y(x)
-            if G.get(x, yb + 1, z) == AIR:
-                G.set(x, yb + 1, z, FLOOR)          # tank top
-            if G.get(x, 5, z) == AIR and x > 8:
-                G.set(x, 5, z, FLOOR)               # middle deck
-    # scuttles (portholes) fore and aft of the armoured citadel
-    for x in list(range(6, 30, 2)) + list(range(96, 116, 2)):
-        for z in range(LZ):
-            for y in (6,):
-                if G.get(x, y, z) == HULL and (G.get(x, y, z + 1) == AIR or G.get(x, y, z - 1) == AIR):
-                    G.set(x, y, z, SCUTTLE)
-    # hawse pipes, anchors and stem anchor
-    for zs in (-1, 1):
-        x = 117
-        y = deck_y(x) - 1
-        zz = CZ + zs * int(half_width(x, y) + 0.35)
-        G.set(x, y, zz, BOOT)
-        G.set(x - 1, y - 1, zz, B("deepslate_tiles"))
-        G.set(x - 1, y - 2, zz, B("deepslate_tiles"))
-    G.set(124, deck_y(124) - 1, CZ, BOOT)
-    # rudders (twin) and three propellers
-    for z in (7, 11):
-        G.box(2, 3, 1, 4, z, z, RED)
-    for zc, xs in ((CZ, 6), (CZ - 4, 11), (CZ + 4, 11)):
-        yc = 2
-        G.set(xs, yc, zc, BRONZE)
-        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            G.set(xs, yc + a, zc + b, BRONZE_CUT)
-        G.box(xs + 1, xs + 6, yc, yc, zc, zc, B("iron_block"))     # shaft + bossing
-    # bilge keels
-    for z in (2, 16):
-        G.box(38, 88, 0, 0, z, z, RED)
-
-
-# ----------------------------------------------------------------------------- deck fittings
-def railings():
-    for x in range(LX):
-        dy = deck_y(x)
-        for z in range(LZ):
-            if G.get(x, dy, z) != HULL:
+    # false white bow wave painted on both sides (May 1941)
+    for x in range(203, 222):
+        for y in (10, 11, 12):
+            top = 12 - (abs(x - 212) > 6) - (abs(x - 212) > 8)
+            if y > top:
                 continue
-            if not in_hull(x, dy, z + 1) or not in_hull(x, dy, z - 1) or not in_hull(x + 1, dy, z):
-                if 6 <= x <= 122:
-                    G.set(x, dy + 1, z, BARS)
+            for z in range(LZ):
+                if G.get(x, y, z) == HULL and (not in_hull(x, y, z - 1) or not in_hull(x, y, z + 1)):
+                    G.set(x, y, z, WHITE)
+    # internal decks: inner bottom Y1, upper platform Y5, armour deck Y8, battery deck Y11 (+Y14 in the high bow)
+    for x in range(1, LX - 1):
+        floors = [1, 5, 8, 11] + ([14] if DECK[x] >= 17 else [])
+        for fy in floors:
+            if fy <= bottom_y(x) or fy >= DECK[x]:
+                continue
+            for z in range(LZ):
+                if G.get(x, fy, z) == AIR:
+                    G.set(x, fy, z, FLOOR if fy != 8 else B("gray_concrete"))
+    # portholes (scuttles) along the battery deck and zwischendeck outside the armour belt region
+    for x in range(4, 246, 3):
+        for y in (10, 13):
+            if 60 < x < 190 and y == 10:
+                continue
+            for z in range(LZ):
+                if G.get(x, y, z) == HULL and (G.get(x, y, z + 1) == AIR or G.get(x, y, z - 1) == AIR):
+                    G.set(x, y, z, PORTHOLE)
+    # stern appendages: three propellers, two rudders, shafts and skeg
+    props = [(20, 3, 0.0), (27, 3, -6.0), (27, 3, 6.0)]     # (x, y hub, offset)
+    for xp, yh, o in props:
+        for zc in ((zo(o - 0.5), zo(o + 0.5)) if o == 0.0 else (zo(o),)):
+            G.set(xp, yh, zc, BRONZE)
+        zc = 17.5 + o + (0 if o else 0)
+        for ang in (90, 210, 330):
+            for r in (1, 2):
+                a = math.radians(ang)
+                yy = rnd(yh + r * math.sin(a))
+                z_ = int(math.floor(18 + o + r * math.cos(a))) if o else int(math.floor(18 + r * math.cos(a) - 0.01))
+                G.set(xp, yy, z_, BRONZE_CUT)
+        # shaft + bossing forward to the hull
+        for x in range(xp + 1, xp + 12):
+            for zc in ((zo(o - 0.5), zo(o + 0.5)) if o == 0.0 else (zo(o),)):
+                if not in_hull(x, yh, zc):
+                    G.set(x, yh, zc, IRON)
+    for o in (-2.5, 2.5):
+        z = zo(o)
+        for x in range(13, 18):
+            for y in range(1, 7):
+                if not in_hull(x, y, z):
+                    G.set(x, y, z, RED)
+    # bilge keels
+    for x in range(70, 175):
+        for z in (zk(15, -1), zk(15, 1)):
+            if not in_hull(x, 1, z) and in_hull(x, 2, z):
+                G.set(x, 1, z, RED)
 
 
-def barbette(xc, ytop, r=2.7):
-    for x in range(int(xc - r) - 1, int(xc + r) + 2):
-        for z in range(LZ):
-            d = math.hypot(x - xc, z - CZ)
-            if d <= r:
-                for y in range(2, ytop + 1):
-                    if d > r - 1:
-                        G.set(x, y, z, DARK if y > deck_y(x) else B("gray_concrete"))
-                    elif y > 1:
-                        G.set(x, y, z, AIR)
-                # ammunition hoist down the centre
-            if d <= 0.5:
-                for y in range(2, ytop):
-                    G.set(x, y, z, B("iron_chain", pillar_axis="y"))
+# ----------------------------------------------------------------------------- below the armour deck
+TB = {}      # x -> lane index of the torpedo bulkhead
+KG = {}      # x -> True if a Kabelgang (cable alley) runs inboard of it
+INNER = {}   # x -> largest lane index of the inner rooms
 
 
-def main_turret(xc, base_y, fwd):
-    """38 cm SK C/34 twin turret (Drh LC/34). fwd=+1 guns toward the bow."""
-    barbette(xc, base_y - 1)
-    s = fwd
-    back, front = xc - 4 * s, xc + 4 * s
-    xs = sorted((back, front))
-    G.box(xs[0], xs[1], base_y, base_y + 2, 7, 11, HULL)            # house 10 m wide
-    G.box(xs[0], xs[1], base_y + 3, base_y + 3, 7, 11, DARK)        # roof
-    # sloped front plate
-    for z in range(7, 12):
-        G.set(front, base_y + 2, z, stairs("light_gray_concrete_stairs", W if s > 0 else E))
-        G.set(front, base_y + 3, z, AIR)
-    # rangefinder arms at the rear
-    for z in (6, 12):
-        G.box(back, back + s, base_y + 2, base_y + 2, z, z, DARK)
-    G.box(back + s, back + 2 * s, base_y + 3, base_y + 3, 5, 13, slab("gray_concrete_slab"))
-    # guns
-    for z in (8, 10):
-        for i in range(1, 8):
-            G.set(front + i * s, base_y + 1, z, wall_block())
-        G.set(front + s, base_y + 1, z, B("gray_concrete"))       # blast bag / mantlet
-    # crew access hatch on the roof rear
-    G.set(back + s, base_y + 3, CZ, B("iron_trapdoor", direction=0, open_bit=0, upside_down_bit=0))
+def citadel_layout():
+    for x in range(CIT0, CIT1 + 1):
+        hw5 = HW[x][5]
+        void = max(2.0, min(5.0, 2 + 3 * (hw5 - 11) / 7))
+        tb = int(math.floor(hw5 - void))
+        TB[x] = tb
+        KG[x] = hw5 >= 14.0
+        INNER[x] = tb - 4 if KG[x] else tb - 1
+        for y in range(2, 8):
+            for z in range(LZ):
+                k = kz(z)
+                if G.get(x, y, z) != AIR and G.get(x, y, z) != FLOOR:
+                    continue
+                if k == tb:
+                    G.set(x, y, z, TBULK)
+                elif k > tb:
+                    G.set(x, y, z, AIR if G.get(x, y, z) == AIR or y != 5 else AIR)   # side void (hidden)
+                elif KG[x] and k == tb - 3:
+                    G.set(x, y, z, INT_WALL)
+                elif KG[x] and tb - 3 < k < tb and y < 5:
+                    G.set(x, y, z, AIR)                                              # under the cable alley
+        # Kabelgang floor and its cable trays (outboard row at Y6) are added by the systems
 
 
-def sec_turret(xc, zc, fwd, base_y):
-    """15 cm SK C/28 twin turret (Drh L C/34)."""
-    s = fwd
-    G.box(xc - s, xc + 2 * s, base_y, base_y + 1, zc - 1, zc + 1, HULL)
-    G.box(xc - s, xc + 2 * s, base_y + 2, base_y + 2, zc - 1, zc + 1, slab("gray_concrete_slab"))
-    for z in (zc - 1, zc + 1):
-        for i in range(1, 4):
-            G.set(xc + 2 * s + i * s, base_y + 1, z, wall_block())
+def machinery_and_rooms():
+    """Inner spaces between the armour deck (Y8) and the inner bottom (Y1) inside the citadel."""
+    def clear_tall(x, kmax):
+        for y in range(2, 8):
+            for z in range(LZ):
+                if kz(z) <= kmax and G.get(x, y, z) in (FLOOR,):
+                    G.set(x, y, z, AIR)
+
+    def lwall(x, k, y0=2, y1=7):
+        for side in (-1, 1):
+            for y in range(y0, y1 + 1):
+                G.set(x, y, zk(k, side), INT_WALL)
+
+    for n in range(4, 21):
+        lo, hi = sec_range(n)
+        for x in range(lo, hi + 1):
+            inner = INNER.get(x, -1)
+            if inner < 2:
+                continue
+            third = max(1, inner // 3)
+            if n in (8, 10, 11, 12, 13, 14):          # machinery: two-deck-high rooms
+                if n == 14:
+                    # side rooms: turbo-generators; centre: aux boiler below, Kommandozentrale above (Y6-7)
+                    for y in range(2, 5):
+                        for z in range(LZ):
+                            if third + 1 < kz(z) <= inner and G.get(x, y, z) == AIR:
+                                pass
+                    clear_tall_sides = [z for z in range(LZ) if third + 1 < kz(z) <= inner]
+                    for y in range(2, 8):
+                        for z in clear_tall_sides:
+                            if G.get(x, y, z) == FLOOR:
+                                G.set(x, y, z, AIR)
+                    lwall(x, third + 1)
+                else:
+                    clear_tall(x, inner)
+                    if n in (8, 10, 11, 13):
+                        lwall(x, third + 1)
+            elif n in (5, 7, 17, 19):                 # magazines (shell room below, propellant above)
+                pass
+        # transverse bulkheads below the armour deck
+    for b in BULK:
+        if not (CIT0 <= b <= CIT1):
+            continue
+        for y in range(2, 8):
+            for z in range(LZ):
+                if kz(z) <= INNER.get(b, -1) + (3 if KG.get(b) else 0) and G.get(b, y, z) in (AIR, FLOOR):
+                    if y == 5 and KG.get(b) and INNER[b] < kz(z) <= INNER[b] + 3:
+                        G.set(b, y, z, FLOOR)
+                    else:
+                        G.set(b, y, z, INT_WALL)
+        # cable alley doors through each transverse bulkhead (Y6-7) on both sides
+        if KG.get(b):
+            for side in (-1, 1):
+                z = zk(TB[b] - 1, side)
+                facing = E
+                G.set(b, 6, z, door(facing, False))
+                G.set(b, 7, z, door(facing, True))
+    # machinery contents
+    furnish_machinery()
 
 
-def aa_mount(x, z, y, out):
-    """10.5 cm SK C/33 twin AA mount on an open platform with shield."""
-    G.set(x, y, z, B("polished_andesite"))
-    G.set(x, y + 1, z, slab("light_gray_concrete_slab"))
-    dx, dz = DVEC[out]
-    for i in (1, 2):
-        G.set(x + dx * i, y + 1, z + dz * i, wall_block())
+def furnish_machinery():
+    def rng(n):
+        return sec_range(n)
+
+    # boilers: 2 per room, 3 rooms abreast in XI and XIII
+    for n in (11, 13):
+        lo, hi = rng(n)
+        for x0 in (lo + 1, lo + 6):
+            for xc in range(x0, x0 + 3):
+                inner = INNER[xc]
+                third = max(1, inner // 3)
+                for zc_k, side in ((0, 0), ((third + 2 + inner) // 2, -1), ((third + 2 + inner) // 2, 1)):
+                    zs = [17, 18] if side == 0 else [zk(zc_k, side)]
+                    if side == 0:
+                        zs = [16, 17, 18, 19][:4]
+                    else:
+                        zs = [zk(zc_k - 1, side), zk(zc_k, side), zk(zc_k + 1, side)]
+                    for z in zs:
+                        for y in range(2, 6):
+                            G.set(xc, y, z, B("gray_concrete") if y < 5 else HULL)
+                        G.set(xc, 6, z, B("iron_block"))
+                    if xc == x0 + 1:
+                        G.set(xc, 2, zs[0], B("blackstone"))
+                        G.set(xc, 3, zs[0], B("red_stained_glass"))
+    # turbines: centre set in VIII, wing sets in X
+    for n, sides in ((8, (0,)), (10, (-1, 1))):
+        lo, hi = rng(n)
+        for side in sides:
+            for x in range(lo + 1, hi):
+                inner = INNER[x]
+                third = max(1, inner // 3)
+                zs = [17, 18] if side == 0 else [zk((third + 2 + inner) // 2, side)]
+                for z in zs:
+                    G.set(x, 2, z, IRON)
+                    G.set(x, 3, z, IRON if x < hi - 2 else BRONZE)
+                    if lo + 2 < x < hi - 3:
+                        G.set(x, 4, z, slab("light_gray_concrete_slab"))
+                for z in ([16, 19] if side == 0 else []):
+                    G.set(x, 2, z, B("iron_block") if (x - lo) % 3 == 0 else AIR)
+    # diesel generators (E-Werk 1 starboard, 2 port) in VIII outer rooms; turbo-generators in XIV outer rooms
+    for n in (8, 14):
+        lo, hi = rng(n)
+        for x in range(lo + 1, hi, 3):
+            inner = INNER[x]
+            third = max(1, inner // 3)
+            for side in (-1, 1):
+                kc = (third + 2 + inner) // 2
+                for z in (zk(kc, side), zk(kc + 1, side)):
+                    G.set(x, 2, z, B("iron_block"))
+                    G.set(x, 3, z, B("iron_block") if n == 8 else BRONZE)
+                    G.set(x + 1, 2, z, B("gray_concrete"))
+    # propeller shafts from the turbines aft to the stern tubes (shaft alleys on the inner bottom)
+    for xs, o in ((rng(8)[0], 0.0), (rng(10)[0], -6.0), (rng(10)[0], 6.0)):
+        for x in range(30, xs):
+            for z in ((17, 18) if o == 0.0 else (zo(o),)):
+                if G.get(x, 2, z) in (AIR, FLOOR):
+                    G.set(x, 2, z, IRON)
 
 
-def director(x, z, y):
-    """SL-8 stabilised AA director (the domed 'Wackeltopf')."""
-    G.set(x, y, z, wall_block())
-    for a in (-1, 0, 1):
-        for c in (-1, 0, 1):
-            G.set(x + a, y + 1, z + c, HULL)
-            G.set(x + a, y + 2, z + c, HULL if (a == 0 or c == 0) else AIR)
-    G.set(x, y + 3, z, slab())
-    G.set(x + 1, y + 2, z, B("black_concrete"))      # rangefinder port
+def magazines():
+    """38 cm magazines: shell rooms (Y2-4) and propellant rooms (Y6-7) around each barbette."""
+    for name, xc in TURRETS.items():
+        for x in range(rnd(xc) - 8, rnd(xc) + 9):
+            if x in BULK:
+                continue
+            inner = INNER.get(x, 4)
+            for z in range(LZ):
+                k = kz(z)
+                if k > inner or in_barbette(x, z, 0.6):
+                    continue
+                if (x + z) % 2 == 0 and k >= inner - 1:
+                    G.set(x, 2, z, B("polished_andesite_slab", **{"minecraft:vertical_half": "bottom"}))
+                    G.set(x, 3, z, B("yellow_terracotta") if (x // 2) % 2 else B("light_blue_terracotta"))  # HE / AP shells
+                if k >= inner - 1 and x % 2 == 0:
+                    G.set(x, 6, z, B("waxed_cut_copper"))             # brass cartridge racks
+    # turret barbettes (ring from the inner bottom to the turret floor) are built in main_turret()
 
 
-def boat(x0, z, y, length=5):
-    for x in range(x0, x0 + length):
-        G.set(x, y, z, B("spruce_planks") if x in (x0, x0 + length - 1) else B("spruce_slab", **{"minecraft:vertical_half": "bottom"}))
-        G.set(x, y - 1, z, HULL)
+# ----------------------------------------------------------------------------- crew decks
+CORR_K = (6, 7)          # side corridors: lanes 6 (inner) and 7 (outer, carries the lighting line)
 
 
-def arado(x0, y, z0, nose):
-    """Arado Ar 196 floatplane (2 per ship on 24 May 1941 were embarked; 4 carried)."""
-    L, Wd = 6, 7          # length along nose axis, wing span
-    dx, dz = DVEC[nose]
-    px, pz = abs(dz), abs(dx)          # wing axis, perpendicular to the nose
-    fus = B("green_concrete")
-    for i in range(L):
-        x, z = x0 + dx * i, z0 + dz * i
-        G.set(x, y + 1, z, fus)
-        if i == L - 1:
-            G.set(x, y + 1, z, B("black_concrete"))             # BMW 132 engine cowling
-            G.set(x + dx, y + 1, z + dz, B("iron_trapdoor", direction=0, open_bit=1, upside_down_bit=0))
-        if i == 0:
-            G.set(x, y + 2, z, fus)                            # fin
-            for w in (-1, 1):
-                G.set(x + px * w, y + 1, z + pz * w, slab("green_concrete_slab"))
-        if i == 3:
-            G.set(x, y + 2, z, B("glass_pane"))                # canopy
-        if i in (3, 4):
-            for w in range(-(Wd // 2), Wd // 2 + 1):
-                if w:
-                    G.set(x + px * w, y + 1, z + pz * w, slab("green_concrete_slab", top=True))
-        if 2 <= i <= 5:                                          # twin floats
-            for w in (-1, 1):
-                G.set(x + px * w * 2, y - 1, z + pz * w * 2, B("light_blue_concrete"))
-            if i in (3, 4):
-                for w in (-1, 1):
-                    G.set(x + px * w * 2, y, z + pz * w * 2, wall_block())
+def side_corridors(x, y):
+    return hull_k(x, y) >= 10
 
 
-def mast(x, z, y0, y1):
-    for y in range(y0, y1 + 1):
-        G.set(x, y, z, wall_block())
+def crew_decks():
+    """Zwischendeck (Y9-10) and battery deck (Y12-13): side corridors, messes outboard, services inboard."""
+    for x in range(2, LX - 2):
+        for fy in (8, 11):
+            y0, y1 = fy + 1, fy + 2
+            if y1 >= DECK[x] or fy <= bottom_y(x):
+                continue
+            top = DECK[x] - 1 if fy == 11 else 10
+            hk = hull_k(x, y0)
+            if hk < 2:
+                continue
+            if side_corridors(x, y0):
+                for side in (-1, 1):
+                    for y in range(y0, top + 1):
+                        for k in (5, 8):
+                            if G.get(x, y, zk(k, side)) == AIR:
+                                G.set(x, y, zk(k, side), INT_WALL)
+            else:
+                for side in (-1, 1):
+                    for y in range(y0, top + 1):
+                        if hk >= 3 and G.get(x, y, zk(1, side)) == AIR:
+                            G.set(x, y, zk(1, side), INT_WALL)
+    # transverse bulkheads above the armour deck with watertight doors in the corridors
+    for b in BULK:
+        for fy in (8, 11):
+            y0 = fy + 1
+            top = DECK[b] - 1 if fy == 11 else 10
+            if y0 > top or fy <= bottom_y(b) or hull_k(b, y0) < 2:
+                continue
+            for y in range(y0, top + 1):
+                for z in range(LZ):
+                    if G.get(b, y, z) in (AIR, INT_WALL) and in_hull(b, y, z):
+                        G.set(b, y, z, INT_WALL)
+            if side_corridors(b, y0):
+                for side in (-1, 1):
+                    iron_doorway(b, y0, zk(6, side), "x")
+            else:
+                iron_doorway(b, y0, 17, "x")
+                G.set(b, y0, 18, AIR)
+                G.set(b, y0 + 1, 18, AIR)
+    # doorways from the corridors into messes (outboard) and service rooms (inboard), one pair per section
+    for n in range(1, 23):
+        lo, hi = sec_range(n)
+        xm = (lo + hi) // 2
+        for fy in (8, 11):
+            y0 = fy + 1
+            if y0 >= DECK[xm] or fy <= bottom_y(xm) or not side_corridors(xm, y0):
+                continue
+            for side in (-1, 1):
+                for k in (5, 8):
+                    z = zk(k, side)
+                    if in_barbette(xm, z):
+                        continue
+                    G.set(xm, y0, z, AIR)
+                    G.set(xm, y0 + 1, z, AIR)
+    furnish_crew()
 
 
-def crane(x, z, y0, inboard):
-    """Boat/aircraft crane: king post and luffing jib."""
-    for y in range(y0, y0 + 5):
-        G.set(x, y, z, B("gray_concrete"))
-    for i in range(1, 6):
-        G.set(x - i, y0 + 4 + (i + 1) // 2, z, wall_block())
-    G.set(x - 5, y0 + 6, z, wall_block())
-    for y in range(y0 + 2, y0 + 7):
-        G.set(x - 6, y, z, B("iron_chain", pillar_axis="y"))
+def furnish_crew():
+    for x in range(3, LX - 3):
+        if x in BULK:
+            continue
+        for fy in (8, 11):
+            y0 = fy + 1
+            top = DECK[x] - 1 if fy == 11 else 10
+            if y0 >= DECK[x] or fy <= bottom_y(x):
+                continue
+            hk = hull_k(x, y0)
+            if hk < 10:
+                continue
+            for side in (-1, 1):
+                # messes outboard of the corridor: bunks against the hull, mess tables and benches
+                zb = zk(hk, side)
+                if G.get(x, y0, zb) == AIR and x % 2 == 0:
+                    G.set(x, y0, zb, B("white_wool"))
+                    G.set(x, y0 + 1, zb, slab("spruce_slab", top=True))
+                kt = (9 + hk) // 2
+                if hk >= 12 and x % 5 in (1, 2, 3):
+                    zt = zk(kt, side)
+                    if G.get(x, y0, zt) == AIR:
+                        G.set(x, y0, zt, B("spruce_planks"))
+                        for kk in (kt - 1, kt + 1):
+                            zz = zk(kk, side)
+                            if G.get(x, y0, zz) == AIR:
+                                G.set(x, y0, zz, stairs("spruce_stairs", S if zz > zt else N))
+                # lighting: lanterns under the deckhead in messes; corridor lanterns on the Zwischendeck only
+                if x % 6 == 3 and G.get(x, top, zk(10, side)) == AIR:
+                    G.set(x, top, zk(10, side), LANTERN)
+                if fy == 8 and x % 6 == 0 and G.get(x, top, zk(6, side)) == AIR:
+                    G.set(x, top, zk(6, side), LANTERN)
+            # inboard service band: lanterns
+            if x % 8 == 4 and G.get(x, top, 17) == AIR:
+                G.set(x, top, 17, LANTERN)
 
 
-# ----------------------------------------------------------------------------- superstructure
-def ladder_run(x, z, y0, y1, support):
-    """Ladder from y0..y1 at (x,z), wall on the `support` side (forced solid)."""
-    dx, dz = DVEC[support]
-    for y in range(y0, y1 + 1):
-        if G.get(x + dx, y, z + dz) in (None, AIR):
-            G.set(x + dx, y, z + dz, SUP)
-        G.set(x, y, z, ladder(support))
+SERVICE_ROOMS = {  # section -> label for the inboard rooms on the battery deck (signs are placed by the script)
+    3: "STORES", 4: "PETTY OFFICERS", 8: "GALLEY", 9: "BAKERY", 10: "CANTEEN", 15: "SICK BAY",
+    16: "WORKSHOPS", 18: "WIRELESS OFFICE", 20: "LAUNDRY", 21: "STORES",
+}
 
 
-def iron_doorway(x, y, z, axis, label=None):
+# ----------------------------------------------------------------------------- access
+def iron_doorway(x, y, z, axis):
     """2-high iron door with a button on each side. axis = direction you walk through ('x' or 'z')."""
     facing = E if axis == "x" else S
     G.set(x, y, z, door(facing, False))
     G.set(x, y + 1, z, door(facing, True))
     if axis == "x":
-        # wall runs along z; buttons on the block beside the door, both faces
-        for side, sup in ((-1, E), (1, W)):
-            G.set(x + side, y + 1, z + 1, button(sup))
-            if G.get(x, y + 1, z + 1) in (None, AIR):
-                G.set(x, y + 1, z + 1, SUP)
+        zb = z + 1 if kz(z + 1) != kz(z) or z + 1 < LZ else z - 1
+        G.set(x, y + 1, zb, INT_WALL if G.get(x, y + 1, zb) in (None, AIR) else G.get(x, y + 1, zb))
+        G.set(x - 1, y + 1, zb, button(E))
+        G.set(x + 1, y + 1, zb, button(W))
     else:
-        for side, sup in ((-1, S), (1, N)):
-            G.set(x + 1, y + 1, z + side, button(sup))
-            if G.get(x + 1, y + 1, z) in (None, AIR):
-                G.set(x + 1, y + 1, z, SUP)
+        G.set(x + 1, y + 1, z, INT_WALL if G.get(x + 1, y + 1, z) in (None, AIR) else G.get(x + 1, y + 1, z))
+        G.set(x + 1, y + 1, z - 1, button(S))
+        G.set(x + 1, y + 1, z + 1, button(N))
 
 
-def windows_row(x0, x1, y, z):
-    for x in range(x0, x1 + 1):
-        G.set(x, y, z, GLASS)
+def ladder_run(x, z, y0, y1, support):
+    """Ladder from y0..y1 at (x,z) with the wall on the `support` side (forced solid)."""
+    dx, dz = DVEC[support]
+    for y in range(y0, y1 + 1):
+        b = G.get(x + dx, y, z + dz)
+        if b in (None, AIR) or rs.name_of(b) in ("ladder",):
+            G.set(x + dx, y, z + dz, SUP if y > DECK[min(max(x, 0), LX - 1)] else INT_WALL)
+        G.set(x, y, z, ladder(support))
 
 
-def build_forecastle_fittings():
-    # breakwater ahead of turret Anton
-    for z in range(3, 16):
-        x = 108 - abs(z - CZ) // 2
-        G.set(x, deck_y(x) + 1, z, HULL)
-    # anchor windlass / capstans and cable
-    for z in (5, 13):
-        G.set(115, deck_y(115) + 1, z, B("gray_concrete"))
-        for x in range(116, 118):
-            G.set(x, deck_y(x) + 1, z, B("iron_chain", pillar_axis="x"))
-    G.set(121, deck_y(121) + 1, CZ, B("gray_concrete"))
-    # jack staff
-    mast(125, CZ, deck_y(125) + 1, deck_y(125) + 4)
-    # bollards / fairleads along the forecastle and quarterdeck
-    for x in (12, 20, 112, 104):
-        for z in (2, 16):
-            G.set(x, deck_y(x) + 1, z, B("gray_concrete"))
-    # ensign staff aft (no flag modelled)
-    mast(1, CZ, deck_y(1) + 1, deck_y(1) + 4)
-
-
-def build_forward_superstructure():
-    # Level 1 deckhouse (01 level): continuous from X 38 to 89, Z 4..14, rooms Y 9..11, roof 12 = boat deck
-    G.shell(38, 89, 8, 12, 4, 14, SUP, floor=TEAK, roof=SUP)
-    # armoured conning tower ahead of the bridge
-    for x in range(86, 92):
-        for z in range(5, 14):
-            if math.hypot((x - 88.5) / 1.4, z - CZ) <= 3.3:
-                for y in range(9, 15):
-                    G.set(x, y, z, B("gray_concrete"))
-    G.box(87, 90, 13, 13, 8, 10, B("black_concrete"))          # vision slits
-    G.box(88, 89, 15, 15, 6, 12, slab("gray_concrete_slab"))    # CT rangefinder hood
-    G.box(86, 90, 15, 15, 9, 9, DARK)
-    # Level 2: chart room (X 73..77) + navigating bridge (X 79..84); floor 12, roof 16
-    G.shell(72, 85, 12, 16, 5, 13, SUP, floor=SUP, roof=SUP)
-    for z in range(6, 13):
-        G.set(85, 14, z, GLASS)
-    windows_row(79, 84, 14, 5)
-    windows_row(79, 84, 14, 13)
-    windows_row(73, 76, 14, 5)
-    windows_row(73, 76, 14, 13)
-    # open bridge wings (cantilevered past the deckhouse) Z 1..3 and 15..17
-    for z in list(range(1, 4)) + list(range(15, 18)):
-        for x in range(79, 85):
-            G.set(x, 12, z, SUP)
-        G.set(78, 13, z, BARS)
-        G.set(85, 13, z, BARS)
-    for x in (79, 80, 84):             # outer rail; X81..83 hold the side light and its lens glass
-        G.set(x, 13, 1, BARS)
-        G.set(x, 13, 17, BARS)
-    # foretop tower on the bridge roof: X 74..79, Z 6..12, Y 17..19, roof 20
-    G.shell(74, 79, 16, 20, 6, 12, SUP, roof=SUP)
-    windows_row(75, 78, 18, 6)
-    windows_row(75, 78, 18, 12)
-    for z in range(7, 12):
-        G.set(79, 18, z, GLASS)
-    # 10.5 m main fire-control rangefinder with the FuMO 23 radar mattress on its face
-    G.box(75, 77, 21, 22, 8, 11, DARK)
-    G.box(76, 76, 22, 22, 3, 15, DARK)
-    G.box(78, 78, 21, 22, 8, 11, BARS)
-    G.set(77, 20, 7, hatch())
-    # foremast on the aft side of the tower, with yard and steaming light
-    mast(74, CZ, 21, 27)
-    for z in range(6, 13):
-        G.set(74, 25, z, wall_block())
-    G.set(74, 28, CZ, B("sea_lantern"))
-    # SL-8 AA directors abreast the tower on cantilevered platforms
-    for zz in (3, 15):
-        G.box(75, 77, 16, 16, zz - 1, zz + 1, slab("gray_concrete_slab", top=True))
-        director(76, zz, 17)
-
-
-def build_funnel_and_hangar():
-    d = 12  # boat deck plate (roof of level 1)
-    # funnel X 62..70 (centre 66), Z 6..12, Y 13..18, cap 19
-    for x in range(61, 72):
-        for z in range(5, 14):
-            if ((x - 66) / 4.3) ** 2 + ((z - CZ) / 3.4) ** 2 <= 1.0:
-                inner = ((x - 66) / 3.3) ** 2 + ((z - CZ) / 2.4) ** 2 <= 1.0
-                for y in range(d + 1, 19):
-                    if inner:
-                        G.set(x, y, z, B("black_concrete") if y >= 17 else AIR)
-                    else:
-                        G.set(x, y, z, DARK if y == 18 else SUP)
-                G.set(x, 19, z, AIR if inner else slab("gray_concrete_slab"))
-    # searchlight platform around the funnel (floor Y15), lamps/levers added in redstone()
-    for x in range(61, 72):
-        for z in range(5, 14):
-            if ((x - 66) / 4.3) ** 2 + ((z - CZ) / 3.4) ** 2 > 1.0:
-                G.set(x, 15, z, slab("gray_concrete_slab", top=True))
-    ladder_run(71, CZ, 13, 15, W)
-    # main hangar under the mainmast: X 44..52, Z 5..13, floor 12, roof 16
-    G.shell(44, 52, 12, 16, 5, 13, SUP, floor=SUP, roof=SUP)
-    # forward hangar doors: two iron doors either side of a control pillar
-    G.set(52, 13, 8, door(E, False)); G.set(52, 14, 8, door(E, True))
-    G.set(52, 13, 10, door(E, False, 1)); G.set(52, 14, 10, door(E, True, 1))
-    G.set(52, 13, 9, SUP)
-    G.set(53, 13, 9, lever_wall(W))
-    G.set(51, 13, 9, lever_wall(E))
-    sign(53, 14, 9, W, "HANGAR\nDOORS\nlever below")
-    # cross-deck catapult X 55..56 spanning the beam at boat-deck level
-    for z in range(1, 18):
-        G.set(55, 13, z, slab("smooth_stone_slab"))
-        G.set(56, 13, z, slab("smooth_stone_slab"))
-    for z in (1, 2, 3, 15, 16, 17):
-        G.set(55, 12, z, B("gray_concrete"))
-        G.set(56, 12, z, B("gray_concrete"))
-    arado(56, 15, 6, S)           # on the catapult, nose to starboard
-    arado(45, 14, CZ, E)          # stowed in the hangar
-    # mainmast with yards, standing on the hangar roof
-    mast(48, CZ, 17, 27)
-    for z in range(5, 14):
-        G.set(48, 24, z, wall_block())
-    for z in range(7, 12):
-        G.set(48, 26, z, wall_block())
-    G.set(48, 28, CZ, B("sea_lantern"))
-    # boats and boat cranes beside the funnel, 10.5 cm AA mounts and directors
-    for z in (4, 14):
-        boat(63, z, 14)
-        crane(62, z, 13, W)
-    for x in (46, 50):
-        aa_mount(x, 4, 13, N)
-        aa_mount(x, 14, 13, S)
-    aa_mount(71, 4, 13, N)
-    aa_mount(71, 14, 13, S)
-    director(46, 7, 17)
-    director(46, 11, 17)
-    # access from the main deck to the boat deck (outboard ladders on the deckhouse)
-    ladder_run(60, 3, 9, 12, S)
-    ladder_run(60, 15, 9, 12, N)
-
-
-def build_aft_superstructure():
-    G.shell(38, 43, 12, 16, 5, 13, SUP, floor=SUP, roof=SUP)
-    windows_row(39, 42, 14, 5)
-    windows_row(39, 42, 14, 13)
-    G.box(41, 41, 17, 17, 4, 14, DARK)          # aft 10.5 m rangefinder arms
-    G.box(40, 42, 17, 18, 8, 10, DARK)          # aft command post hood
-    G.set(43, 17, 6, LAMP); G.set(43, 17, 12, LAMP)     # aft searchlights (static)
-    ladder_run(39, CZ, 9, 16, W)                # inside: main deck level -> aft roof
-
-
-# ----------------------------------------------------------------------------- interior
-TRANSVERSE = [8, 19, 29, 38, 47, 62, 81, 90, 99, 108]   # watertight bulkheads (X)
-
-
-def interior():
-    # --- middle deck (Y6..7): side passages inboard of the plating, rooms on the centreline
-    for x in range(9, 117):
-        ihw = interior_hw(x, 6)
-        if ihw < 5:
-            continue
-        for z in range(LZ):
-            dz = abs(z - CZ)
-            if dz == ihw - 2:          # longitudinal bulkhead between passage and rooms
-                for y in (6, 7):
-                    if G.get(x, y, z) == AIR:
-                        G.set(x, y, z, INT_WALL)
-        if x in TRANSVERSE:
-            for z in range(LZ):
-                if abs(z - CZ) < ihw - 2:
-                    for y in (6, 7):
-                        if G.get(x, y, z) == AIR:
-                            G.set(x, y, z, INT_WALL)
-    # doorways from the passages into each compartment
-    for a, b in zip(TRANSVERSE, TRANSVERSE[1:] + [117]):
-        xm = (a + b) // 2
-        ihw = interior_hw(xm, 6)
-        if ihw < 5:
-            continue
-        for zs in (-1, 1):
-            z = CZ + zs * (ihw - 2)
-            G.set(xm, 6, z, AIR)
-            G.set(xm, 7, z, AIR)
-    # --- lower deck (Y2..4): transverse bulkheads
-    for x in TRANSVERSE:
-        for z in range(LZ):
-            for y in (2, 3, 4):
-                if G.get(x, y, z) == AIR:
-                    G.set(x, y, z, INT_WALL)
-        # watertight door on the centreline (machinery spaces are entered by ladder instead)
-        if G.get(x, 2, CZ) == INT_WALL and x not in (47, 62):
-            G.set(x, 2, CZ, AIR); G.set(x, 3, CZ, AIR)
-
-    # --- engine rooms X 48..61 : open over two decks (Y2..7), three turbine rooms
-    for x in range(48, 62):
-        for z in range(LZ):
-            if G.get(x, 5, z) == FLOOR and 4 <= z <= 14:
-                G.set(x, 5, z, AIR)
-    for zc, label in ((5, "PORT"), (CZ, "CENTRE"), (13, "STBD")):
-        G.box(50, 59, 2, 3, zc, zc, IRON)                       # turbine casing
-        G.box(51, 58, 4, 4, zc, zc, slab("light_gray_concrete_slab"))
-        G.box(50, 50, 2, 4, zc, zc, BRONZE)                     # reduction gear
-        G.box(48, 49, 2, 2, zc, zc, B("iron_block"))            # shaft going aft
-    for z in (7, 11):                                           # longitudinal bulkheads with walkways
-        for x in range(48, 62):
-            G.set(x, 2, z, B("iron_bars"))
-            G.set(x, 5, z, slab("smooth_stone_slab", top=True))
-    # --- boiler rooms X 63..80: 12 Wagner high-pressure boilers in 6 rooms
-    for x in range(63, 81):
-        for z in range(LZ):
-            if G.get(x, 5, z) == FLOOR and 4 <= z <= 14:
-                G.set(x, 5, z, AIR)
-    for xb in (64, 70, 76):
-        for zb in (5, 12):
-            G.box(xb, xb + 2, 2, 5, zb, zb + 1, B("gray_concrete"))
-            G.box(xb, xb + 2, 6, 6, zb, zb + 1, B("light_gray_concrete"))
-            G.set(xb + 1, 2, zb + (1 if zb < CZ else 0) + (0 if zb < CZ else -1), B("black_concrete"))
-            G.set(xb + 1, 3, zb + (1 if zb < CZ else 0) + (0 if zb < CZ else -1), B("red_stained_glass"))
-    # ladders from the middle-deck passage doorways down into the engine and boiler rooms
-    for xl in (54, 71):
-        ladder_run(xl, 4, 2, 5, N)
-        ladder_run(xl, 14, 2, 5, S)
-    for x in range(63, 81):       # stoking flat walkway
-        G.set(x, 5, CZ, slab("smooth_stone_slab", top=True))
-    # --- electrical plant X 39..46 (lower): diesel / turbo generators
-    for xg in (40, 44):
-        for zg in (4, 14):
-            G.box(xg, xg + 1, 2, 3, zg - 1, zg + 1, B("iron_block"))
-            G.set(xg, 4, zg, B("gray_concrete"))
-    # --- steering gear X 1..7
-    for z in (7, 11):
-        G.box(3, 5, 5, 5, z, z, B("iron_block"))
-        G.set(4, 6, z, B("grindstone", attachment="standing", direction=0))
-    # --- magazines around barbettes (lower deck): shell racks
-    for xc in (25, 33, 94, 102):
-        for dx in (-4, 4):
-            for z in range(4, 15):
-                if G.get(xc + dx, 2, z) == AIR:
-                    G.set(xc + dx, 2, z, B("andesite_wall"))
-    # --- crew accommodation: bunks (wool + slab frames) and mess tables in middle-deck rooms
-    for a, b in zip(TRANSVERSE, TRANSVERSE[1:]):
-        if a in (47, 62):         # machinery spaces
-            continue
-        for x in range(a + 1, b):
-            ihw = interior_hw(x, 6)
-            for z in range(LZ):
-                dz = abs(z - CZ)
-                if G.get(x, 6, z) != AIR or dz >= ihw - 2:
-                    continue
-                if any(math.hypot(x - xc, z - CZ) <= 3.7 for xc in (25, 33, 94, 102)):
-                    continue
-                if dz == ihw - 3 and x % 2 == 0:
-                    G.set(x, 6, z, B("white_wool"))                 # lower bunk
-                    G.set(x, 7, z, slab("spruce_slab", top=True))   # upper bunk frame
-                elif dz == 1 and x % 4 == 1:
-                    G.set(x, 6, z, B("spruce_planks"))              # mess table
-
-
-def ladders_and_hatches():
-    """Companionways from the main deck down through both decks."""
-    for x in (14, 34, 88, 104):
-        ihw = interior_hw(x, 6)
-        for zs in (-1, 1):
-            z = CZ + zs * (ihw - 1)            # inner lane of the side passage
-            wall = S if zs < 0 else N          # against the longitudinal bulkhead
-            wz = z + (1 if zs < 0 else -1)
-            G.set(x, deck_y(x), z, hatch())
-            G.set(x, deck_y(x) + 1, z, AIR)
-            for y in range(6, deck_y(x)):
-                G.set(x, y, z, ladder(wall))
-                if G.get(x, y, wz) in (None, AIR):
-                    G.set(x, y, wz, INT_WALL)
-            # through the middle-deck floor down to the lower deck
-            for y in range(2, 6):
-                G.set(x + 1, y, z, ladder(wall))
-                if G.get(x + 1, y, wz) in (None, AIR):
-                    G.set(x + 1, y, wz, INT_WALL)
-    # deckhouse doors from the main deck (port + stbd)
-    for z in (4, 14):
-        iron_doorway(74, 9, z, "z")
-        iron_doorway(41, 9, z, "z")
-    # level 1 interior partitions with centre doorways
-    for x in (45, 58, 76):
-        for z in range(5, 14):
-            for y in (9, 10, 11):
-                G.set(x, y, z, INT_WALL)
-        G.set(x, 9, CZ, AIR); G.set(x, 10, CZ, AIR)
-    # level 1 -> chart room (through the boat deck), chart room -> foretop
-    ladder_run(73, 6, 9, 12, N)
-    ladder_run(77, 7, 13, 19, N)
-    G.set(77, 16, 7, ladder(N))
-    # level 2: partition chart room (aft) / bridge (fwd), door in from the boat deck
-    for z in range(6, 13):
-        for y in (13, 14, 15):
-            G.set(78, y, z, INT_WALL)
-    G.set(78, 13, 6, AIR); G.set(78, 14, 6, AIR)
-    iron_doorway(72, 13, 11, "x")
-    # bridge side doors onto the wings
-    for z in (5, 13):
-        G.set(80, 13, z, AIR); G.set(80, 14, z, AIR)
-
-
-# ----------------------------------------------------------------------------- redstone
-def lamp_strip(x0, z, lever_support, length=12, floor_y=5):
-    """Lever + dust over a row of floor lamps (one lighting circuit, <=12 lamps).
-    The lever sits at floor level beside the first dust, so it powers the line directly."""
-    G.set(x0, floor_y + 1, z, lever_wall(lever_support))
-    for i in range(1, length + 1):
-        x = x0 + i
-        if G.get(x, floor_y + 1, z) not in (AIR, None) or G.get(x, floor_y, z) in (None, AIR):
+def companionways():
+    """Ladder wells from the upper deck down to the Zwischendeck (and to the platform deck inside the citadel)."""
+    for n in range(2, 23):
+        lo, hi = sec_range(n)
+        for x in (lo + 1, hi - 1):
+            if in_barbette(x, zk(4, -1), 0.8) or in_barbette(x, zk(4, 1), 0.8):
+                continue
+            if not side_corridors(x, 12) or not side_corridors(x, 9):
+                continue
+            for side in (-1, 1):
+                z = zk(4, side)
+                sup_side = S if side < 0 else N     # wall on the inboard side (lane 3)
+                bottom = 6 if (CIT0 <= x <= CIT1 and INNER.get(x, 0) >= 5 and not in_barbette(x, z, 1.0)) else 9
+                top = DECK[x]
+                ladder_run(x, z, bottom, top, sup_side)
+                # opening from the ladder well into the corridor (lane 5 wall) on each deck
+                for y0 in (9, 12):
+                    G.set(x, y0, zk(5, side), AIR)
+                    G.set(x, y0 + 1, zk(5, side), AIR)
             break
-        G.set(x, floor_y, z, LAMP)
-        G.set(x, floor_y + 1, z, WIRE)
 
 
-def redstone():
-    # 1) Middle-deck lighting: one switched circuit per 14-block section on each side passage.
-    #    Pattern per section: lever, 12 x (dust on lamp), one empty cell (isolates the next lever).
-    for zs in (-1, 1):
-        x = 16
-        while x < 100:
-            ihw = interior_hw(x, 6)
-            if ihw >= 5:
-                z = CZ + zs * ihw
-                wall = N if zs < 0 else S
-                if G.get(x, 6, z) == AIR:
-                    lamp_strip(x, z, wall)
-                    sign(x, 7, z, wall, "LIGHTS\n%s passage\nX%d-%d" % ("PORT" if zs < 0 else "STBD", x + 1, x + 12))
-            x += 14
-    # 2) Bridge: navigation lights, port red (Z1) and starboard green (Z17), one lever on the binnacle
-    xb = 82
-    G.set(xb, 13, CZ, B("gray_concrete"))           # binnacle / console
-    G.set(xb, 14, CZ, lever_floor("north_south"))
-    sign(xb + 1, 13, CZ, W, "NAV LIGHTS\nlever on\nbinnacle")
-    for z in list(range(2, CZ)) + list(range(CZ + 1, 17)):
-        G.set(xb, 13, z, WIRE)                      # cable passes through the wheelhouse walls at Z5/Z13
-    for z, glass in ((1, "red_stained_glass"), (17, "green_stained_glass")):
-        G.set(xb, 13, z, LAMP)
-        G.set(xb, 14, z, B(glass))
-        G.set(xb + 1, 13, z, B(glass))
-        G.set(xb - 1, 13, z, B(glass))
-    G.set(84, 13, CZ, B("gray_concrete"))           # helm stand
-    # 3) Funnel searchlights: one lever per side, each lights the two lamps on its side
-    for zs in (-1, 1):
-        zl = CZ + zs * 4
-        G.set(66, 16, zl, lever_floor("east_west"))
-        sign(66, 17, zl, S if zs < 0 else N, "SEARCH-\nLIGHTS\n" + ("PORT" if zs < 0 else "STBD"))
-        for x in range(62, 71):
-            if x != 66:
-                G.set(x, 16, zl, WIRE)
-        for x in (61, 71):
-            G.set(x, 16, zl, LAMP)
-            G.set(x, 17, zl, slab("gray_concrete_slab"))
-    # 4) Central electrical control panel - command room (level 1, X 77..85)
-    G.box(77, 77, 9, 11, 5, 13, B("gray_concrete"))      # panel board on the aft bulkhead
-    G.set(77, 9, CZ, B("gray_concrete")); G.set(77, 10, CZ, B("gray_concrete"))
-    G.set(76, 9, CZ, INT_WALL); G.set(76, 10, CZ, INT_WALL)
-    G.set(76, 9, 12, AIR); G.set(76, 10, 12, AIR)      # move the doorway beside the panel
-    G.set(77, 9, 12, AIR); G.set(77, 10, 12, AIR)
-    for z, text in ((6, "LIGHTS\nPORT SIDE"), (CZ, "MAIN\nLIGHTING"), (11, "LIGHTS\nSTBD SIDE")):
-        G.set(78, 9, z, lever_wall(W))
-        sign(78, 10, z, W, text)
-        for x in range(79, 86):
-            G.set(x, 8, z, LAMP)
-            G.set(x, 9, z, WIRE)
-    # 5) Engine-room telegraph / shaft indicator console (centre turbine room, forward end)
-    for z, text in ((8, "PORT\nSHAFT"), (CZ, "CENTRE\nSHAFT"), (10, "STBD\nSHAFT")):
-        G.set(61, 2, z, B("gray_concrete"))
-        G.set(61, 3, z, LAMP)
-        G.set(61, 4, z, B("gray_concrete"))
-        G.set(60, 2, z, lever_wall(E))
-        sign(60, 4, z, E, text)
-        G.set(60, 3, z, AIR)
-    # 6) Alarm stations: note block + button (placed by the script, they need block entities)
-    NOTEBLOCKS.extend([
-        {"x": 80, "y": 13, "z": 11, "button": {"x": 79, "y": 13, "z": 11, "facing": FACE_INT[W]}, "under": "iron_block"},
-        {"x": 49, "y": 2, "z": 8, "button": {"x": 50, "y": 2, "z": 8, "facing": FACE_INT[E]}, "under": "iron_block"},
-        {"x": 45, "y": 13, "z": 6, "button": {"x": 46, "y": 13, "z": 6, "facing": FACE_INT[E]}, "under": "iron_block"},
-    ])
-    for nb in NOTEBLOCKS:
-        G.set(nb["x"], nb["y"] - 1, nb["z"], B(nb["under"]))
-        G.set(nb["x"], nb["y"], nb["z"], AIR)
-        G.set(nb["button"]["x"], nb["button"]["y"], nb["button"]["z"], AIR)
-    sign(80, 13, 12, N, "ALARM\nbutton on\nnote block")
-    sign(49, 2, 7, S, "ALARM")
-    sign(45, 13, 7, N, "ALARM")
-    # 7) FuMO 23 radar display (script-driven sweep, lever ON/OFF) in the chart-room wall X=78
-    for y in (13, 14, 15):
-        for z in (8, 9, 10):
-            G.set(78, y, z, B("black_concrete"))
-    G.set(78, 14, 9, B("verdant_froglight", pillar_axis="y"))
-    G.set(77, 14, 11, lever_wall(E))
-    sign(77, 15, 11, E, "FuMO 23\nRADAR\nlever ON/OFF")
-    ring = [(15, 9), (15, 10), (14, 10), (13, 10), (13, 9), (13, 8), (14, 8), (15, 8)]
-    CONTROLS["radar"] = {"lever": [77, 14, 11], "ring": [[78, y, z] for y, z in ring], "centre": [78, 14, 9]}
-    # chart table
-    G.box(74, 76, 13, 13, 9, 10, B("cartography_table"))
+# ----------------------------------------------------------------------------- armament (decorative models)
+GUNS = []            # main battery data for the script
+BARBETTE_TOP = {}
+
+
+def barbette(xc, y_top, r=BARBETTE_R):
+    for x in range(int(xc - r) - 1, int(xc + r) + 2):
+        for z in range(LZ):
+            d = math.hypot(x + 0.5 - xc, z + 0.5 - 18)
+            if d > r:
+                continue
+            ring = d > r - 1.0
+            for y in range(2, y_top + 1):
+                above = y > DECK[x]
+                if ring:
+                    G.set(x, y, z, DARK if above else TBULK)
+                elif above:
+                    G.set(x, y, z, AIR)
+                elif y not in (5, 8, 11, 14, DECK[x]) and G.get(x, y, z) not in (FLOOR,):
+                    G.set(x, y, z, AIR)
+            if d <= 0.8:
+                for y in range(2, y_top):
+                    if G.get(x, y, z) not in (FLOOR,) and y not in (5, 8, 11):
+                        G.set(x, y, z, B("iron_chain", pillar_axis="y"))      # ammunition hoist
+
+
+def main_turret(name, xc, base_y, fwd, rangefinder=True):
+    """38 cm SK C/34 twin turret (Drh LC/34), decorative. fwd=+1 guns toward the bow."""
+    s = fwd
+    xr = rnd(xc)
+    barbette(xc, base_y - 1)
+    front, back = xr + 5 * s, xr - 8 * s
+    xs = sorted((front, back))
+    for x in range(xs[0], xs[1] + 1):
+        rear = (x - back) * s <= 1
+        for z in range(13, 23):
+            k = kz(z)
+            if rear and k == 4:
+                continue
+            for y in range(base_y, base_y + 5):
+                G.set(x, y, z, DARK if y == base_y + 4 else HULL)
+            for y in range(base_y + 1, base_y + 4):
+                if k <= 3 and 1 < (x - back) * s < 12:
+                    G.set(x, y, z, AIR)                     # gun house interior
+    for z in range(13, 23):                                 # sloped face plate
+        G.set(front, base_y + 4, z, stairs("gray_concrete_stairs", W if s > 0 else E))
+    for zg in (16, 19):                                     # breeches inside
+        for i in (2, 3, 4):
+            G.set(front - i * s, base_y + 3, zg, IRON)
+    if rangefinder:
+        for side in (-1, 1):
+            G.box(back + 2 * s, back + 4 * s, base_y + 3, base_y + 3, zk(5, side), zk(5, side), DARK)
+    # guns: 19.6 m barrels, about 16 m outside the house
+    muzzles = []
+    for zg in (16, 19):
+        for i in range(1, 17):
+            G.set(front + i * s, base_y + 3, zg, B("gray_concrete") if i <= 2 else BARREL_BLOCK)
+        muzzles.append([front + 16 * s, base_y + 3, zg])
+    # access: ladder inside the barbette from the battery deck, hatch in the turret floor
+    zl = 14
+    ladder_run(xr - 2 * s, zl, 12, base_y + 1, N)
+    GUNS.append({"name": name, "x": xr, "y": base_y + 3, "dir": s, "muzzles": muzzles,
+                 "arc": [215, 145] if s > 0 else [35, 325]})
+    BARBETTE_TOP[name] = base_y - 1
+
+
+def sec_turret(xc, o, fwd, base_y):
+    """15 cm SK C/28 twin turret (Drh L C/34), decorative."""
+    s = fwd
+    x0 = rnd(xc)
+    zc = zo(o)
+    for x in range(x0 - 3, x0 + 4):
+        for z in range(zc - 2, zc + 3):
+            for y in range(base_y, base_y + 3):
+                G.set(x, y, z, HULL if y < base_y + 2 else DARK)
+    for z in (zc - 1, zc + 1):
+        for i in range(4, 11):
+            G.set(x0 + i * s, base_y + 1, z, BARREL_BLOCK)
+    if abs(xc - fx(REF["drawing_positions_x_m"]["secondary_turrets_15cm"][1]["x"] - FX)) < 1:
+        pass
+
+
+def aa_mount(x, z, y):
+    """10.5 cm SK C/33 twin AA mount: shielded cradle with both barrels elevated about 45 degrees."""
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if dx * dx + dz * dz <= 5:
+                G.set(x + dx, y, z + dz, slab("gray_concrete_slab", top=True))
+    G.set(x, y + 1, z, DARK)
+    G.set(x + 1, y + 1, z, DARK)
+    for dz in (-1, 1):
+        G.set(x, y + 1, z + dz, B("iron_trapdoor", direction=0, open_bit=1, upside_down_bit=0))
+        for i in range(1, 5):
+            G.set(x + 1 + i, y + 1 + i, z + dz, BARREL_BLOCK)
+
+
+def director(x, z, y, dome=True):
+    """SL-8 stabilised AA director; the forward pair has the spherical cupola ('Wackeltopf')."""
+    G.set(x, y, z, wall_block())
+    for dx in range(-2, 3):
+        for dy in range(0, 4):
+            for dz in range(-2, 3):
+                r = math.sqrt(dx * dx + (dy - 1.5) ** 2 + dz * dz)
+                if dome and r <= 2.2:
+                    G.set(x + dx, y + 1 + dy, z + dz, HULL if r > 1.2 else AIR)
+    if not dome:
+        G.box(x, x, y + 1, y + 1, z - 2, z + 2, DARK)
+    G.set(x + 2, y + 2, z, B("black_concrete"))
+
+
+SEARCHLIGHTS = []
+HANGAR_DOORS = []   # (x of the door wall, +1/-1 side of the hangar interior, [(z door, z wall beside it)])
+
+
+def searchlight(x, y, z, facing=E):
+    SEARCHLIGHTS.append((x, y, z, facing))
+    G.set(x, y, z, DARK)
+    G.set(x, y + 1, z, LAMP)
+    dx, dz = DVEC[facing]
+    G.set(x + dx, y + 1, z + dz, B("glass"))
+
+
+# ----------------------------------------------------------------------------- superstructure
+HOUSES = []
+
+
+def house(name, x0, x1, K, floor_y, roof_y, taper_front=0, taper_back=0, windows=True, inner=AIR, wall=SUP,
+          roof=SUP, doors=True):
+    """Deckhouse from x0..x1 with half-width K lanes (0..K inclusive), floor at floor_y, roof plate at roof_y."""
+    def kmax(x):
+        k = K
+        if taper_front and x > x1 - taper_front:
+            k = max(1, K - (x - (x1 - taper_front)) * K // (taper_front + 1))
+        if taper_back and x < x0 + taper_back:
+            k = max(1, K - ((x0 + taper_back) - x) * K // (taper_back + 1))
+        return k
+
+    for x in range(x0, x1 + 1):
+        km = kmax(x)
+        for z in range(LZ):
+            k = kz(z)
+            if k > km:
+                continue
+            edge = k == km or x in (x0, x1) or k > kmax(x - 1) or k > kmax(x + 1)
+            for y in range(floor_y + 1, roof_y):
+                if edge:
+                    G.set(x, y, z, wall)
+                else:
+                    G.set(x, y, z, inner)
+            G.set(x, roof_y, z, roof)
+            if G.get(x, floor_y, z) in (None, AIR):
+                G.set(x, floor_y, z, FLOOR)
+        if windows and (x - x0) % 4 == 2 and x not in (x0, x1):
+            for side in (-1, 1):
+                z = zk(km, side)
+                if roof_y - floor_y >= 3:
+                    G.set(x, floor_y + 2, z, GLASS)
+    h = {"name": name, "x0": x0, "x1": x1, "K": K, "floor": floor_y, "roof": roof_y, "kmax": kmax}
+    HOUSES.append(h)
+    if doors and roof_y - floor_y >= 3:
+        xm = (x0 + x1) // 2
+        for side in (-1, 1):
+            z = zk(kmax(xm), side)
+            G.set(xm, floor_y + 1, z, door(S if side > 0 else N, False))
+            G.set(xm, floor_y + 2, z, door(S if side > 0 else N, True))
+    return h
+
+
+def house_ladders():
+    """Ladder from each deckhouse into the one above it (aft end, port of the centreline)."""
+    for h in HOUSES:
+        below = [b for b in HOUSES if b["roof"] == h["floor"] and b["x0"] < h["x0"] + 2 < b["x1"]]
+        x = h["x0"] + 2
+        if h["kmax"](x) < 2:
+            continue
+        if below:
+            b = below[0]
+            ladder_run(x, 16, b["floor"] + 1, h["floor"] + 1, W)
+        elif h["floor"] > DECK[x]:
+            pass
+
+
+def boat(x0, x1, z, y, kind="launch"):
+    """Ship's boat on chocks: hull 3 wide, gunwale, wheelhouse for motor boats."""
+    for x in range(x0, x1 + 1):
+        end = x in (x0, x1)
+        for dz in (-1, 0, 1):
+            if end and dz:
+                continue
+            G.set(x, y, z + dz, B("white_concrete") if kind != "cutter" else B("spruce_planks"))
+            G.set(x, y + 1, z + dz, slab("spruce_slab") if dz == 0 and not end else B("white_concrete"))
+        if x in (x0 + 2, x1 - 2):
+            G.set(x, y - 1, z, DARK)               # chock
+    if kind == "launch":
+        G.box(x0 + 3, x0 + 5, y + 2, y + 2, z, z, B("brown_terracotta"))
+
+
+def arado(x0, y, z0, nose, folded=True):
+    """Arado Ar 196 (span 12.4 m, length 11 m, here 10 blocks to fit the hangars): RLM 72/73 green top,
+    light blue underside, twin floats. Wings folded back along the fuselage when stowed."""
+    dx, dz = DVEC[nose]
+    px, pz = abs(dz), abs(dx)
+    top, under = B("green_terracotta"), B("light_blue_concrete")
+    for i in range(10):
+        x, z = x0 + dx * i, z0 + dz * i
+        G.set(x, y + 2, z, B("black_concrete") if i == 9 else top)       # BMW 132 cowling at the nose
+        G.set(x, y + 1, z, under if 2 <= i <= 8 else top)
+        if i in (4, 5):
+            G.set(x, y + 3, z, B("glass"))                                # canopy
+        if i == 0:
+            G.set(x, y + 3, z, top)
+            G.set(x, y + 4, z, top)                                       # fin
+            for w in (-2, -1, 1, 2):
+                G.set(x + px * w, y + 2, z + pz * w, top)                 # tailplane
+        if 5 <= i <= 6:
+            for w in range(-(2 if folded else 6), (2 if folded else 6) + 1):
+                if w:
+                    G.set(x + px * w, y + 2, z + pz * w, top)
+        if folded and 1 <= i <= 5:
+            for w in (-2, 2):
+                G.set(x + px * w, y + 3, z + pz * w, top)
+        if 3 <= i <= 9:
+            for w in (-2, 2):
+                G.set(x + px * w, y, z + pz * w, under)                   # floats
+            if i in (4, 7):
+                for w in (-2, 2):
+                    G.set(x + px * w, y + 1, z + pz * w, wall_block())
+
+
+def mast_pole(x, z_list, y0, y1, block=None):
+    for y in range(y0, y1 + 1):
+        for z in z_list:
+            G.set(x, y, z, block or B("light_gray_concrete"))
+
+
+def crane(x, side, y0, x_tip, y_tip):
+    """12-t aircraft/boat crane: king post and luffing jib toward (x_tip, y_tip)."""
+    z = zk(10, side)
+    for y in range(y0, y0 + 5):
+        G.set(x, y, z, DARK)
+    n = max(abs(x_tip - x), abs(y_tip - (y0 + 4)))
+    for i in range(1, n + 1):
+        G.set(x + round((x_tip - x) * i / n), y0 + 4 + round((y_tip - y0 - 4) * i / n), z, wall_block())
+    for y in range(y_tip - 4, y_tip):
+        G.set(x_tip, y, z, B("iron_chain", pillar_axis="y"))
+
+
+def superstructure():
+    # ---- aft group: deckhouse level 1 (Aufbaudeck) from Caesar to the catapult
+    house("A1 aft deckhouse", 58, 75, 8, 14, 17)
+    house("A1 deckhouse", 76, 117, 10, 14, 17)
+    house("A2 aft superstructure", 76, 98, 6, 17, 20)
+    house("A3 aft command post base", 83, 91, 4, 20, 23)
+    house("A4 aft command post", 84, 90, 3, 23, 26, windows=True)
+    # rotating cupola with the 10.5 m rangefinder and FuMO 23 mattress (facing aft)
+    for x in range(85, 90):
+        for z in range(LZ):
+            if math.hypot(x + 0.5 - 87.5, z + 0.5 - 18) <= 2.6:
+                G.set(x, 26, z, DARK)
+                G.set(x, 27, z, DARK)
+    G.box(87, 88, 27, 27, zk(5, -1), zk(5, 1), DARK)
+    G.box(84, 84, 27, 28, 16, 19, BARS)
+    mast_pole(88, [17], 28, 34, B("andesite_wall"))
+    # searchlight / director towers
+    for x in range(76, 79):
+        for z in range(16, 20):
+            G.box(x, x, 17, 23, z, z, SUP)
+    searchlight(77, 24, 17, W)
+    director(97, zk(4, -1), 20, dome=False)
+    director(97, zk(4, 1), 20, dome=False)
+    # ---- double hangar under the mainmast (2 Arado), 4 picket boats on its roof
+    house("Double hangar", 99, 110, 6, 17, 22, windows=False, doors=False)
+    for z in range(15, 21):
+        for y in (18, 19, 20):
+            G.set(110, y, z, AIR)
+    for z, hinge in ((15, 0), (16, 1), (19, 0), (20, 1)):
+        G.set(110, 18, z, door(E, False, hinge))
+        G.set(110, 19, z, door(E, True, hinge))
+    for z in (17, 18):
+        G.set(110, 18, z, SUP)
+        G.set(110, 19, z, SUP)
+    HANGAR_DOORS.append((110, -1, [(15, 14), (16, 17), (19, 18), (20, 21)]))
+    arado(100, 17, zk(3, -1), E)
+    arado(100, 17, zk(3, 1), E)
+    for o in (-6.5, -2.5, 2.5, 6.5):
+        boat(98, 109, zo(o), 23, "launch")
+    mast_pole(105, [17, 18], 23, 48)
+    mast_pole(105, [17], 49, 57, B("andesite_wall"))
+    G.box(105, 105, 45, 45, 11, 24, B("andesite_wall"))
+    G.box(105, 105, 51, 51, 14, 21, B("andesite_wall"))
+    G.set(105, 58, 17, B("sea_lantern"))
+    for side in (-1, 1):                     # searchlights behind the mainmast
+        searchlight(101, 23, zk(3, side) if False else zk(1, side), W)
+    # ---- cross-deck catapult between hangar and funnel
+    for x in (113, 114):
+        for z in range(2, 34):
+            G.set(x, 18, z, slab("smooth_stone_slab"))
+            if kz(z) > 10 and z % 3 == 0:
+                for y in range(DECK[x] + 1, 18):
+                    G.set(x, y, z, B("iron_bars"))
+    G.box(113, 114, 18, 18, 16, 19, B("iron_block"))           # trolley
+    # ---- funnel group
+    house("A2 funnel deckhouse", 116, 134, 7, 17, 20)
+    for side in (-1, 1):                                        # single hangars either side of the funnel
+        for x in range(115, 127):
+            for z in range(LZ):
+                k = kz(z)
+                if (z < 18) == (side < 0) and 8 <= k <= 13:
+                    edge = k in (8, 13) or x in (115, 126)
+                    for y in range(18, 21):
+                        G.set(x, y, z, SUP if edge else AIR)
+                    G.set(x, 21, z, SUP)
+                    G.set(x, 17, z, FLOOR if G.get(x, 17, z) in (None, AIR) else G.get(x, 17, z))
+        for k, hinge in ((10, 0), (11, 1)):
+            G.set(115, 18, zk(k, side), door(W, False, hinge))
+            G.set(115, 19, zk(k, side), door(W, True, hinge))
+        HANGAR_DOORS.append((115, 1, [(zk(10, side), zk(9, side)), (zk(11, side), zk(12, side))]))
+        arado(125, 17, zk(10, side) if side < 0 else zk(11, side), W)
+    xf0, xf1 = 119, 129
+    xc, zc_ = 124.35, 18.0
+    for x in range(xf0 - 1, xf1 + 2):
+        for z in range(LZ):
+            e = ((x + 0.5 - xc) / 5.35) ** 2 + ((z + 0.5 - zc_) / 4.85) ** 2
+            if e <= 1.0:
+                inner = ((x + 0.5 - xc) / 4.3) ** 2 + ((z + 0.5 - zc_) / 3.8) ** 2 <= 1.0
+                for y in range(20, 34):
+                    G.set(x, y, z, (B("black_concrete") if y >= 31 else AIR) if inner else (DARK if y >= 32 else SUP))
+                G.set(x, 34, z, AIR if inner else slab("gray_concrete_slab"))
+            elif e <= 2.2:
+                G.set(x, 28, z, slab("gray_concrete_slab", top=True))     # searchlight platform
+    for xs_ in (117, 131):
+        for side in (-1, 1):
+            searchlight(xs_, 29, zk(6, side), E if xs_ > 124 else W)
+    ladder_run(118, 17, 21, 28, E)
+    for side in (-1, 1):
+        crane(120, side, 22, 134, 31)
+    house("A3 boat deck", 127, 139, 11, 20, 23, windows=False, doors=False)
+    for side in (-1, 1):
+        boat(128, 139, zk(10, side), 24, "launch")
+        boat(129, 137, zk(6, side), 24, "cutter")
+    # ---- forward group: deckhouses, conning tower, bridge, tower mast, foretop
+    house("F1 forward deckhouse", 117, 166, 10, 14, 17, taper_front=6)
+    for side in (-1, 1):                                        # sponsons for the forward 15 cm turrets
+        for x in range(149, 158):
+            for k in range(11, 15):
+                if k <= hull_k(x, DECK[x]):
+                    G.set(x, 17, zk(k, side), SUP)
+                    for y in range(DECK[x] + 1, 17):
+                        if k == 14:
+                            G.set(x, y, zk(k, side), SUP)
+    house("F2 forward superstructure", 133, 162, 8, 17, 20, taper_front=4)
+    house("F3", 134, 158, 6, 20, 23, taper_front=3)
+    house("F4 admiral deck", 134, 156, 5, 23, 26, taper_front=3)
+    house("F5 tower", 134, 146, 4, 26, 29)
+    house("F6 navigating bridge", 134, 150, 4, 29, 32, taper_front=2)
+    house("F7 tower", 135, 144, 3, 32, 35)
+    house("F8 tower", 136, 141, 2, 35, 37, windows=False)
+    for x in range(133, 147):                                    # foretop platform
+        for z in range(LZ):
+            if kz(z) <= 5 and G.get(x, 37, z) in (None, AIR):
+                G.set(x, 37, z, slab("gray_concrete_slab", top=True))
+    house("Vormars (foretop command post)", 137, 142, 3, 37, 40, windows=True, doors=False)
+    for x in range(138, 142):
+        for z in range(LZ):
+            if math.hypot(x + 0.5 - 140, z + 0.5 - 18) <= 2.6:
+                G.box(x, x, 41, 42, z, z, DARK)
+    G.box(139, 140, 41, 41, zk(5, -1), zk(5, 1), DARK)        # 10.5 m rangefinder arms
+    G.box(142, 142, 41, 42, 16, 19, BARS)                       # FuMO 23 mattress
+    mast_pole(136, [17], 41, 52, B("andesite_wall"))
+    G.box(136, 136, 46, 46, 12, 23, B("andesite_wall"))
+    G.set(136, 53, 17, B("sea_lantern"))
+    # bridge front windows and wings
+    for z in range(LZ):
+        if kz(z) <= 3:
+            G.set(150, 31, z, GLASS)
+            G.set(150, 30, z, GLASS if kz(z) <= 2 else SUP)
+    for side in (-1, 1):
+        for x in range(144, 150):
+            for k in range(5, 10):
+                G.set(x, 29, zk(k, side), slab("gray_concrete_slab", top=True))
+            G.set(x, 30, zk(9, side), BARS)
+        G.set(144, 30, zk(5, side), AIR)
+    # conning tower with the forward command post (7 m rangefinder) on top
+    for x in range(147, 156):
+        for z in range(LZ):
+            d = math.hypot(x + 0.5 - 151.5, z + 0.5 - 18)
+            if d <= 3.6:
+                for y in range(18, 29):
+                    G.set(x, y, z, TBULK if d > 2.6 else (AIR if 23 <= y <= 25 else G.get(x, y, z) or TBULK))
+                G.set(x, 28, z, TBULK)
+    for x in range(148, 155):
+        for z in range(LZ):
+            if kz(z) <= 1:
+                G.set(x, 24, z, B("black_concrete") if x == 154 or kz(z) == 1 else G.get(x, 24, z))
+    G.box(149, 153, 29, 30, 15, 20, DARK)
+    G.box(150, 151, 30, 30, zk(3, -1), zk(3, 1), DARK)
+    G.box(153, 153, 29, 30, 16, 19, BARS)                       # FuMO 23 on the forward command post
+    # SL-8 directors with domes either side of the tower, searchlight on the tower
+    for side in (-1, 1):
+        G.box(140, 144, 26, 26, zk(5, side), zk(8, side), slab("gray_concrete_slab", top=True))
+        director(142, zk(7, side), 26, dome=True)
+    for x in range(144, 150):
+        G.set(x, 35, 17, slab("gray_concrete_slab", top=True))
+        G.set(x, 35, 18, slab("gray_concrete_slab", top=True))
+    searchlight(149, 35, 17, E)
+    house_ladders()
+
+
+def deck_armament():
+    for name, xc in TURRETS.items():
+        if name == "Anton":
+            main_turret(name, xc, 17, +1, rangefinder=False)     # rangefinder removed winter 1940/41
+        elif name == "Bruno":
+            main_turret(name, xc, 19, +1)
+        elif name == "Caesar":
+            main_turret(name, xc, 19, -1)
+        else:
+            main_turret(name, xc, 15, -1)
+    for p in REF["drawing_positions_x_m"]["secondary_turrets_15cm"]:
+        x, o = p["x"], p["offset"]
+        base = 18 if x > 150 else DECK[rnd(x)] + 1
+        fwd = 1 if x > 150 else -1
+        for side in (-1, 1):
+            sec_turret(x, side * o, fwd, base)
+    for p in REF["drawing_positions_x_m"]["aa_10_5cm_twin_mounts"]:
+        x, o = rnd(p["x"]), p["offset"]
+        for side in (-1, 1):
+            aa_mount(x, zo(side * o), 17)
+
+
+def deck_fittings():
+    # breakwater ahead of Anton
+    for z in range(LZ):
+        k = kz(z)
+        if k > hull_k(210, DECK[210]) - 1:
+            continue
+        x = 211 - max(0, k - 3) * 6 // 7
+        G.set(x, DECK[x] + 1, z, HULL)
+        G.set(x, DECK[x] + 2, z, slab())
+    # capstans, cables and hawse pipes (stem anchor removed before Rheinuebung)
+    for side in (-1, 1):
+        zc = zk(3, side)
+        G.set(214, DECK[214] + 1, zc, DARK)
+        G.set(214, DECK[214] + 2, zc, slab("gray_concrete_slab"))
+        zh = zk(hull_k(236, DECK[236]) - 1, side)
+        for x in range(215, 236):
+            z = round(zc + (zh - zc) * (x - 215) / 21)
+            G.set(x, DECK[x] + 1, z, B("iron_chain", pillar_axis="x"))
+        zs = zk(hull_k(236, DECK[236] - 2), side)
+        for y in (DECK[236] - 4, DECK[236] - 3, DECK[236] - 2):
+            G.set(235, y, zs, B("deepslate_tiles"))
+            G.set(236, y, zs, B("deepslate_tiles"))
+    # stern anchor (port)
+    zs = zk(hull_k(12, 13), -1)
+    for y in (11, 12, 13):
+        G.set(11, y, zs, B("deepslate_tiles"))
+    # bollards along the deck edges
+    for x in list(range(8, 60, 12)) + list(range(170, 236, 12)):
+        for side in (-1, 1):
+            k = hull_k(x, DECK[x]) - 1
+            if k > 1:
+                G.set(x, DECK[x] + 1, zk(k, side), DARK)
+
+
+def railings():
+    for x in range(1, LX - 1):
+        dy = DECK[x]
+        for z in range(LZ):
+            if G.get(x, dy, z) != HULL or G.get(x, dy + 1, z) not in (None, AIR):
+                continue
+            if not in_hull(x, dy, z + 1) or not in_hull(x, dy, z - 1) or not in_hull(x + 1, dy, z):
+                if 3 <= x <= 246:
+                    G.set(x, dy + 1, z, BARS)
+    # roof edges of deckhouses
+    for h in HOUSES:
+        y = h["roof"]
+        for x in range(h["x0"], h["x1"] + 1):
+            km = h["kmax"](x)
+            for z in range(LZ):
+                k = kz(z)
+                if k > km:
+                    continue
+                edge = k == km or x in (h["x0"], h["x1"])
+                if edge and G.get(x, y + 1, z) in (None, AIR):
+                    G.set(x, y + 1, z, BARS)
+
+
+# ----------------------------------------------------------------------------- redstone systems
+def build_systems():
+    import ship_systems
+    ship_systems.build(sys.modules[__name__])
+    connect_pass()
+    n = ship_systems.verify(sys.modules[__name__])
+    print(f"redstone: {n} circuits verified with the simulator")
 
 
 def connect_pass():
@@ -844,16 +1159,13 @@ def connect_pass():
         return b[0][10:] if b else ""
 
     def solid(b):
-        if not b or b == AIR:
-            return False
-        n = name(b)
-        return not any(k in n for k in ("slab", "stairs", "pane", "bars", "fence", "wall", "door", "trapdoor",
-                                        "ladder", "lever", "button", "redstone_wire", "carpet", "chain",
-                                        "lantern", "water", "air", "grindstone"))
+        return rs.opaque(b)
 
     out = {}
     for (x, y, z), b in G.g.items():
         n = name(b)
+        if not (n.endswith(PANE) or n.endswith("_wall") or n == "redstone_wire"):
+            continue
         nb = {d: G.get(x + DVEC[d][0], y, z + DVEC[d][1]) for d in (N, S, W, E)}
         key = {N: "north", S: "south", W: "west", E: "east"}
         if n.endswith(PANE):
@@ -869,11 +1181,17 @@ def connect_pass():
             above = G.get(x, y + 1, z)
             st["wall_post_bit"] = 0 if (straight and name(above) != n) else 1
             out[(x, y, z)] = B(n, **st)
-        elif n == "redstone_wire":
-            def conn(v):
-                m = name(v)
-                return m in ("redstone_wire", "lever", "redstone_lamp", "stone_button") or "door" in m
-            st = {"redstone_" + key[d]: ("side" if conn(v) else "none") for d, v in nb.items()}
+        else:
+            sim = rs.Sim(G.g)
+            st = {}
+            for d in (N, S, W, E):
+                r = (x + DVEC[d][0], y, z + DVEC[d][1])
+                if d in sim.dust_conn_dirs((x, y, z)):
+                    up = (r[0], y + 1, r[2])
+                    st["redstone_" + key[d]] = "up" if (sim.is_dust(up) and not rs.opaque(G.get(x, y + 1, z))) \
+                        else "side"
+                else:
+                    st["redstone_" + key[d]] = "none"
             st["redstone_signal"] = 0
             out[(x, y, z)] = B(n, **st)
     G.g.update(out)
@@ -881,8 +1199,6 @@ def connect_pass():
 
 # ----------------------------------------------------------------------------- export
 def load_schema(path):
-    """Block-state schema {name: {state: {type, values}}}. Accepts the compact schema file in
-    source/data or a full minecraft-data blockStates.json (list of permutations)."""
     raw = json.load(open(path))
     if isinstance(raw, dict) and "blocks" in raw:
         return raw["blocks"]
@@ -897,7 +1213,6 @@ def load_schema(path):
 
 
 def validate_palette(palette, schema):
-    """Every palette entry must name a real block and give exactly its states with allowed values."""
     bad = []
     for name, st in palette:
         short = name[10:]
@@ -919,19 +1234,22 @@ def validate_palette(palette, schema):
     return {n: {k: v["type"] for k, v in d.items()} for n, d in schema.items()}
 
 
-def export_structure(path, db_path):
+def segments():
+    out = []
+    x = 0
+    while x < LX:
+        out.append((x, min(LX, x + SEG)))
+        x += SEG
+    return out
+
+
+def export_structures(folder, db_path):
+    """Write one .mcstructure per X segment. Returns the full palette and per-segment stats."""
     palette = sorted({b for b in G.g.values()}, key=lambda b: (b[0], b[1]))
     if AIR in palette:
         palette.remove(AIR)
     palette.insert(0, AIR)
     types = validate_palette(palette, load_schema(db_path))
-    index = {b: i for i, b in enumerate(palette)}
-    layer0 = []
-    for x in range(LX):
-        for y in range(LY):
-            for z in range(LZ):
-                b = G.get(x, y, z)
-                layer0.append(-1 if b is None else index[b])
     tmap = {"byte": BYTE, "int": INT, "string": STRING}
 
     def state_tag(name, k, v):
@@ -940,69 +1258,92 @@ def export_structure(path, db_path):
             t = "string" if isinstance(v, str) else "int"
         return Tag(tmap[t], v)
 
-    root = {
-        "format_version": 1,
-        "size": Tag(LIST, [LX, LY, LZ], INT),
-        "structure": {
-            "block_indices": Tag(LIST, [Tag(LIST, layer0, INT), Tag(LIST, [-1] * len(layer0), INT)], LIST),
-            "entities": Tag(LIST, [], COMPOUND),
-            "palette": {"default": {
-                "block_palette": Tag(LIST, [
-                    {"name": n, "states": {k: state_tag(n, k, v) for k, v in st}, "version": BLOCK_VERSION}
-                    for n, st in palette], COMPOUND),
-                "block_position_data": {},
-            }},
-        },
-        "structure_world_origin": Tag(LIST, [0, 0, 0], INT),
-    }
-    data = nbt_le.dumps(root)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(data)
-    # self-check: re-read and compare
-    back = nbt_le.loads(data)
-    assert back["size"] == [LX, LY, LZ]
-    assert back["structure"]["block_indices"][0] == layer0
-    assert len(back["structure"]["block_palette"] if "block_palette" in back["structure"] else
-               back["structure"]["palette"]["default"]["block_palette"]) == len(palette)
-    return palette, layer0
+    os.makedirs(folder, exist_ok=True)
+    for f in os.listdir(folder):
+        if f.endswith(".mcstructure"):
+            os.remove(os.path.join(folder, f))
+    stats = []
+    for i, (x0, x1) in enumerate(segments()):
+        sx = x1 - x0
+        used = sorted({G.g[k] for k in G.g if x0 <= k[0] < x1}, key=lambda b: (b[0], b[1]))
+        if AIR in used:
+            used.remove(AIR)
+        used.insert(0, AIR)
+        index = {b: j for j, b in enumerate(used)}
+        layer0 = []
+        for x in range(x0, x1):
+            for y in range(LY):
+                for z in range(LZ):
+                    b = G.get(x, y, z)
+                    layer0.append(-1 if b is None else index[b])
+        root = {
+            "format_version": 1,
+            "size": Tag(LIST, [sx, LY, LZ], INT),
+            "structure": {
+                "block_indices": Tag(LIST, [Tag(LIST, layer0, INT), Tag(LIST, [-1] * len(layer0), INT)], LIST),
+                "entities": Tag(LIST, [], COMPOUND),
+                "palette": {"default": {
+                    "block_palette": Tag(LIST, [
+                        {"name": n, "states": {k: state_tag(n, k, v) for k, v in st}, "version": BLOCK_VERSION}
+                        for n, st in used], COMPOUND),
+                    "block_position_data": {},
+                }},
+            },
+            "structure_world_origin": Tag(LIST, [0, 0, 0], INT),
+        }
+        data = nbt_le.dumps(root)
+        path = os.path.join(folder, f"kms_bismarck_{i}.mcstructure")
+        with open(path, "wb") as f:
+            f.write(data)
+        back = nbt_le.loads(data)
+        assert back["size"] == [sx, LY, LZ]
+        assert back["structure"]["block_indices"][0] == layer0
+        stats.append({"id": f"bismarck:kms_bismarck_{i}", "x": x0, "size": [sx, LY, LZ],
+                      "blocks": sum(1 for v in layer0 if v > 0), "palette": len(used)})
+    return palette, stats
 
 
 def write_maps(path):
     sym = {
         "light_gray_concrete": "#", "gray_concrete": "%", "birch_planks": ".", "smooth_stone": ",",
-        "black_concrete": "B", "red_terracotta": "r", "andesite_wall": "=", "iron_bars": ":", "redstone_lamp": "L",
-        "redstone_wire": "~", "lever": "/", "ladder": "H", "iron_door": "D", "white_concrete": "w",
-        "glass_pane": "g", "spruce_trapdoor": "T", "iron_block": "I", "green_concrete": "A",
+        "black_concrete": "B", "brown_terracotta": "r", "polished_deepslate_wall": "=", "andesite_wall": "|",
+        "iron_bars": ":", "redstone_lamp": "L", "redstone_wire": "~", "lever": "/", "ladder": "H", "iron_door": "D",
+        "white_concrete": "w", "glass_pane": "g", "spruce_trapdoor": "T", "iron_block": "I", "green_terracotta": "A",
         "light_gray_concrete_slab": "-", "gray_concrete_slab": "_", "stone_button": "o", "air": " ",
+        "unpowered_repeater": ">", "sticky_piston": "P", "redstone_torch": "!", "polished_andesite": " ",
+        "white_wool": "b", "spruce_planks": "t", "lantern": "*",
     }
 
     def ch(b):
         if b is None:
             return " "
-        return sym.get(b[0][10:], "*")
+        return sym.get(b[0][10:], "?")
 
-    lines = ["KMS BISMARCK - BLUEPRINT MAPS (generated by source/generate_ship.py)",
-             "Local frame: X right = toward the bow (0..125), Z down = port(0) -> starboard(18), Y up (0 = keel).",
-             "Legend: # light-grey steel  % dark-grey  . teak deck  , steel deck  B black  r red anti-fouling",
-             "        = gun barrel / mast / pole  : railing  L lamp  ~ redstone  / lever  H ladder  D iron door",
-             "        w white bulkhead  g window  T hatch  I machinery  A aircraft  - _ slabs  o button  * other",
-             ""]
-
+    lines = ["KMS BISMARCK 1:1 - BLUEPRINT MAPS (generated by source/generate_ship.py)",
+             "Local frame: X right = toward the bow (0..250 m from the stern), Z down = port(0) -> starboard(35),",
+             "Y up (0 = keel, water to Y8, upper deck Y14 amidships). German frame F = X - 2.5.",
+             "Legend: # light-grey steel  % dark-grey  . teak  , steel deck  B black  r anti-fouling  w white bulkhead",
+             "        = gun barrel  | mast/pole  : railing  L lamp  ~ dust  > repeater  ! torch  P piston  / lever",
+             "        H ladder  D iron door  g window  I machinery  A aircraft  b bunk  t table  * lantern  o button",
+             "        ? other   (blank = air or floor)", ""]
     ruler = "".join(str((x // 10) % 10) if x % 10 == 0 else " " for x in range(LX))
-    lines += ["TOP VIEW (highest block in each column)", "     " + ruler]
-    for z in range(LZ):
-        row = ""
-        for x in range(LX):
-            c = " "
-            for y in range(LY - 1, -1, -1):
-                b = G.get(x, y, z)
-                if b is not None and b != AIR:
-                    c = ch(b)
-                    break
-            row += c
-        lines.append(f"z{z:02d}  {row}")
-    lines += ["", "PROFILE (looking from starboard, nearest non-air block)", "     " + ruler]
+    secs = "".join("|" if x in BULK else " " for x in range(LX))
+
+    def plan(title, fn):
+        lines.extend([title, "     " + ruler, "sect " + secs])
+        for z in range(LZ):
+            lines.append(f"z{z:02d}  " + "".join(fn(x, z) for x in range(LX)))
+        lines.append("")
+
+    def top(x, z):
+        for y in range(LY - 1, -1, -1):
+            b = G.get(x, y, z)
+            if b is not None and b != AIR:
+                return ch(b)
+        return " "
+
+    plan("TOP VIEW (highest block in each column)", top)
+    lines += ["PROFILE (from starboard, nearest block)", "     " + ruler]
     for y in range(LY - 1, -1, -1):
         row = ""
         for x in range(LX):
@@ -1014,63 +1355,62 @@ def write_maps(path):
                     break
             row += c
         lines.append(f"y{y:02d}  {row}{'   <- waterline' if y == WATER_TOP else ''}")
-    for title, y in (("LOWER DECK PLAN y=2 (machinery)", 2), ("MIDDLE DECK PLAN y=6 (accommodation)", 6),
-                     ("LEVEL 1 PLAN y=9 (deckhouse / command room)", 9), ("LEVEL 2 / BOAT DECK y=13", 13),
-                     ("BRIDGE LEVEL y=17", 17)):
-        lines += ["", title, "     " + ruler]
-        for z in range(LZ):
-            lines.append(f"z{z:02d}  " + "".join(ch(G.get(x, y, z)) for x in range(LX)))
-    lines += ["", "CONTROL & LABEL POSITIONS (local x, y, z; world = ship origin + local; signs are written by the script)"]
-    for sg in sorted(SIGNS, key=lambda t: (t["y"], t["x"], t["z"])):
+    lines.append("")
+    for title, y in (("LOWER PLATFORM y=3 (machinery, shell rooms)", 3),
+                     ("UPPER PLATFORM y=6 (Kabelgang, Kommandozentrale, propellant rooms)", 6),
+                     ("ZWISCHENDECK y=9", 9), ("BATTERY DECK y=12", 12), ("UPPER DECK + 1, y=15", 15),
+                     ("SUPERSTRUCTURE y=18", 18), ("y=21", 21), ("y=24", 24), ("BRIDGE y=30", 30)):
+        plan(title, lambda x, z, y=y: ch(G.get(x, y, z)))
+    lines.append("SECTIONS (X range): " + ", ".join(f"{ROMAN[n - 1]} {sec_range(n)[0]}-{sec_range(n)[1]}"
+                                                     for n in range(1, 23)))
+    lines.append("")
+    lines.append("CONTROL & LABEL POSITIONS (local x, y, z; world = ship origin + local; signs are written by the script)")
+    for sg in sorted(SIGNS, key=lambda t: (t["x"], t["y"], t["z"])):
         lines.append(f"  sign ({sg['x']:3d},{sg['y']:3d},{sg['z']:3d})  " + sg["text"].replace("\n", " / "))
     for nb in NOTEBLOCKS:
-        bt = nb["button"]
-        lines.append(f"  alarm note block ({nb['x']},{nb['y']},{nb['z']}) on {nb['under']}, button ({bt['x']},{bt['y']},{bt['z']})")
-    r = CONTROLS["radar"]
-    lines.append(f"  radar lever {tuple(r['lever'])}, display centre {tuple(r['centre'])}, sweep ring {[tuple(c) for c in r['ring']]}")
+        lines.append(f"  alarm note block ({nb['x']},{nb['y']},{nb['z']})")
+    for c in CIRCUITS:
+        lines.append(f"  circuit {c['name']}: inputs {c['inputs']} -> on {len(c['expect_on'])}, off {len(c['expect_off'])}")
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def build():
     build_hull()
+    citadel_layout()
+    machinery_and_rooms()
+    magazines()
+    crew_decks()
+    companionways()
+    deck_armament()
+    superstructure()
+    deck_fittings()
     railings()
-    build_forecastle_fittings()
-    main_turret(102, deck_y(102) + 1, +1)    # Anton
-    main_turret(94, deck_y(94) + 3, +1)      # Bruno (superfiring)
-    main_turret(33, deck_y(33) + 3, -1)      # Caesar (superfiring)
-    main_turret(25, deck_y(25) + 1, -1)      # Dora
-    build_forward_superstructure()
-    build_funnel_and_hangar()
-    build_aft_superstructure()
-    for x, fwd in ((84, +1), (66, +1), (40, -1)):    # 15 cm twin turrets, 3 per side
-        sec_turret(x, 2, fwd, 9)
-        sec_turret(x, 16, fwd, 9)
-    interior()
-    ladders_and_hatches()
-    redstone()
-    connect_pass()
+    build_systems()
 
 
 def main():
     db = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "source", "data", "block_schema_1.26.60.json")
     build()
     bp = os.path.join(ROOT, "behavior_pack")
-    palette, layer0 = export_structure(os.path.join(bp, "structures", "bismarck", "kms_bismarck.mcstructure"), db)
+    palette, stats = export_structures(os.path.join(bp, "structures", "bismarck"), db)
     data = {
         "size": [LX, LY, LZ],
         "waterTop": WATER_TOP,
+        "segments": [{"id": s["id"], "x": s["x"], "size": s["size"]} for s in stats],
         "signs": SIGNS,
         "noteblocks": NOTEBLOCKS,
-        "radar": CONTROLS["radar"],
+        "radar": CONTROLS.get("radar", []),
+        "guns": GUNS,
+        "spawn": CONTROLS.get("spawn", [30, 16, 17]),
     }
     with open(os.path.join(bp, "scripts", "ship_data.js"), "w") as f:
         f.write("// Generated by source/generate_ship.py - do not edit by hand.\n")
-        f.write("export const SHIP = " + json.dumps(data, indent=1) + ";\n")
+        f.write("export const SHIP = " + json.dumps(data, separators=(",", ":")) + ";\n")
     write_maps(os.path.join(ROOT, "documentation", "BLUEPRINT_MAPS.txt"))
-    solid = sum(1 for i in layer0 if i > 0)
-    print(f"structure {LX}x{LY}x{LZ}, palette {len(palette)}, ship blocks {solid}, "
-          f"signs {len(SIGNS)}, noteblocks {len(NOTEBLOCKS)}")
+    total = sum(s["blocks"] for s in stats)
+    print(f"structure {LX}x{LY}x{LZ} in {len(stats)} segments, palette {len(palette)}, ship blocks {total}, "
+          f"signs {len(SIGNS)}, noteblocks {len(NOTEBLOCKS)}, circuits {len(CIRCUITS)}")
 
 
 if __name__ == "__main__":

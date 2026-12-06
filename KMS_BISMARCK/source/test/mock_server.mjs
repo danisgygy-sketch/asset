@@ -1,6 +1,7 @@
 // Minimal in-memory stand-in for the parts of @minecraft/server that main.js uses.
 export const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
+export const CustomCommandParamType = { Boolean: 0, Integer: 1, Float: 2, String: 3, Location: 6 };
 
 let terrain = () => "minecraft:air";
 export const types = new Map();
@@ -10,6 +11,10 @@ export const placed = [];
 export const tickingAreas = new Map();
 export const intervals = new Map();
 export let maxFill = 0;
+export const explosions = [];
+export const particles = [];
+let tick = 0;
+const timeouts = [];
 const pending = [];
 const startupSubs = [];
 const scriptEventSubs = [];
@@ -45,6 +50,9 @@ const dimension = {
     if (l.y < -64 || l.y >= 320) return undefined;
     return new Block(this, l.x, l.y, l.z);
   },
+  createExplosion(location, radius, options) { explosions.push({ location, radius, options }); return true; },
+  spawnParticle(id, location) { particles.push({ id, location }); },
+  playSound() {},
   fillBlocks(vol, block) {
     const { from: a, to: b } = vol;
     const n = (b.x - a.x + 1) * (b.y - a.y + 1) * (b.z - a.z + 1);
@@ -72,7 +80,7 @@ export const world = {
     removeAllTickingAreas: () => tickingAreas.clear()
   },
   structureManager: {
-    get: (id) => (id === "bismarck:kms_bismarck" ? { id } : undefined),
+    get: (id) => (/^bismarck:kms_bismarck_\d+$/.test(id) ? { id } : undefined),
     place(structure, dim, location, options) {
       if (tickingAreas.size === 0) throw new Error("placing structure with no loaded area");
       placed.push({ structure, location, options });
@@ -90,6 +98,8 @@ export const system = {
   run: (f) => { pending.push(Promise.resolve().then(f)); },
   waitTicks: () => Promise.resolve(),
   runInterval(f) { const id = intervals.size + 1 + Math.random(); intervals.set(id, f); return id; },
+  runTimeout(f, delay = 0) { timeouts.push({ at: tick + delay, f }); return Math.random(); },
+  get currentTick() { return tick; },
   clearRun: (id) => intervals.delete(id)
 };
 
@@ -112,6 +122,8 @@ export function makePlayer(location) {
   return {
     typeId: "minecraft:player", isValid: true, location, dimension, msgs,
     sendMessage: (m) => msgs.push(m),
+    view: null,      // block location the player looks at
+    getBlockFromViewDirection() { return this.view ? { block: new Block(dimension, this.view.x, this.view.y, this.view.z) } : undefined; },
     teleport(l) { this.location = l; },
     onScreenDisplay: { setActionBar: () => {} }
   };
@@ -122,5 +134,9 @@ export function fireLever(location, isPowered) {
 }
 
 export function tickIntervals(n) {
-  for (let i = 0; i < n; i++) for (const f of [...intervals.values()]) f();
+  for (let i = 0; i < n; i++) {
+    tick++;
+    for (const t of timeouts.splice(0)) if (t.at <= tick) t.f(); else timeouts.push(t);
+    for (const f of [...intervals.values()]) f();
+  }
 }

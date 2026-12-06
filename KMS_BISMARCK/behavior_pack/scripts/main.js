@@ -1,10 +1,12 @@
 // KMS BISMARCK — adaptive sea/harbour placement engine (Script API @minecraft/server 2.11.0, no experiments).
 // Modelled on the "Regional Airport Peak v2" builder: survey -> tiled, chunk-loaded site preparation
-// with progress in the action bar -> structure placement -> post-placement (signs, alarm note blocks).
+// with progress in the action bar -> structure placement per 64-block segment -> post-placement (signs).
+// Also: FuMO 23 A-scope radar consoles and the scripted main battery (/bismarck:fire, /bismarck:level).
 import {
   BlockPermutation,
   BlockVolume,
   CommandPermissionLevel,
+  CustomCommandParamType,
   CustomCommandStatus,
   system,
   world
@@ -12,7 +14,6 @@ import {
 import { SHIP } from "./ship_data.js";
 
 const CFG = {
-  structureId: "bismarck:kms_bismarck",
   sizeX: SHIP.size[0],   // length, bow toward +X (east)
   sizeY: SHIP.size[1],
   sizeZ: SHIP.size[2],   // beam, port = -Z (north), starboard = +Z (south)
@@ -23,7 +24,13 @@ const CFG = {
   surveyStep: 4,
   surveyRange: 48,
   tileX: 64,
-  sweepTicks: 4          // radar sweep step (only runs while a radar lever is ON)
+  sweepTicks: 3,         // radar trace step (only runs while a radar lever is ON)
+  gunRange: 480,         // max target distance from the player's eye (blocks)
+  safeDistance: 40,      // no impact closer than this to any registered ship
+  shellRadius: 6,        // HE: explosion power per shell
+  levelRadius: 8,        // /bismarck:level: radius of the column cleared by each shell
+  levelHeight: 160,      // /bismarck:level: blocks cleared above the flatten height
+  salvoCooldown: 60      // ticks between salvos of one ship
 };
 const REGISTRY_KEY = "bismarck:ships";
 const PREFIX = "§b[KMS Bismarck]§r ";
@@ -163,9 +170,9 @@ async function buildShip(dim, ox, waterline, oz, player) {
     player?.sendMessage(PREFIX + `§cGaris air Y=${waterline} terlalu dekat batas dunia (${r.min}..${r.max - 1}).§r`);
     return false;
   }
-  const structure = world.structureManager.get(CFG.structureId);
-  if (!structure) {
-    player?.sendMessage(PREFIX + `§cStruktur ${CFG.structureId} tidak ditemukan. Pastikan Behavior Pack aktif.§r`);
+  const missing = SHIP.segments.find((sg) => !world.structureManager.get(sg.id));
+  if (missing) {
+    player?.sendMessage(PREFIX + `§cStruktur ${missing.id} tidak ditemukan. Pastikan Behavior Pack aktif.§r`);
     return false;
   }
   activeBuild = true;
@@ -207,19 +214,24 @@ async function buildShip(dim, ox, waterline, oz, player) {
         await system.waitTicks(1);
       });
     }
-    await withLoadedArea(dim, ox, oz, ox + CFG.sizeX - 1, oz + CFG.sizeZ - 1, async () => {
-      world.structureManager.place(structure, dim, { x: ox, y: keel, z: oz }, { includeEntities: false, waterlogged: false });
-      await system.waitTicks(2);
-      decorate(dim, ox, keel, oz);
-      progress(99, "memasang papan tanda & alarm...");
-      await system.waitTicks(1);
-    });
-    registerShip({ dim: dim.id, x: ox, y: keel, z: oz, radar: false });
+    for (let i = 0; i < SHIP.segments.length; i++) {
+      const sg = SHIP.segments[i];
+      await withLoadedArea(dim, ox + sg.x, oz, ox + sg.x + sg.size[0] - 1, oz + CFG.sizeZ - 1, async () => {
+        world.structureManager.place(world.structureManager.get(sg.id), dim, { x: ox + sg.x, y: keel, z: oz },
+          { includeEntities: false, waterlogged: false });
+        await system.waitTicks(2);
+        decorate(dim, ox, keel, oz, sg.x, sg.x + sg.size[0] - 1);
+      });
+      progress(90 + Math.round(((i + 1) / SHIP.segments.length) * 9), `memasang kapal, bagian ${i + 1}/${SHIP.segments.length}...`);
+    }
+    registerShip({ dim: dim.id, x: ox, y: keel, z: oz, radar: [] });
     if (player?.isValid) {
-      player.teleport({ x: ox + 12.5, y: keel + 9, z: oz + 9.5 });
+      const sp = SHIP.spawn;
+      player.teleport({ x: ox + sp[0] + 0.5, y: keel + sp[1], z: oz + sp[2] + 0.5 });
       player.onScreenDisplay.setActionBar(`§a§l[KMS Bismarck]§r §f100% SELESAI - garis air Y=${waterline}`);
       player.sendMessage(PREFIX + `Selesai! Lunas di §e(${ox}, ${keel}, ${oz})§r, haluan menghadap §etimur (+X)§r.
-§7• Panel listrik pusat: ruang komando (deckhouse depan). Lampu navigasi: anjungan. Radar: ruang peta.
+§7• Telegraf mesin: Kommandozentrale (dek platform, seksi XIV). Radar: Vormars, anjungan, pos komando belakang.
+§7• Meriam: lihat ke sasaran lalu §e/bismarck:fire§7, atau §e/bismarck:level [tinggi]§7 untuk meratakan bukit.
 §7• Kamu dipindahkan ke geladak belakang. Lihat documentation/BUILD_REFERENCE.md untuk semua kontrol.`);
     }
     return true;
@@ -235,8 +247,8 @@ function sealColumn(dim, x, z, bed, waterline) {
   }
 }
 
-function decorate(dim, ox, oy, oz) {
-  const at = (p) => dim.getBlock({ x: ox + p.x, y: oy + p.y, z: oz + p.z });
+function decorate(dim, ox, oy, oz, xa, xb) {
+  const at = (p) => (p.x >= xa && p.x <= xb ? dim.getBlock({ x: ox + p.x, y: oy + p.y, z: oz + p.z }) : undefined);
   for (const nb of SHIP.noteblocks) {
     at(nb)?.setType("minecraft:noteblock");
     at(nb.button)?.setPermutation(BlockPermutation.resolve("minecraft:stone_button",
@@ -268,12 +280,15 @@ async function removeNearest(player) {
   }
   const s = ships[best];
   const dim = player.dimension;
-  stopRadar(s);
+  SHIP.radar.forEach((_, c) => stopRadar(s, c));
   const waterline = s.y + CFG.waterTop;
-  await withLoadedArea(dim, s.x, s.z, s.x + CFG.sizeX - 1, s.z + CFG.sizeZ - 1, () => {
-    fillBox(dim, s.x, waterline + 1, s.z, s.x + CFG.sizeX - 1, s.y + CFG.sizeY, s.z + CFG.sizeZ - 1, "minecraft:air");
-    fillBox(dim, s.x, s.y, s.z, s.x + CFG.sizeX - 1, waterline, s.z + CFG.sizeZ - 1, "minecraft:water");
-  });
+  for (const sg of SHIP.segments) {
+    const a = s.x + sg.x, b = a + sg.size[0] - 1;
+    await withLoadedArea(dim, a, s.z, b, s.z + CFG.sizeZ - 1, () => {
+      fillBox(dim, a, waterline + 1, s.z, b, s.y + CFG.sizeY, s.z + CFG.sizeZ - 1, "minecraft:air");
+      fillBox(dim, a, s.y, s.z, b, waterline, s.z + CFG.sizeZ - 1, "minecraft:water");
+    });
+  }
   ships.splice(best, 1);
   saveShips(ships);
   player.sendMessage(PREFIX + `Kapal di (${s.x}, ${s.y}, ${s.z}) dihapus; area dikembalikan menjadi air.`);
@@ -296,57 +311,180 @@ function registerShip(ship) {
   saveShips(ships);
 }
 
-const sweeps = new Map();   // ship key -> runInterval id
-const keyOf = (s) => `${s.dim}|${s.x}|${s.y}|${s.z}`;
+// FuMO 23 A-scope: cell 0 = transmitted pulse (always bright), a trace runs along the cells and a target echo
+// stands at one range cell, changing after every few sweeps.
+const sweeps = new Map();   // ship key|console -> runInterval id
+const keyOf = (s, c) => `${s.dim}|${s.x}|${s.y}|${s.z}|${c}`;
 
-function startRadar(s) {
-  if (sweeps.has(keyOf(s))) return;
-  let step = 0;
+function radarCells(s, c) {
+  const dim = world.getDimension(s.dim);
+  return SHIP.radar[c].cells.map((p) => () => dim.getBlock({ x: s.x + p[0], y: s.y + p[1], z: s.z + p[2] }));
+}
+
+function startRadar(s, c) {
+  if (sweeps.has(keyOf(s, c))) return;
+  const cells = radarCells(s, c);
+  let step = 0, echo = 2 + Math.floor(Math.random() * (cells.length - 2)), sweepsDone = 0;
   const id = system.runInterval(() => {
-    const dim = world.getDimension(s.dim);
-    const ring = SHIP.radar.ring;
-    const cell = (i) => dim.getBlock({ x: s.x + ring[i][0], y: s.y + ring[i][1], z: s.z + ring[i][2] });
     try {
-      cell((step + ring.length - 2) % ring.length)?.setType("minecraft:black_concrete");
-      cell((step + ring.length - 1) % ring.length)?.setType("minecraft:green_concrete");   // afterglow
-      cell(step)?.setType("minecraft:verdant_froglight");
+      cells.forEach((cell, i) => {
+        const bright = i === 0 || i === step || (i === echo && step >= echo);
+        cell()?.setType(bright ? "minecraft:verdant_froglight" : "minecraft:black_concrete");
+      });
     } catch {
       // chunk unloaded: skip this frame
     }
-    step = (step + 1) % ring.length;
+    step = (step + 1) % cells.length;
+    if (step === 0 && ++sweepsDone % 4 === 0) echo = 2 + Math.floor(Math.random() * (cells.length - 2));
   }, CFG.sweepTicks);
-  sweeps.set(keyOf(s), id);
+  sweeps.set(keyOf(s, c), id);
 }
 
-function stopRadar(s) {
-  const id = sweeps.get(keyOf(s));
+function stopRadar(s, c) {
+  const id = sweeps.get(keyOf(s, c));
   if (id !== undefined) system.clearRun(id);
-  sweeps.delete(keyOf(s));
-  const dim = world.getDimension(s.dim);
-  for (const c of SHIP.radar.ring) {
+  sweeps.delete(keyOf(s, c));
+  for (const cell of radarCells(s, c)) {
     try {
-      dim.getBlock({ x: s.x + c[0], y: s.y + c[1], z: s.z + c[2] })?.setType("minecraft:black_concrete");
+      cell()?.setType("minecraft:black_concrete");
     } catch {
       // unloaded
     }
   }
 }
 
+function radarOn(s) {
+  return Array.isArray(s.radar) ? s.radar : [];
+}
+
 world.afterEvents.leverAction.subscribe((ev) => {
   const l = ev.block.location;
   const dimId = ev.dimension.id;
   const ships = loadShips();
-  const s = ships.find((sh) => sh.dim === dimId && l.x - sh.x === SHIP.radar.lever[0] &&
-    l.y - sh.y === SHIP.radar.lever[1] && l.z - sh.z === SHIP.radar.lever[2]);
-  if (!s) return;
-  s.radar = ev.isPowered;
-  saveShips(ships);
-  if (ev.isPowered) startRadar(s); else stopRadar(s);
+  for (const s of ships) {
+    if (s.dim !== dimId) continue;
+    const c = SHIP.radar.findIndex((r) => l.x - s.x === r.lever[0] && l.y - s.y === r.lever[1] && l.z - s.z === r.lever[2]);
+    if (c < 0) continue;
+    s.radar = radarOn(s).filter((i) => i !== c).concat(ev.isPowered ? [c] : []);
+    saveShips(ships);
+    if (ev.isPowered) startRadar(s, c); else stopRadar(s, c);
+    return;
+  }
 });
 
 world.afterEvents.worldLoad.subscribe(() => {
-  for (const s of loadShips()) if (s.radar) startRadar(s);
+  for (const s of loadShips()) for (const c of radarOn(s)) startRadar(s, c);
 });
+
+// ----------------------------------------------------------------------------- main battery (scripted)
+// Shells are simulated by the script: muzzle flash at the gun, a particle trail along a ballistic arc, then either an
+// HE explosion (/bismarck:fire) or a cleared cylinder above a flatten height (/bismarck:level). No TNT is used: TNT
+// entities would fall back onto the ship and their flight cannot be aimed reliably.
+const lastSalvo = new Map();
+
+function nearestShip(player, maxD) {
+  let best, bestD = Infinity;
+  for (const s of loadShips()) {
+    if (s.dim !== player.dimension.id) continue;
+    const d = Math.hypot(player.location.x - (s.x + CFG.sizeX / 2), player.location.z - (s.z + CFG.sizeZ / 2));
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return bestD <= maxD ? best : undefined;
+}
+
+// relative bearing of a point from the ship, clockwise from the bow (+X); starboard (+Z) = 90
+export function bearing(s, p) {
+  const deg = Math.atan2(p.z - (s.z + CFG.sizeZ / 2), p.x - (s.x + CFG.sizeX / 2)) * 180 / Math.PI;
+  return (deg + 360) % 360;
+}
+
+export function inArc(b, [from, to]) {
+  return from > to ? b >= from || b <= to : b >= from && b <= to;
+}
+
+function distanceToShips(dimId, p) {
+  let d = Infinity;
+  for (const s of loadShips()) {
+    if (s.dim !== dimId) continue;
+    const dx = Math.max(s.x - p.x, 0, p.x - (s.x + CFG.sizeX - 1));
+    const dz = Math.max(s.z - p.z, 0, p.z - (s.z + CFG.sizeZ - 1));
+    const dy = Math.max(s.y - p.y, 0, p.y - (s.y + CFG.sizeY - 1));
+    d = Math.min(d, Math.hypot(dx, dy, dz));
+  }
+  return d;
+}
+
+function safe(fn) {
+  try {
+    fn();
+  } catch {
+    // unloaded chunk or unknown particle on this platform: skip
+  }
+}
+
+function clearColumn(dim, c, floorY) {
+  const r = CFG.levelRadius;
+  const hi = Math.min(dim.heightRange.max - 1, floorY + CFG.levelHeight);
+  for (let dx = -r; dx <= r; dx++) {
+    const w = Math.floor(Math.sqrt(r * r - dx * dx));
+    fillBox(dim, c.x + dx, floorY + 1, c.z - w, c.x + dx, hi, c.z + w, "minecraft:air");
+  }
+}
+
+// mode "fire": HE salvo; mode "level": flatten everything above floorY around each impact
+function salvo(player, mode, floorY) {
+  const s = nearestShip(player, 300);
+  if (!s) return "Tidak ada KMS Bismarck terdaftar dalam radius 300 blok.";
+  const k = keyOf(s, "guns");
+  if (system.currentTick - (lastSalvo.get(k) ?? -1e9) < CFG.salvoCooldown) return "Meriam sedang diisi ulang...";
+  const hit = player.getBlockFromViewDirection({ maxDistance: CFG.gunRange, includeLiquidBlocks: true });
+  if (!hit) return `Tidak ada sasaran dalam ${CFG.gunRange} blok (atau chunk belum dimuat).`;
+  const t = hit.block.location;
+  if (distanceToShips(s.dim, t) < CFG.safeDistance) return `Sasaran terlalu dekat dengan kapal (< ${CFG.safeDistance} blok).`;
+  const b = bearing(s, t);
+  const guns = SHIP.guns.filter((g) => inArc(b, g.arc));
+  if (!guns.length) return `Baringan ${Math.round(b)}° di luar sektor tembak semua turret.`;
+  if (mode === "level" && floorY === undefined) floorY = s.y + CFG.waterTop + 1;
+  lastSalvo.set(k, system.currentTick);
+  const dim = player.dimension;
+  guns.forEach((g, gi) => g.muzzles.forEach((m, mi) => {
+    const from = { x: s.x + m[0] + 0.5, y: s.y + m[1] + 0.5, z: s.z + m[2] + 0.5 };
+    const spread = mode === "fire" ? 4 : 2;
+    const to = { x: t.x + 0.5 + (Math.random() - 0.5) * spread * 2, y: t.y + 0.5, z: t.z + 0.5 + (Math.random() - 0.5) * spread * 2 };
+    system.runTimeout(() => fireShell(dim, from, to, mode, floorY), gi * 4 + mi * 2);
+  }));
+  return `Salvo ${guns.map((g) => g.name).join(", ")} -> baringan ${Math.round(b)}°, ` +
+    `jarak ${Math.round(Math.hypot(t.x - player.location.x, t.z - player.location.z))} blok` +
+    (mode === "level" ? `, meratakan di atas Y=${floorY}` : "");
+}
+
+function fireShell(dim, from, to, mode, floorY) {
+  safe(() => dim.spawnParticle("minecraft:huge_explosion_emitter", from));
+  safe(() => dim.playSound("random.explode", from, { volume: 4, pitch: 0.5 }));
+  const dist = Math.hypot(to.x - from.x, to.z - from.z);
+  const ticks = Math.max(8, Math.min(60, Math.round(dist / 12)));
+  const apex = Math.min(80, dist * 0.18);
+  let i = 0;
+  const id = system.runInterval(() => {
+    i++;
+    const f = i / ticks;
+    const p = {
+      x: from.x + (to.x - from.x) * f,
+      y: from.y + (to.y - from.y) * f + 4 * apex * f * (1 - f),
+      z: from.z + (to.z - from.z) * f
+    };
+    safe(() => dim.spawnParticle("minecraft:basic_flame_particle", p));
+    if (i < ticks) return;
+    system.clearRun(id);
+    if (mode === "fire") {
+      safe(() => dim.createExplosion(to, CFG.shellRadius, { breaksBlocks: true, causesFire: false, allowUnderwater: true }));
+    } else {
+      safe(() => clearColumn(dim, { x: Math.floor(to.x), z: Math.floor(to.z) }, floorY));
+      safe(() => dim.spawnParticle("minecraft:huge_explosion_emitter", to));
+      safe(() => dim.playSound("random.explode", to, { volume: 4 }));
+    }
+  }, 1);
+}
 
 // ----------------------------------------------------------------------------- commands
 function originOf(player) {
@@ -372,7 +510,7 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
       system.run(() => void action(e));
       return { status: CustomCommandStatus.Success, message: "KMS Bismarck: perintah diterima." };
     });
-  reg("bismarck:survey", "Survei laut/daratan untuk KMS Bismarck (126x17, haluan ke timur)", async (p) => {
+  reg("bismarck:survey", `Survei laut/daratan untuk KMS Bismarck 1:1 (${CFG.sizeX}x${CFG.sizeZ}, haluan ke timur)`, async (p) => {
     const o = originOf(p);
     p.sendMessage(PREFIX + "Memindai lokasi...");
     p.sendMessage(surveyReport(o, await surveySite(p.dimension, o.x, o.y, o.z)));
@@ -383,6 +521,19 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
     return buildShip(p.dimension, o.x, o.y - 1, o.z, p);
   });
   reg("bismarck:remove", "Hapus KMS Bismarck terdekat yang dibangun oleh add-on ini", removeNearest);
+  const gun = (name, description, mode, params) => customCommandRegistry.registerCommand(
+    { name, description, permissionLevel: CommandPermissionLevel.GameDirectors, cheatsRequired: true, optionalParameters: params },
+    (origin, height) => {
+      const e = origin.sourceEntity;
+      if (!e || e.typeId !== "minecraft:player") {
+        return { status: CustomCommandStatus.Failure, message: "Jalankan perintah ini sebagai pemain." };
+      }
+      system.run(() => e.sendMessage(PREFIX + salvo(e, mode, height)));
+      return { status: CustomCommandStatus.Success, message: "KMS Bismarck: perintah tembak diterima." };
+    });
+  gun("bismarck:fire", "Salvo meriam 38 cm (ledakan HE) ke blok yang kamu lihat", "fire", []);
+  gun("bismarck:level", "Salvo peratakan: hapus bukit di atas tinggi Y (default garis air + 1) di titik yang kamu lihat", "level",
+    [{ name: "tinggi", type: CustomCommandParamType.Integer }]);
 });
 
 system.afterEvents.scriptEventReceive.subscribe((ev) => {

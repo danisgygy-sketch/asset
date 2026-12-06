@@ -77,29 +77,40 @@ def validate():
     # icon
     with open(os.path.join(BP, "pack_icon.png"), "rb") as f:
         check(f.read(8) == b"\x89PNG\r\n\x1a\n", "pack_icon.png is a PNG")
-    # structure file
-    spath = os.path.join(BP, "structures", "bismarck", "kms_bismarck.mcstructure")
-    with open(spath, "rb") as f:
-        root = nbt_le.loads(f.read())
-    size = root["size"]
-    check(root["format_version"] == 1 and size == [126, 34, 19], f"mcstructure parses, size {size}")
-    layers = root["structure"]["block_indices"]
-    pal = root["structure"]["palette"]["default"]["block_palette"]
-    n = size[0] * size[1] * size[2]
-    check(len(layers) == 2 and all(len(l) == n for l in layers), "two block layers of size x*y*z")
-    check(all(-1 <= i < len(pal) for i in layers[0]) and set(layers[1]) == {-1}, "block indices reference the palette")
+    # structure files: segments of <= 64 blocks along X that join into the full ship
+    folder = os.path.join(BP, "structures", "bismarck")
+    files = sorted(f for f in os.listdir(folder) if f.endswith(".mcstructure"))
+    check(files == [f"kms_bismarck_{i}.mcstructure" for i in range(len(files))], f"{len(files)} structure segments")
     schema = generate_ship.load_schema(os.path.join(HERE, "data", "block_schema_1.26.60.json"))
-    generate_ship.validate_palette([(b["name"], tuple(sorted(b["states"].items()))) for b in pal], schema)
-    check(True, f"all {len(pal)} palette entries match the 1.26.60 block-state schema")
+    total_x = 0
+    for f in files:
+        with open(os.path.join(folder, f), "rb") as fh:
+            root = nbt_le.loads(fh.read())
+        size = root["size"]
+        check(root["format_version"] == 1 and size[0] <= 64 and size[1:] == [generate_ship.LY, generate_ship.LZ],
+              f"{f} parses, size {size}")
+        layers = root["structure"]["block_indices"]
+        pal = root["structure"]["palette"]["default"]["block_palette"]
+        n = size[0] * size[1] * size[2]
+        check(len(layers) == 2 and all(len(l) == n for l in layers), f"{f}: two block layers of size x*y*z")
+        check(all(-1 <= i < len(pal) for i in layers[0]) and set(layers[1]) == {-1}, f"{f}: indices reference the palette")
+        generate_ship.validate_palette([(b["name"], tuple(sorted(b["states"].items()))) for b in pal], schema)
+        check(True, f"{f}: all {len(pal)} palette entries match the 1.26.60 block-state schema")
+        total_x += size[0]
+    check(total_x == generate_ship.LX, f"segments add up to the full length {generate_ship.LX}")
     try:
         generate_ship.validate_palette([("minecraft:lever", (("lever_direction", "sideways"), ("open_bit", 0)))], schema)
         check(False, "validator rejects a bad block state")
     except SystemExit as e:
         check("not in" in str(e), "validator rejects a bad block state")
+    import redstone
+    check(redstone.selftest(), "redstone simulator self-test")
+    check(len(generate_ship.CIRCUITS) > 0 and all("expect_off" in c for c in generate_ship.CIRCUITS),
+          f"{len(generate_ship.CIRCUITS)} redstone circuits verified (each input lights only its own outputs)")
     # script references
     with open(entry) as f:
         js = f.read()
-    check('structureId: "bismarck:kms_bismarck"' in js, "script structure id matches structures/bismarck/kms_bismarck")
+    check("SHIP.segments" in js, "script places the structure segments listed in ship_data.js")
     check('from "./ship_data.js"' in js and os.path.isfile(os.path.join(BP, "scripts", "ship_data.js")), "ship_data.js present")
     with open(os.path.join(BP, "functions", "build_bismarck.mcfunction")) as f:
         check("scriptevent bismarck:build_here" in f.read(), "function triggers the script builder")
@@ -134,15 +145,17 @@ def package():
           "no resource pack: the ship uses vanilla blocks only, so none is needed")
 
 
-SCRIPT_PLACED = {"wall_sign", "noteblock", "stone_button", "verdant_froglight", "green_concrete", "black_concrete",
+SCRIPT_PLACED = {"wall_sign", "noteblock", "stone_button", "verdant_froglight", "black_concrete",
                  "water", "stone", "stone_bricks"}
 
 
 def write_schema(full):
     """Refresh source/data/block_schema_*.json from full block-state data, for the blocks this add-on uses."""
-    with open(os.path.join(BP, "structures", "bismarck", "kms_bismarck.mcstructure"), "rb") as f:
-        pal = nbt_le.loads(f.read())["structure"]["palette"]["default"]["block_palette"]
-    used = {b["name"][10:] for b in pal} | SCRIPT_PLACED
+    folder = os.path.join(BP, "structures", "bismarck")
+    used = set(SCRIPT_PLACED)
+    for f in os.listdir(folder):
+        with open(os.path.join(folder, f), "rb") as fh:
+            used |= {b["name"][10:] for b in nbt_le.loads(fh.read())["structure"]["palette"]["default"]["block_palette"]}
     used.discard("air")
     missing = sorted(used - set(full))
     if missing:

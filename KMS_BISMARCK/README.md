@@ -1,7 +1,8 @@
 # KMS BISMARCK — Replika Historis untuk Minecraft Bedrock
 
-Kapal tempur Bismarck (konfigurasi 24 Mei 1941) skala 1:2: **126 blok panjang × 17 blok lebar** (rasio 7,4, mengikuti gambar tampak atas), lambung, superstruktur, interior yang bisa dijelajahi,
-dan sistem redstone non-tempur. Penempatannya otomatis di laut, atau di darat dengan menggali kolam pelabuhan, memakai mesin yang
+Kapal tempur Bismarck (konfigurasi 24 Mei 1941) **skala 1:1: 251 blok panjang × 36 blok lebar**, lunas sampai puncak tiang 58 blok.
+Garis lambung, posisi turret, dek, dan 22 seksi kedap air mengikuti data riset (lihat `documentation/RESEARCH_BISMARCK.md`).
+Ada interior yang bisa dijelajahi, sistem redstone yang diverifikasi simulator, radar A-scope, dan meriam 38 cm yang bisa menembak lewat script. Penempatannya otomatis di laut, atau di darat dengan menggali kolam pelabuhan, memakai mesin yang
 sama seperti "Regional Airport Peak v2".
 
 ![preview](documentation/preview_side.png)
@@ -20,7 +21,7 @@ Resource Pack tidak diperlukan karena kapal hanya memakai blok vanilla.
 3. Aktifkan **Cheats**. Tidak ada toggle eksperimen yang diperlukan.
 
 ## Cara memakai
-Berdiri di **sudut barat-laut** lokasi. Kapal memanjang **126 blok ke timur (+X, haluan)** dan **19 blok ke selatan (+Z)** (lambung 17 blok di Z 1–17; baris Z 0 dan Z 18 kosong).
+Berdiri di **sudut barat-laut** lokasi. Kapal memanjang **251 blok ke timur (+X, haluan)** dan **36 blok ke selatan (+Z)**.
 
 | Perintah | Fungsi |
 |---|---|
@@ -28,31 +29,48 @@ Berdiri di **sudut barat-laut** lokasi. Kapal memanjang **126 blok ke timur (+X,
 | `/bismarck:build_auto` | survei, lalu membangun di garis air yang terdeteksi (laut atau kolam pelabuhan) |
 | `/bismarck:build` | membangun dengan garis air = blok di bawah kakimu |
 | `/bismarck:remove` | menghapus kapal terdekat (≤ 200 blok) yang dibuat add-on ini; area kembali menjadi air |
+| `/bismarck:fire` | salvo meriam 38 cm ke blok yang kamu lihat (ledakan, merusak blok) |
+| `/bismarck:level [tinggi]` | salvo peratakan: semua blok di atas Y `tinggi` dihapus dalam radius 8 di sekitar tiap titik jatuh (default: garis air + 1) |
 | `/function build_bismarck` | sama dengan `build_auto` (`build_bismarck_here` = sama dengan `build`) |
 
 Progres tampil di action bar. Setelah selesai kamu dipindahkan ke geladak belakang.
 
-**PENTING — merusak.** Area 138 × 31 blok (kapal + margin 6) dibersihkan sampai di atas tiang dan dikeruk menjadi air sampai 2 blok di bawah lunas.
+**PENTING — merusak.** Area 263 × 48 blok (kapal + margin 6) dibersihkan sampai di atas tiang dan dikeruk menjadi air sampai 2 blok di bawah lunas.
 Tanggul stone bricks dibuat di tempat air bisa tumpah. Jangan bangun di atas base atau desa.
 
+## Meriam (untuk meratakan bukit)
+1. Berdiri di dekat kapal (≤ 300 blok), arahkan pandangan ke bukit/sasaran (≤ 480 blok, chunk harus sudah dimuat).
+2. `/bismarck:fire` = ledakan HE, atau `/bismarck:level 70` = bukit dipotong rata di Y 70.
+3. Hanya turret yang bisa mengarah ke sasaran yang menembak: Anton & Bruno ke depan dan samping, Cäsar & Dora ke belakang dan samping.
+   Sasaran di samping kapal ditembak keempat turret (8 peluru).
+4. Sasaran yang lebih dekat dari 40 blok ke kapal ditolak supaya kapal tidak ikut hancur. Jeda isi ulang 3 detik.
+
+Kenapa bukan TNT sungguhan? TNT yang dilontarkan dispenser tidak bisa dibidik ratusan blok, mudah jatuh di geladak, dan meledakkan
+kapalnya sendiri. Jadi peluru disimulasikan script: kilatan di moncong, jejak api melengkung, lalu ledakan atau peratakan di sasaran.
+Turret dan laras tidak berputar (blok statis).
+
 ## Yang bisa dicoba di kapal
-* **Ruang komando** (deckhouse depan): panel listrik pusat dengan 3 tuas penerangan.
-* **Anjungan**: tuas lampu navigasi di binnacle (merah kiri, hijau kanan) dan tombol alarm.
-* **Ruang peta** (di belakang anjungan): tuas radar FuMO 23, layar sapuan berputar.
-* **Platform cerobong**: 2 tuas lampu sorot.
-* **Kamar mesin** (dek bawah): konsol indikator 3 poros dan alarm.
-* **Hangar**: tuas pintu hangar, Arado Ar 196, dan alarm. Arado kedua ada di katapel.
-* **Dek tengah**: lorong kiri/kanan dengan tuas penerangan per seksi, tempat tidur awak, dan ruang makan.
+* **Kommandozentrale** (dek platform, seksi XIV, di bawah menara depan): 3 tuas **telegraf mesin**. Tuas ON menyalakan lampu "MAJU"
+  di ruang turbin tengah (seksi VIII) dan ruang turbin sayap (seksi X). Kabelnya terlihat di garis tengah Zwischendeck.
+* **Radar FuMO 23**: tuas di Vormars, anjungan navigasi, dan pos komando belakang menyalakan layar A-scope.
+* **Anjungan**: tuas lampu navigasi merah (kiri) dan hijau (kanan) di ujung sayap.
+* **Lampu sorot** (8): tuas di dasar tiap lampu, di cerobong, tiang utama, menara belakang, dan platform depan.
+* **Hangar**: hangar ganda (2 Arado) dan 2 hangar tunggal (1 Arado), tuas di samping tiap pintu.
+* **Interior**: ruang ketel dan turbin, magasin, lorong kiri/kanan di Zwischendeck dan dek baterai dengan pintu kedap air di setiap sekat,
+  ruang makan dengan tempat tidur susun, tangga di setiap seksi.
 
 Semua koordinat, tata letak, sistem, dan keterbatasan dijelaskan di [`documentation/BUILD_REFERENCE.md`](documentation/BUILD_REFERENCE.md).
 Peta denah per dek dan daftar posisi kontrol ada di [`documentation/BLUEPRINT_MAPS.txt`](documentation/BLUEPRINT_MAPS.txt).
 
-> Status pengujian: semua file sudah divalidasi otomatis (JSON, UUID, state blok 1.26.60, format struktur, ZIP, self-test script dengan
-> API tiruan). Add-on ini **belum diuji di dalam Minecraft**.
+> Status pengujian: semua file sudah divalidasi otomatis (JSON, UUID, state blok 1.26.60, format struktur, 21 sirkuit redstone di
+> simulator, ZIP, self-test script dengan API tiruan termasuk meriam). Add-on ini **belum diuji di dalam Minecraft**.
 
 ## Untuk pengembang
 ```
-source/generate_ship.py     model kapal prosedural -> .mcstructure + ship_data.js + BLUEPRINT_MAPS.txt
+source/generate_ship.py     model kapal 1:1 prosedural -> 4 segmen .mcstructure + ship_data.js + BLUEPRINT_MAPS.txt
+source/ship_systems.py      sirkuit redstone + verifikasi dengan simulator
+source/redstone.py          simulator redstone (dust, repeater, obor, tuas) dan peletak kabel
+source/data/bismarck_reference.json   garis lambung dan posisi terukur
 source/nbt_le.py            pembaca/penulis NBT little-endian (tanpa dependensi)
 source/build.py             generate + validasi + self-test + kemas ke builds/
 source/render_preview.py    gambar pratinjau (butuh Pillow)
