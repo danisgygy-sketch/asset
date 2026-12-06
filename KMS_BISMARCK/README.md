@@ -38,14 +38,20 @@ Progres tampil di action bar. Setelah selesai kamu dipindahkan ke geladak belaka
 **PENTING — merusak.** Area 263 × 48 blok (kapal + margin 6) dibersihkan sampai di atas tiang dan dikeruk menjadi air sampai 2 blok di bawah lunas.
 Tanggul stone bricks dibuat di tempat air bisa tumpah. Jangan bangun di atas base atau desa.
 
-## Kendali tembak redstone di dalam turret
-Di dalam setiap turret (naik lewat tangga di barbette dari dek baterai) ada panel redstone:
-1. Atur **jarak** dengan 3 tuas di dinding kanan (biner 1 / 2 / 4): jarak = 100 + n × 50 blok (100–450).
-2. Tuas **MODE** di dinding kiri: OFF = ledakan HE, ON = meratakan (di atas garis air + 1).
-3. Nyalakan tuas **MUAT**: lampu SIAP menyala.
-4. Tekan tombol **TEMBAK**. Gerbang AND (obor redstone) menyalakan lampu TEMBAK dan bel note block. Script hanya menembak kalau
-   lampu itu benar-benar menyala, lurus searah laras (Anton/Bruno ke depan, Cäsar/Dora ke belakang).
-5. Setelah menembak, tuas MUAT dikembalikan ke OFF oleh script: harus "diisi ulang" dulu.
+## Kendali tembak (redstone) dan turret yang bisa berputar
+**Feuerleitstand** (pusat kendali tembak): dek platform seksi XV, tepat di depan Kommandozentrale. Turun lewat tangga di X 152.
+* 4 tombol **TEMBAK**: kiri Dora (X 153) dan Anton (X 155), kanan Cäsar dan Bruno. Tiap tombol tersambung kabel redstone
+  (repeater tiap 14 blok, 20–100 blok) ke ruang barbette turretnya.
+* 3 tuas **JARAK** di dinding depan (biner 1 / 2 / 4): jarak = 100 + n × 50 blok. Tuas **MODE**: OFF = ledakan, ON = meratakan.
+* Tombol **ALARM UMUM**: membunyikan bel (note block di atas emas) di sepanjang dek awak.
+
+**Ruang barbette** tiap turret (Anton/Bruno: Zwischendeck, Cäsar/Dora: dek baterai; pintu dari lorong):
+1. Nyalakan tuas **MUAT**: lampu SIAP menyala.
+2. Tombol TEMBAK di pusat kendali + MUAT = gerbang AND (obor redstone) → lampu TEMBAK + bel. Script menembak hanya kalau lampu itu
+   benar-benar menyala, ke arah turret sedang menghadap, sejauh jarak yang diatur. Setelah itu tuas MUAT kembali OFF (isi ulang).
+3. Tombol **PUTAR kiri/kanan** menyalakan lampu motor putar; turret berputar **45°** per tekanan, dalam sektor aslinya
+   (Anton/Bruno 225°–0°–135°, Cäsar/Dora 45°–180°–315°). Tidak berputar kalau ada blok yang menghalangi.
+4. Naik tangga di tengah barbette untuk masuk ke rumah turret.
 
 ## Meriam lewat perintah (untuk meratakan bukit ke segala arah)
 1. Berdiri di dekat kapal (≤ 300 blok), arahkan pandangan ke bukit/sasaran (≤ 480 blok, chunk harus sudah dimuat).
@@ -56,7 +62,7 @@ Di dalam setiap turret (naik lewat tangga di barbette dari dek baterai) ada pane
 
 Kenapa bukan TNT sungguhan? TNT yang dilontarkan dispenser tidak bisa dibidik ratusan blok, mudah jatuh di geladak, dan meledakkan
 kapalnya sendiri. Jadi peluru disimulasikan script: kilatan di moncong, jejak api melengkung, lalu ledakan atau peratakan di sasaran.
-Turret dan laras tidak berputar (blok statis).
+Perintah ini menembak dari posisi laras saat ini; untuk memutar turret pakai tombol di ruang barbette.
 
 ## Yang bisa dicoba di kapal
 * **Kommandozentrale** (dek platform, seksi XIV, di bawah menara depan): 3 tuas **telegraf mesin**. Tuas ON menyalakan lampu "MAJU"
@@ -65,6 +71,7 @@ Turret dan laras tidak berputar (blok statis).
 * **Lampu otomatis**: sensor siang-malam (terbalik) menyalakan 18 lampu geladak di tepi atap deckhouse, lampu puncak kedua tiang,
   dan lampu navigasi pada malam hari.
 * **Pintu kedap air otomatis**: pressure plate di kedua sisi pintu besi di setiap sekat (tombol tetap ada).
+* **Semprot magasin**: tuas di tiap ruang mesiu 38 cm (dek platform, dekat barbette) menyalakan lampu SEMPROT.
 * **Radar FuMO 23**: tuas di Vormars, anjungan navigasi, dan pos komando belakang menyalakan layar A-scope.
 * **Anjungan**: tuas lampu navigasi merah (kiri) dan hijau (kanan) di ujung sayap.
 * **Lampu sorot** (8): tuas di dasar tiap lampu, di cerobong, tiang utama, menara belakang, dan platform depan.
@@ -75,7 +82,7 @@ Turret dan laras tidak berputar (blok statis).
 Semua koordinat, tata letak, sistem, dan keterbatasan dijelaskan di [`documentation/BUILD_REFERENCE.md`](documentation/BUILD_REFERENCE.md).
 Peta denah per dek dan daftar posisi kontrol ada di [`documentation/BLUEPRINT_MAPS.txt`](documentation/BLUEPRINT_MAPS.txt).
 
-> Status pengujian: semua file sudah divalidasi otomatis (JSON, UUID, state blok 1.26.60, format struktur, 121 sirkuit redstone di
+> Status pengujian: semua file sudah divalidasi otomatis (JSON, UUID, state blok 1.26.60, format struktur, 134 sirkuit redstone di
 > simulator, ZIP, self-test script dengan API tiruan termasuk meriam). Add-on ini **belum diuji di dalam Minecraft**.
 
 ## Untuk pengembang

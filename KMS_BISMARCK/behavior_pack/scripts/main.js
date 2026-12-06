@@ -153,7 +153,7 @@ function surveyReport(o, s) {
 §7• Area:§r ${CFG.sizeX + 2 * CFG.margin}×${CFG.sizeZ + 2 * CFG.margin} blok | Kolom air: §b${Math.round(s.waterFraction * 100)}%§r -> ${mode}
 §7• Dasar alami:§r min Y=${s.minGround} | median Y=${s.medianGround} | max Y=${s.maxGround}
 §7• Kolom terlalu dangkal untuk lunas (akan dikeruk):§r §e${s.shallowColumns}§r
-§7• Garis air yang direkomendasikan:§r §a§lY = ${s.waterline}§r (lunas Y=${s.waterline - CFG.waterTop}, dek utama Y=${s.waterline + 5})
+§7• Garis air yang direkomendasikan:§r §a§lY = ${s.waterline}§r (lunas Y=${s.waterline - CFG.waterTop}, dek utama Y=${s.waterline + 6})
 §7Jalankan §a/bismarck:build_auto§7 (otomatis) atau §e/bismarck:build§7 (garis air = blok di bawah kakimu).`;
 }
 
@@ -224,7 +224,7 @@ async function buildShip(dim, ox, waterline, oz, player) {
       });
       progress(90 + Math.round(((i + 1) / SHIP.segments.length) * 9), `memasang kapal, bagian ${i + 1}/${SHIP.segments.length}...`);
     }
-    registerShip({ dim: dim.id, x: ox, y: keel, z: oz, radar: [] });
+    registerShip({ dim: dim.id, x: ox, y: keel, z: oz, radar: [], headings: {} });
     if (player?.isValid) {
       const sp = SHIP.spawn;
       player.teleport({ x: ox + sp[0] + 0.5, y: keel + sp[1], z: oz + sp[2] + 0.5 });
@@ -284,6 +284,12 @@ async function removeNearest(player) {
   const s = ships[best];
   const dim = player.dimension;
   SHIP.radar.forEach((_, c) => stopRadar(s, c));
+  for (const g of SHIP.guns) {         // a trained turret can reach past the ship's box: clear its cells first
+    await withLoadedArea(dim, s.x + g.x - 22, s.z + g.z - 22, s.x + g.x + 22, s.z + g.z + 22, () => {
+      for (const c of turretCells(g, headingOf(s, g)))
+        safe(() => dim.getBlock({ x: s.x + g.x + c[0], y: s.y + g.base + c[2], z: s.z + g.z + c[1] })?.setType("minecraft:air"));
+    });
+  }
   const waterline = s.y + CFG.waterTop;
   for (const sg of SHIP.segments) {
     const a = s.x + sg.x, b = a + sg.size[0] - 1;
@@ -456,18 +462,49 @@ function salvo(player, mode, floorY) {
 }
 
 function launch(dim, s, guns, t, mode, floorY) {
-  guns.forEach((g, gi) => g.muzzles.forEach((m, mi) => {
-    const from = { x: s.x + m[0] + 0.5, y: s.y + m[1] + 0.5, z: s.z + m[2] + 0.5 };
+  guns.forEach((g, gi) => muzzlesOf(s, g).forEach((from, mi) => {
     const spread = mode === "fire" ? 4 : 2;
     const to = { x: t.x + 0.5 + (Math.random() - 0.5) * spread * 2, y: t.y + 0.5, z: t.z + 0.5 + (Math.random() - 0.5) * spread * 2 };
     system.runTimeout(() => fireShell(dim, from, to, mode, floorY), gi * 4 + mi * 2);
   }));
 }
 
-// ----------------------------------------------------------------------------- turret fire control (redstone)
-// In each turret: LOAD lever AND FIRE button -> torch AND gate -> FIRE lamp + bell. The script fires the turret along
-// its fixed bearing only if that lamp is lit, reads the range from 3 binary levers (100 + n*50 blocks) and the mode
-// lever (OFF = HE, ON = level), then throws the LOAD lever back so the gun must be reloaded.
+// ----------------------------------------------------------------------------- turrets: training + fire control
+// The gun house is a block shape (generated with the ship, see generate_ship.turret_shape) that the script redraws at
+// 45-degree steps around the centre cell (x, 17) - same inverse sampling as generate_ship.turret_cells.
+// Redstone: in each barbette chamber the TRAIN buttons light a traverse motor lamp, and the local LOAD lever AND the FIRE
+// line from the central fire control station (section XV) light the FIRE lamp. The script acts only while those lamps
+// are actually lit, so a broken circuit means no training / no shot.
+const snap = (v) => Math.round(v * 1e6) / 1e6;
+
+export function turretCells(g, heading) {
+  const R = 22;
+  const c = Math.cos(heading * Math.PI / 180), sn = Math.sin(heading * Math.PI / 180);
+  const cols = new Map();
+  for (const [u, v, dy, i] of g.shape) {
+    const k = `${u},${v}`;
+    if (!cols.has(k)) cols.set(k, []);
+    cols.get(k).push([dy, g.shapeBlocks[i]]);
+  }
+  const out = [];
+  for (let a = -R; a <= R; a++)
+    for (let b = -R; b <= R; b++) {
+      const u = snap(a * c + b * sn), v = snap(-a * sn + b * c);
+      const col = cols.get(`${Math.floor(u + 0.5)},${Math.floor(v + 0.5)}`);
+      if (col) for (const [dy, n] of col) out.push([a, b, dy, n]);
+    }
+  return out;
+}
+
+function headingOf(s, g) {
+  return s.headings?.[g.name] ?? g.heading;
+}
+
+function muzzlesOf(s, g) {
+  const h = headingOf(s, g) * Math.PI / 180, c = Math.cos(h), sn = Math.sin(h);
+  return [-2, 2].map((v) => ({ x: s.x + g.x + 0.5 + 21 * c - v * sn, y: s.y + g.base + 3.5, z: s.z + g.z + 0.5 + 21 * sn + v * c }));
+}
+
 function blockAt(dim, s, p) {
   return dim.getBlock({ x: s.x + p[0], y: s.y + p[1], z: s.z + p[2] });
 }
@@ -476,19 +513,50 @@ function leverOn(dim, s, p) {
   return blockAt(dim, s, p)?.permutation.getState("open_bit") === true;
 }
 
-function turretFire(dim, s, g, player) {
-  const say = (m) => player?.sendMessage(PREFIX + m);
-  const c = g.control;
-  if (blockAt(dim, s, c.lamp)?.typeId !== "minecraft:lit_redstone_lamp") {
-    return say(`Turret ${g.name}: belum siap. Nyalakan tuas MUAT dulu (lampu SIAP menyala), lalu tekan TEMBAK.`);
+const lampLit = (dim, s, p) => blockAt(dim, s, p)?.typeId === "minecraft:lit_redstone_lamp";
+
+// redraw turret g of ship s from its current heading to `to`; refuses if a new cell is occupied by anything else
+function trainTurret(dim, s, g, to) {
+  const from = headingOf(s, g);
+  const key = (c) => `${c[0]},${c[1]},${c[2]}`;
+  const oldCells = turretCells(g, from), newCells = turretCells(g, to);
+  const old = new Set(oldCells.map(key));
+  const at = (c) => dim.getBlock({ x: s.x + g.x + c[0], y: s.y + g.base + c[2], z: s.z + g.z + c[1] });
+  for (const c of newCells) {
+    if (old.has(key(c))) continue;
+    const b = at(c);
+    if (!b) return "area belum dimuat";
+    if (!b.isAir && !b.isLiquid) return `terhalang ${b.typeId.replace("minecraft:", "")}`;
   }
+  const keep = new Set(newCells.map(key));
+  for (const c of oldCells) if (!keep.has(key(c))) at(c)?.setType("minecraft:air");
+  for (const c of newCells) at(c)?.setType(c[3] === "air" ? "minecraft:air" : `minecraft:${c[3]}`);
+  const ships = loadShips();
+  const rec = ships.find((r) => keyOf(r, "") === keyOf(s, ""));
+  s.headings = { ...(s.headings ?? {}), [g.name]: to };
+  if (rec) { rec.headings = s.headings; saveShips(ships); }
+  return null;
+}
+
+function rotateStep(dim, s, g, dir, say) {
+  const list = g.allowed, h = headingOf(s, g);
+  const i = list.indexOf(h) + dir;
+  if (i < 0 || i >= list.length) return say(`Turret ${g.name}: batas sektor latih (${h}°).`);
+  const err = trainTurret(dim, s, g, list[i]);
+  if (err) return say(`Turret ${g.name}: tidak bisa berputar ke ${list[i]}° (${err}).`);
+  safe(() => dim.playSound("random.anvil_land", { x: s.x + g.x, y: s.y + g.base + 2, z: s.z + g.z }, { volume: 0.6, pitch: 0.5 }));
+  say(`Turret ${g.name} -> ${list[i]}° (dari haluan, searah jarum jam).`);
+}
+
+function turretFire(dim, s, g, say) {
   const k = keyOf(s, g.name);
   if (system.currentTick - (lastSalvo.get(k) ?? -1e9) < CFG.salvoCooldown) return say(`Turret ${g.name}: sedang diisi ulang...`);
-  const n = c.range.reduce((acc, p, i) => acc + (leverOn(dim, s, p) ? 1 << i : 0), 0);
+  const fc = SHIP.fireControl;
+  const n = fc.range.reduce((acc, p, i) => acc + (leverOn(dim, s, p) ? 1 << i : 0), 0);
   const range = 100 + n * 50;
-  const mode = leverOn(dim, s, c.mode) ? "level" : "fire";
-  const mx = s.x + g.muzzles[0][0] + 0.5;
-  const tx = Math.floor(mx + g.dir * range), tz = s.z + 18;
+  const mode = leverOn(dim, s, fc.mode) ? "level" : "fire";
+  const h = headingOf(s, g), rad = h * Math.PI / 180;
+  const tx = Math.floor(s.x + g.x + 0.5 + (21 + range) * Math.cos(rad)), tz = Math.floor(s.z + g.z + 0.5 + (21 + range) * Math.sin(rad));
   const top = dim.getTopmostBlock({ x: tx, z: tz });
   if (!top) return say(`Turret ${g.name}: titik jatuh (${tx}, ${tz}) belum dimuat. Kurangi jarak atau mendekatlah.`);
   const t = top.location;
@@ -496,22 +564,50 @@ function turretFire(dim, s, g, player) {
   lastSalvo.set(k, system.currentTick);
   const floorY = s.y + CFG.waterTop + 1;
   launch(dim, s, [g], t, mode, floorY);
-  const load = blockAt(dim, s, c.load);
+  const load = blockAt(dim, s, g.control.load);
   safe(() => load.setPermutation(load.permutation.withState("open_bit", false)));
-  say(`Turret ${g.name} TEMBAK: ${mode === "fire" ? "HE" : `ratakan di atas Y=${floorY}`}, jarak ${range} blok ` +
-    `(${g.dir > 0 ? "ke depan" : "ke belakang"}). Tuas MUAT kembali OFF: isi ulang.`);
+  say(`Turret ${g.name} TEMBAK: ${mode === "fire" ? "HE" : `ratakan di atas Y=${floorY}`}, baringan ${h}°, jarak ${range} blok. ` +
+    "Tuas MUAT kembali OFF: isi ulang.");
 }
+
+// watch a lamp for up to `ticks` ticks after a button press (signals need time to travel through the repeaters)
+function whenLit(dim, s, lamp, ticks, then, otherwise) {
+  let n = 0;
+  const id = system.runInterval(() => {
+    n++;
+    let lit = false;
+    try {
+      lit = lampLit(dim, s, lamp);
+    } catch {
+      // unloaded
+    }
+    if (lit) { system.clearRun(id); then(); } else if (n >= ticks) { system.clearRun(id); otherwise(); }
+  }, 1);
+}
+
+const same = (s, p, l) => l.x - s.x === p[0] && l.y - s.y === p[1] && l.z - s.z === p[2];
 
 world.afterEvents.buttonPush.subscribe((ev) => {
   const l = ev.block.location;
+  const player = ev.source?.typeId === "minecraft:player" ? ev.source : undefined;
+  const say = (m) => player?.sendMessage(PREFIX + m);
   for (const s of loadShips()) {
     if (s.dim !== ev.dimension.id) continue;
-    const g = SHIP.guns.find((gg) => l.x - s.x === gg.control.button[0] && l.y - s.y === gg.control.button[1] &&
-      l.z - s.z === gg.control.button[2]);
-    if (!g) continue;
-    const player = ev.source?.typeId === "minecraft:player" ? ev.source : undefined;
-    system.runTimeout(() => turretFire(ev.dimension, s, g, player), 2);   // let the AND gate settle
-    return;
+    for (const g of SHIP.guns) {
+      const c = g.control;
+      if (same(s, c.central, l)) {
+        whenLit(ev.dimension, s, c.lamp, 60, () => turretFire(ev.dimension, s, g, say),
+          () => say(`Turret ${g.name} tidak menjawab: tuas MUAT di ruang barbette belum ON (lampu TEMBAK tidak menyala).`));
+        return;
+      }
+      for (const [side, dir] of [["left", -1], ["right", 1]]) {
+        if (same(s, c[side].button, l)) {
+          whenLit(ev.dimension, s, c[side].lamp, 10, () => rotateStep(ev.dimension, s, g, dir, say),
+            () => say(`Turret ${g.name}: motor putar tidak mendapat arus.`));
+          return;
+        }
+      }
+    }
   }
 });
 

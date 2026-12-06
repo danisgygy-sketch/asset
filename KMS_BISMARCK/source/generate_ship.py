@@ -680,49 +680,79 @@ def barbette(xc, y_top, r=BARBETTE_R):
                     G.set(x, y, z, AIR)
                 elif y not in (5, 8, 11, 14, DECK[x]) and G.get(x, y, z) not in (FLOOR,):
                     G.set(x, y, z, AIR)
-            if d <= 0.8:
-                for y in range(2, y_top):
-                    if G.get(x, y, z) not in (FLOOR,) and y not in (5, 8, 11):
-                        G.set(x, y, z, B("iron_chain", pillar_axis="y"))      # ammunition hoist
+
+
+TURRET_R = 22                 # sampling radius of a rotated turret (barrel tip at u = 21)
+ARCS = {+1: [225, 270, 315, 0, 45, 90, 135], -1: [45, 90, 135, 180, 225, 270, 315]}   # 45-degree training steps
+
+
+def turret_shape(rangefinder):
+    """Gun house + guns in turret coordinates: u toward the muzzles, v to the right, dy above the turret floor.
+    Returns {(u, v): {dy: block name or 'air'}}. The centre column's floor (0, 0, 0) is the hatch (ladder) and is left out.
+    The same shape is rotated by the script (main.js turretCells) - keep the two in step."""
+    sh = {}
+    for u in range(-7, 6):
+        for v in range(-5, 6):
+            wall = abs(v) == 5 or u in (-7, 5)
+            sh[(u, v)] = {0: "light_gray_concrete", 1: "light_gray_concrete" if wall else "air",
+                          2: "light_gray_concrete" if wall else "air", 3: "light_gray_concrete" if wall else "air",
+                          4: "gray_concrete"}
+    del sh[(0, 0)][0]
+    for u in (1, 2, 3):
+        for v in (-2, 2):
+            sh[(u, v)][3] = "iron_block"                                   # breeches
+    if rangefinder:
+        for u in (-5, -4, -3):
+            for v in (-6, 6):
+                sh[(u, v)] = {3: "gray_concrete"}                          # rangefinder ends
+    for u in range(6, 22):
+        for v in (-2, 2):
+            sh[(u, v)] = {3: "gray_concrete" if u <= 7 else "polished_deepslate_wall"}   # 19.6 m guns
+    return sh
+
+
+def _snap(v):
+    return round(v * 1e6) / 1e6
+
+
+def turret_cells(shape, heading):
+    """Cells (a, b, dy, name) of the shape trained to `heading` (degrees clockwise from the bow, +X toward +Z),
+    by inverse sampling around the centre cell; a = x offset, b = z offset."""
+    c, s_ = math.cos(math.radians(heading)), math.sin(math.radians(heading))
+    out = []
+    for a in range(-TURRET_R, TURRET_R + 1):
+        for b in range(-TURRET_R, TURRET_R + 1):
+            u, v = _snap(a * c + b * s_), _snap(-a * s_ + b * c)
+            col = shape.get((int(math.floor(u + 0.5)), int(math.floor(v + 0.5))))
+            if col:
+                out.extend((a, b, dy, n) for dy, n in sorted(col.items()))
+    return out
+
+
+def _shape_of(gun):
+    sh = {}
+    for u, v, dy, i in gun["shape"]:
+        sh.setdefault((u, v), {})[dy] = gun["shapeBlocks"][i]
+    return sh
 
 
 def main_turret(name, xc, base_y, fwd, rangefinder=True):
-    """38 cm SK C/34 twin turret (Drh LC/34), decorative. fwd=+1 guns toward the bow."""
-    s = fwd
+    """38 cm SK C/34 twin turret (Drh LC/34). It trains in 45-degree steps (script); here it is drawn at its rest
+    heading. Rotation centre = centre of cell (xr, 17)."""
     xr = rnd(xc)
+    heading = 0 if fwd > 0 else 180
     barbette(xc, base_y - 1)
-    front, back = xr + 5 * s, xr - 8 * s
-    xs = sorted((front, back))
-    for x in range(xs[0], xs[1] + 1):
-        rear = (x - back) * s <= 1
-        for z in range(13, 23):
-            k = kz(z)
-            if rear and k == 4:
-                continue
-            for y in range(base_y, base_y + 5):
-                G.set(x, y, z, DARK if y == base_y + 4 else HULL)
-            for y in range(base_y + 1, base_y + 4):
-                if k <= 3 and 1 < (x - back) * s < 12:
-                    G.set(x, y, z, AIR)                     # gun house interior
-    for z in range(13, 23):                                 # sloped face plate
-        G.set(front, base_y + 4, z, stairs("gray_concrete_stairs", W if s > 0 else E))
-    for zg in (16, 19):                                     # breeches inside
-        for i in (2, 3, 4):
-            G.set(front - i * s, base_y + 3, zg, IRON)
-    if rangefinder:
-        for side in (-1, 1):
-            G.box(back + 2 * s, back + 4 * s, base_y + 3, base_y + 3, zk(5, side), zk(5, side), DARK)
-    # guns: 19.6 m barrels, about 16 m outside the house
-    muzzles = []
-    for zg in (16, 19):
-        for i in range(1, 17):
-            G.set(front + i * s, base_y + 3, zg, B("gray_concrete") if i <= 2 else BARREL_BLOCK)
-        muzzles.append([front + 16 * s, base_y + 3, zg])
-    # access: ladder inside the barbette from the battery deck, hatch in the turret floor
-    zl = 14
-    ladder_run(xr - 2 * s, zl, 12, base_y + 1, N)
-    GUNS.append({"name": name, "x": xr, "y": base_y + 3, "dir": s, "muzzles": muzzles,
-                 "arc": [215, 145] if s > 0 else [35, 325]})
+    for y in range(2, base_y):                                  # ammunition hoist trunk beside the access ladder
+        G.set(xr, y, 18, IRON)
+    shape = turret_shape(rangefinder)
+    for a, b, dy, n in turret_cells(shape, heading):
+        G.set(xr + a, base_y + dy, 17 + b, AIR if n == "air" else B(n))
+    names = sorted({n for col in shape.values() for n in col.values()})
+    GUNS.append({"name": name, "x": xr, "z": 17, "base": base_y, "y": base_y + 3, "dir": fwd, "heading": heading,
+                 "allowed": ARCS[fwd], "arc": [215, 145] if fwd > 0 else [35, 325],
+                 "muzzles": [[xr + 21 * fwd, base_y + 3, 17 + v * fwd] for v in (-2, 2)],
+                 "shapeBlocks": names,
+                 "shape": [[u, v, dy, names.index(n)] for (u, v), col in sorted(shape.items()) for dy, n in sorted(col.items())]})
     BARBETTE_TOP[name] = base_y - 1
 
 
@@ -911,7 +941,7 @@ def crane(x, side, y0, x_tip, y_tip):
 
 def superstructure():
     # ---- aft group: deckhouse level 1 (Aufbaudeck) from Caesar to the catapult
-    house("A1 aft deckhouse", 58, 75, 8, 14, 17)
+    house("A1 aft deckhouse", 60, 75, 8, 14, 17)
     house("A1 deckhouse", 76, 117, 10, 14, 17)
     house("A2 aft superstructure", 76, 98, 6, 17, 20)
     house("A3 aft command post base", 83, 91, 4, 20, 23)
@@ -1137,6 +1167,8 @@ def railings():
                     G.set(x, dy + 1, z, BARS)
     # roof edges of deckhouses
     for h in HOUSES:
+        if h["name"] == "A1 aft deckhouse":
+            continue                      # Caesar stands on it and Dora's guns train over it
         y = h["roof"]
         for x in range(h["x0"], h["x1"] + 1):
             km = h["kmax"](x)
@@ -1412,6 +1444,7 @@ def main():
         "noteblocks": NOTEBLOCKS,
         "radar": CONTROLS.get("radar", []),
         "sensors": [list(p) for p in DAYLIGHT],
+        "fireControl": CONTROLS.get("fireControl"),
         "guns": GUNS,
         "spawn": CONTROLS.get("spawn", [30, 16, 17]),
     }
@@ -1419,6 +1452,15 @@ def main():
         f.write("// Generated by source/generate_ship.py - do not edit by hand.\n")
         f.write("export const SHIP = " + json.dumps(data, separators=(",", ":")) + ";\n")
     write_maps(os.path.join(ROOT, "documentation", "BLUEPRINT_MAPS.txt"))
+    # rotation fixture: the script (main.js turretCells) must produce exactly these cells - checked by the self-test
+    def fnv(cells):
+        hsh = 0x811C9DC5
+        for ch in ";".join(sorted(f"{a},{b},{dy},{n}" for a, b, dy, n in cells)).encode():
+            hsh = ((hsh ^ ch) * 0x01000193) & 0xFFFFFFFF
+        return [len(cells), hsh]
+    fixture = {f"{g['name']}@{h}": fnv(turret_cells(_shape_of(g), h)) for g in GUNS for h in g["allowed"]}
+    with open(os.path.join(ROOT, "source", "test", "turret_fixture.json"), "w") as f:
+        json.dump(fixture, f, separators=(",", ":"))
     total = sum(s["blocks"] for s in stats)
     print(f"structure {LX}x{LY}x{LZ} in {len(stats)} segments, palette {len(palette)}, ship blocks {total}, "
           f"signs {len(SIGNS)}, noteblocks {len(NOTEBLOCKS)}, circuits {len(CIRCUITS)}")

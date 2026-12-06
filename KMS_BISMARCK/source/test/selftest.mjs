@@ -110,28 +110,64 @@ assert.equal(mock.typeAt(-260, 75, 28), "minecraft:stone", "flatten height kept"
 assert.equal(mock.explosions.length, 4, "level mode makes no explosions");
 assert.ok(mock.maxFill <= 32768);
 
-// 3b) turret fire control: button only fires while the AND-gate lamp is lit; range from binary levers; LOAD reset
+// 3b) turrets: JS rotation matches the generator; central FIRE waits for the barbette FIRE lamp; training
+const fixture = JSON.parse(fs.readFileSync(path.join(here, "turret_fixture.json"), "utf8"));
+const main = await import(pathToFileURL(path.join(tmp, "main.js")));
+const fnv = (cells) => {
+  let h = 0x811c9dc5;
+  const str = cells.map((c) => c.join(",")).sort().join(";");
+  for (const ch of Buffer.from(str)) h = Math.imul(h ^ ch, 0x01000193) >>> 0;
+  return [cells.length, h];
+};
+for (const g of SHIP.guns) for (const hd of g.allowed)
+  assert.deepEqual(fnv(main.turretCells(g, hd)), fixture[`${g.name}@${hd}`], `turret ${g.name} at ${hd} deg`);
+
 const anton = SHIP.guns.find((g) => g.name === "Anton");
 const at = (p) => ({ x: -60 + p[0], y: keel + p[1], z: 10 + p[2] });
+const setLit = (p, on) => { const q = at(p); mock.types.set(mock.key(q.x, q.y, q.z), on ? "minecraft:lit_redstone_lamp" : "minecraft:redstone_lamp"); };
 const loadPos = at(anton.control.load);
 mock.types.set(mock.key(loadPos.x, loadPos.y, loadPos.z), "minecraft:lever");
 mock.blockStates.set(mock.key(loadPos.x, loadPos.y, loadPos.z), { open_bit: true });
 const before = mock.explosions.length;
-mock.pushButton(at(anton.control.button), gunner);
-mock.tickIntervals(5);
-assert.match(gunner.msgs.at(-1), /belum siap/, "lamp unlit (gate not satisfied): no shot");
-const lamp = at(anton.control.lamp);
-mock.types.set(mock.key(lamp.x, lamp.y, lamp.z), "minecraft:lit_redstone_lamp");     // what the AND gate would do
-const r1 = at(anton.control.range[1]);                                                   // n = 2 -> 200 blocks
+mock.pushButton(at(anton.control.central), gunner);
+mock.tickIntervals(70);
+assert.match(gunner.msgs.at(-1), /tidak menjawab/, "FIRE lamp never lit: no shot");
+const r1 = at(SHIP.fireControl.range[1]);                                     // n = 2 -> 200 blocks
 mock.types.set(mock.key(r1.x, r1.y, r1.z), "minecraft:lever");
 mock.blockStates.set(mock.key(r1.x, r1.y, r1.z), { open_bit: true });
-mock.pushButton(at(anton.control.button), gunner);
+mock.pushButton(at(anton.control.central), gunner);
+mock.tickIntervals(5);
+setLit(anton.control.lamp, true);                                             // the signal arrives through the repeaters
 mock.tickIntervals(80);
-assert.match(gunner.msgs.at(-1), /Turret Anton TEMBAK: HE, jarak 200/, gunner.msgs.at(-1));
+setLit(anton.control.lamp, false);
+assert.match(gunner.msgs.at(-1), /Turret Anton TEMBAK: HE, baringan 0°, jarak 200/, gunner.msgs.at(-1));
 assert.equal(mock.explosions.length, before + 2, "2 barrels of Anton");
-const ex = -60 + anton.muzzles[0][0] + 200;
+const ex = -60 + anton.x + 0.5 + 21 + 200;
 assert.ok(mock.explosions.slice(before).every((e) => Math.abs(e.location.x - ex) <= 5), "impact 200 blocks ahead of the muzzle");
 assert.equal(mock.blockStates.get(mock.key(loadPos.x, loadPos.y, loadPos.z)).open_bit, false, "LOAD lever thrown back");
+// training: draw Anton at rest in the mock world, turn right twice (0 -> 45 -> 90), then back left
+const cellAt = (g, hd) => main.turretCells(g, hd).filter((c) => c[3] !== "air")
+  .map((c) => [-60 + g.x + c[0], keel + g.base + c[2], 10 + g.z + c[1], c[3]]);
+for (const [x, y, z, n] of cellAt(anton, 0)) mock.types.set(mock.key(x, y, z), "minecraft:" + n);
+const turn = (side) => {
+  setLit(anton.control[side].lamp, true);
+  mock.pushButton(at(anton.control[side].button), gunner);
+  mock.tickIntervals(3);
+  setLit(anton.control[side].lamp, false);
+};
+turn("right"); turn("right");
+assert.match(gunner.msgs.at(-1), /Anton -> 90/, gunner.msgs.at(-1));
+for (const [x, y, z, n] of cellAt(anton, 90)) assert.equal(mock.typeAt(x, y, z), "minecraft:" + n);
+const tip0 = cellAt(anton, 0).find((c) => c[0] === -60 + anton.x + 21);
+assert.equal(mock.typeAt(tip0[0], tip0[1], tip0[2]), "minecraft:air", "old barrel tip removed");
+assert.equal(JSON.parse(mock.dynamic.get("bismarck:ships"))[0].headings.Anton, 90, "heading saved");
+const block = at([anton.x + 2, anton.base + 3, anton.z - 19]);                // in the path of a barrel at 270 deg
+turn("left");
+assert.match(gunner.msgs.at(-1), /Anton -> 45/);
+gunner.msgs.length = 0;
+mock.types.set(mock.key(block.x, block.y, block.z), "minecraft:stone");
+turn("left"); turn("left"); turn("left");
+assert.match(gunner.msgs.at(-1), /tidak bisa berputar ke 270° \(terhalang stone\)/, gunner.msgs.join("|"));
 
 // 4) build on land (manual): harbour basin dug, seawall where the ground is lower than the water
 mock.placed.length = 0;

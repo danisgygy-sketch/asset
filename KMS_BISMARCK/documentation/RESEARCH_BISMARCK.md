@@ -153,7 +153,10 @@ Rencana awal punya 12 sistem. Yang **sudah dibangun** di versi ini (setiap sirku
 |---|---|---|
 | **Telegraf mesin**, 3 poros | 3 tuas lantai di Kommandozentrale → kabel naik menembus dek baja, ke belakang di sepanjang garis tengah Zwischendeck (repeater tiap 14 blok), turun ke ruang turbin. Lampu MAJU; gerbang NOT (obor) menyalakan lampu STOP. | seksi XIV → VIII (tengah) dan X (kiri/kanan) |
 | **Penerangan geladak otomatis** | sensor siang-malam terbalik → lampu di tepi atap deckhouse, lampu puncak tiang | geladak, tiang |
-| **Kendali tembak turret** | tuas MUAT AND tombol TEMBAK (gerbang AND obor) → lampu TEMBAK + bel; script membaca lampu, 3 tuas jarak, dan tuas mode | di dalam Anton, Bruno, Cäsar, Dora |
+| **Kendali tembak** (Feuerleitstand → turret) | tombol TEMBAK di pusat kendali seksi XV, kabel redstone ke ruang barbette; tuas MUAT AND garis TEMBAK (gerbang AND obor) → lampu TEMBAK + bel; script membaca lampu, 3 tuas jarak, dan tuas mode | seksi XV → Anton, Bruno, Cäsar, Dora |
+| **Penggerak putar turret** | tombol PUTAR kiri/kanan → lampu motor → script memutar turret 45° dalam sektor asli | ruang barbette |
+| **Alarm umum** (Alarmglocken) | tombol di Feuerleitstand → kabel ke depan dan belakang → 7 bel note block | dek awak |
+| **Semprot magasin** (Berieselung) | tuas → lampu SEMPROT | ruang mesiu tiap turret 38 cm |
 | **7 lampu sorot** | tuas di dasar tiap lampu sorot | tiang depan, cerobong, tiang utama, menara belakang |
 | **Lampu navigasi** | tuas merah (kiri) dan hijau (kanan) di ujung sayap anjungan, ATAU otomatis malam hari lewat sensor | anjungan |
 | **Pintu hangar** | satu tuas di sebelah setiap iron door hangar | hangar ganda dan 2 hangar tunggal |
@@ -161,7 +164,7 @@ Rencana awal punya 12 sistem. Yang **sudah dibangun** di versi ini (setiap sirku
 | **Pintu kedap air** | iron door dengan pressure plate (otomatis) dan tombol di kedua sisi pada setiap sekat di Zwischendeck dan dek baterai | semua sekat |
 
 **Belum dibangun** (masih rencana): jaringan listrik 4 E-Werk dan penerangan per seksi, kemudi listrik dengan sticky piston,
-papan Leckwehrzentrale, semprot/pendingin magasin, alarm umum, dan indikator ketel → turbin.
+papan Leckwehrzentrale, pendingin magasin, dan indikator ketel → turbin.
 Penerangan kapal saat ini memakai lentera yang selalu menyala.
 
 ### Meriam utama (script, atas permintaan pengguna)
@@ -175,7 +178,8 @@ dispenser/piston tidak bisa dibidik ratusan blok dan mudah jatuh lalu meledak di
 * Hanya turret yang sasarannya masuk sektor tembaknya yang menembak: Anton/Bruno 215°–0°–145°, Cäsar/Dora 035°–180°–325°
   (baringan relatif dari haluan, searah jarum jam).
 * Pengaman: sasaran yang < 40 blok dari kapal terdaftar mana pun ditolak; jeda isi ulang 3 detik per kapal.
-* Batasan: turret dan laras **tidak berputar** (blok statis); hanya chunk yang sudah dimuat yang bisa disasar.
+* Turret bisa diputar 45° per langkah lewat tombol redstone di ruang barbette (lihat tabel di atas); laras tidak bisa dinaikkan.
+  Hanya chunk yang sudah dimuat yang bisa disasar.
 
 ## 7. Konsekuensi skala 1:1 di Minecraft
 

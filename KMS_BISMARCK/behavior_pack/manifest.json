@@ -2,11 +2,11 @@
   "format_version": 2,
   "header": {
     "name": "KMS Bismarck 1941 (1:1 Historical Replica)",
-    "description": "Battleship Bismarck as of 24 May 1941 at 1:1 scale (251x36 blocks), interior, verified redstone systems, A-scope radar and scripted main guns. /bismarck:build_auto, /bismarck:build, /bismarck:survey, /bismarck:remove, /bismarck:fire, /bismarck:level.",
+    "description": "Battleship Bismarck as of 24 May 1941 at 1:1 scale (251x36 blocks): interior, 134 verified redstone circuits, central fire control, training turrets, general alarm, A-scope radar. /bismarck:build_auto, /bismarck:build, /bismarck:survey, /bismarck:remove, /bismarck:fire, /bismarck:level.",
     "uuid": "8494fbb9-29b1-4ca7-94a9-37a8a63caaf1",
     "version": [
       2,
-      1,
+      2,
       0
     ],
     "min_engine_version": [
@@ -21,7 +21,7 @@
       "uuid": "144207f9-3738-4b17-8976-70b825f7193f",
       "version": [
         2,
-        1,
+        2,
         0
       ]
     },
@@ -32,7 +32,7 @@
       "entry": "scripts/main.js",
       "version": [
         2,
-        1,
+        2,
         0
       ]
     }

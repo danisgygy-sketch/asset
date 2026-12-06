@@ -39,7 +39,7 @@ Pratinjau datar (bukan tangkapan layar game): `preview_side.png`, `preview_top.p
 Citadel (sabuk baja) X 35–205. Di Zwischendeck dan dek baterai setiap sekat punya iron door dengan tombol di kedua sisi.
 Tangga turun dari dek atas ada di setiap seksi (lajur 4 dari garis tengah, Z 13 dan Z 22).
 
-## Persenjataan (model statis)
+## Persenjataan
 | Turret | Frame | X pusat | Sektor tembak | Moncong (lokal) |
 |---|---|---|---|---|
 | Anton | 192,55 | 195 | 215°–0°–145° | (216, 20, 16/19) — tanpa rangefinder (dilepas musim dingin 1940/41) |
@@ -59,7 +59,7 @@ X 147–155, Vormars 137–142 (Y 37→40) dan tiang depan X 136.
 
 ## Sistem redstone (diverifikasi simulator)
 Setiap sirkuit diperiksa `source/redstone.py`: dengan semua input mati tidak ada lampu menyala, dan menyalakan satu input hanya
-menyalakan output miliknya (termasuk output yang menyala saat diam, misalnya lampu STOP). Total **121 sirkuit**.
+menyalakan output miliknya (termasuk output yang menyala saat diam, misalnya lampu STOP). Total **134 sirkuit**.
 
 | Sistem | Input (lokal x, y, z) | Output |
 |---|---|---|
@@ -67,7 +67,10 @@ menyalakan output miliknya (termasuk output yang menyala saat diam, misalnya lam
 | Lampu geladak otomatis (18) | sensor siang-malam terbalik di tepi atap deckhouse Y 14→17 | lampu di bawah sensor |
 | Lampu tiang (2) | sensor di (105, 59, 17) dan (136, 54, 17) | lampu puncak tiang |
 | Pintu kedap air (76 pintu) | pressure plate di kedua sisi | iron door; plate yang bersebelahan dengan kabel telegraf dibuang |
-| Kendali tembak (4 turret) | tuas MUAT + tombol TEMBAK | gerbang AND obor: lampu SIAP, lampu TEMBAK, bel note block |
+| Kendali tembak (4 turret) | tombol TEMBAK di Feuerleitstand (153/155, 6, 16/19) + tuas MUAT di barbette | kabel ke barbette → gerbang AND obor: lampu SIAP, lampu TEMBAK, bel note block |
+| Motor putar turret (8) | tombol PUTAR kiri/kanan di ruang barbette | lampu motor di atas blok tombol (dibaca script) |
+| Alarm umum | tombol (157, 6, 18) | 7 bel: Feuerleitstand, dek baterai X 88–144, Zwischendeck X 165 |
+| Semprot magasin (4) | tuas di ruang mesiu Y 6 (X 201, 183, 73, 55) | lampu SEMPROT di atasnya |
 | 8 lampu sorot | tuas di dasar tiap lampu: (78,24,17), (102,23,16/19), (118,29,11/24), (130,29,11/24), (148,35,17) | lampu di atasnya |
 | Lampu navigasi merah / hijau | tuas (148, 30, 9) / (148, 30, 26) ATAU sensor di atas lampu | (148, 31, 8) / (148, 31, 27) |
 | Pintu hangar (8) | tuas di dalam hangar di samping tiap pintu | iron door |
@@ -80,8 +83,12 @@ lalu turun ke ruang turbin. Kabel kiri/kanan berbelok ke lajur 5 (Z 12 / Z 23) d
   Layarnya 6 blok di dinding belakang ruangan: sel pertama = pulsa kirim, jejak berjalan, satu sel = gema sasaran.
 * **Meriam** `/bismarck:fire` dan `/bismarck:level [tinggi]` — lihat README. Sasaran = blok yang dilihat pemain (≤ 480 blok, chunk harus
   dimuat); hanya turret yang sektornya mencakup baringan sasaran yang menembak; sasaran < 40 blok dari kapal ditolak; jeda 3 detik.
-* **Tembakan turret**: tombol TEMBAK → script menunggu 2 tick, menembak hanya jika lampu TEMBAK (keluaran gerbang AND) menyala,
-  membaca 3 tuas jarak (100 + n × 50) dan tuas mode, lalu mengembalikan tuas MUAT ke OFF. Posisi panel per turret ada di `ship_data.js` (`guns[].control`).
+* **Tembakan turret**: tombol TEMBAK di Feuerleitstand → script mengamati lampu TEMBAK di barbette sampai 60 tick (sinyal
+  butuh waktu lewat repeater), menembak hanya jika lampu itu menyala, ke arah heading turret saat ini, sejauh 3 tuas jarak
+  (100 + n × 50), mode dari tuas MODE, lalu mengembalikan tuas MUAT ke OFF. Posisi panel ada di `ship_data.js` (`guns[].control`).
+* **Putar turret**: tombol PUTAR → lampu motor menyala → script menggambar ulang rumah turret dan laras pada heading ±45°
+  (bentuk dari `generate_ship.turret_shape`, diputar dengan sampling terbalik di sekitar sel (X, 17); self-test memastikan hasil JS
+  sama persis dengan Python untuk semua heading). Ditolak jika sel baru terisi blok lain. Heading disimpan per kapal.
 * **Papan tanda** (18), **note block** bel (4) dan **sensor siang-malam** (22) dipasang script setelah struktur ditempatkan (blok dengan block entity).
 
 ## Arsitektur add-on
@@ -112,9 +119,10 @@ Add-on ini **belum diimpor atau dijalankan di klien Minecraft**. Yang hanya bisa
 perilaku redstone setelah struktur dimuat, ID partikel/suara, kekuatan ledakan yang terasa, performa dan ticking area di Android.
 
 ### Keterbatasan
-* Haluan selalu ke **timur (+X)**. Turret dan laras **tidak berputar**.
+* Haluan selalu ke **timur (+X)**. Turret berputar per 45°, bukan halus; laras tidak naik-turun (elevasi).
 * Persiapan lokasi **merusak** area 263 × 48 blok. `/bismarck:fire` dan `/bismarck:level` juga merusak dunia di titik sasaran.
-* Belum dibangun: jaringan listrik E-Werk, kemudi dengan piston, papan Leckwehrzentrale, semprot magasin, alarm umum (lihat RESEARCH §6).
+* Belum dibangun: jaringan listrik E-Werk, kemudi dengan piston, papan Leckwehrzentrale (lihat RESEARCH §6).
+* Pusat rotasi turret 0,5 m di kiri garis tengah (rotasi 90° harus jatuh tepat di grid blok).
 * Simulator redstone memakai model sederhana (sinyal tetap, tanpa waktu tunda); perilaku nyata di game belum dicek.
 * Senjata AA kecil (3,7 cm / 2 cm), tali-temali dan antena tidak dimodelkan. Arado dibuat 10 blok (asli 11 m) agar muat di hangar.
 * Cadangan tanpa script: `/structure load bismarck:kms_bismarck_0 ~ ~-8 ~`, lalu `_1` di `~64`, `_2` di `~128`, `_3` di `~192`

@@ -101,6 +101,7 @@
 ]
 }
 },
+"gold_block": {},
 "gray_concrete": {},
 "gray_concrete_slab": {
 "minecraft:vertical_half": {
@@ -108,34 +109,6 @@
 "values": [
 "bottom",
 "top"
-]
-}
-},
-"gray_concrete_stairs": {
-"minecraft:corner": {
-"type": "string",
-"values": [
-"none",
-"inner_left",
-"inner_right",
-"outer_left",
-"outer_right"
-]
-},
-"upside_down_bit": {
-"type": "byte",
-"values": [
-0,
-1
-]
-},
-"weirdo_direction": {
-"type": "int",
-"values": [
-0,
-1,
-2,
-3
 ]
 }
 },
