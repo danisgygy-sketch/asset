@@ -1,0 +1,30 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "KMS Bismarck 1941 (1:2 Historical Replica)",
+    "description": "Battleship Bismarck as of 24 May 1941, 126x19 blocks, interior + redstone systems. Adaptive sea/harbour placement: /bismarck:build_auto, /bismarck:build, /bismarck:survey, /bismarck:remove or /function build_bismarck.",
+    "uuid": "8494fbb9-29b1-4ca7-94a9-37a8a63caaf1",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 26, 60]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "144207f9-3738-4b17-8976-70b825f7193f",
+      "version": [1, 0, 0]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "cf61aa4c-4431-4ad0-ab57-fc08e56ec69e",
+      "entry": "scripts/main.js",
+      "version": [1, 0, 0]
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.11.0"
+    }
+  ]
+}

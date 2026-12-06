@@ -1,0 +1,472 @@
+{
+"blocks": {
+"andesite_wall": {
+"wall_connection_type_east": {
+"type": "string",
+"values": [
+"none",
+"short",
+"tall"
+]
+},
+"wall_connection_type_north": {
+"type": "string",
+"values": [
+"none",
+"short",
+"tall"
+]
+},
+"wall_connection_type_south": {
+"type": "string",
+"values": [
+"none",
+"short",
+"tall"
+]
+},
+"wall_connection_type_west": {
+"type": "string",
+"values": [
+"none",
+"short",
+"tall"
+]
+},
+"wall_post_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"birch_planks": {},
+"black_concrete": {},
+"black_stained_glass": {},
+"cartography_table": {},
+"deepslate_tiles": {},
+"glass_pane": {
+"minecraft:connection_east": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_north": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_south": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_west": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"gray_concrete": {},
+"gray_concrete_slab": {
+"minecraft:vertical_half": {
+"type": "string",
+"values": [
+"bottom",
+"top"
+]
+}
+},
+"green_concrete": {},
+"green_concrete_slab": {
+"minecraft:vertical_half": {
+"type": "string",
+"values": [
+"bottom",
+"top"
+]
+}
+},
+"green_stained_glass": {},
+"grindstone": {
+"attachment": {
+"type": "string",
+"values": [
+"standing",
+"hanging",
+"side",
+"multiple"
+]
+},
+"direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+}
+},
+"iron_bars": {
+"minecraft:connection_east": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_north": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_south": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_west": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"iron_block": {},
+"iron_chain": {
+"pillar_axis": {
+"type": "string",
+"values": [
+"y",
+"x",
+"z"
+]
+}
+},
+"iron_door": {
+"door_hinge_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upper_block_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"iron_trapdoor": {
+"direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upside_down_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"ladder": {
+"facing_direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5
+]
+}
+},
+"lever": {
+"lever_direction": {
+"type": "string",
+"values": [
+"down_east_west",
+"east",
+"west",
+"south",
+"north",
+"up_north_south",
+"up_east_west",
+"down_north_south"
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"light_blue_concrete": {},
+"light_gray_concrete": {},
+"light_gray_concrete_slab": {
+"minecraft:vertical_half": {
+"type": "string",
+"values": [
+"bottom",
+"top"
+]
+}
+},
+"light_gray_concrete_stairs": {
+"minecraft:corner": {
+"type": "string",
+"values": [
+"none",
+"inner_left",
+"inner_right",
+"outer_left",
+"outer_right"
+]
+},
+"upside_down_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"weirdo_direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+}
+},
+"noteblock": {},
+"polished_andesite": {},
+"red_stained_glass": {},
+"red_terracotta": {},
+"redstone_lamp": {},
+"redstone_wire": {
+"redstone_east": {
+"type": "string",
+"values": [
+"none",
+"side",
+"up"
+]
+},
+"redstone_north": {
+"type": "string",
+"values": [
+"none",
+"side",
+"up"
+]
+},
+"redstone_signal": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5,
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15
+]
+},
+"redstone_south": {
+"type": "string",
+"values": [
+"none",
+"side",
+"up"
+]
+},
+"redstone_west": {
+"type": "string",
+"values": [
+"none",
+"side",
+"up"
+]
+}
+},
+"sea_lantern": {},
+"smooth_stone": {},
+"smooth_stone_slab": {
+"minecraft:vertical_half": {
+"type": "string",
+"values": [
+"bottom",
+"top"
+]
+}
+},
+"spruce_planks": {},
+"spruce_slab": {
+"minecraft:vertical_half": {
+"type": "string",
+"values": [
+"bottom",
+"top"
+]
+}
+},
+"spruce_trapdoor": {
+"direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upside_down_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"stone": {},
+"stone_bricks": {},
+"stone_button": {
+"button_pressed_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"facing_direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5
+]
+}
+},
+"verdant_froglight": {
+"pillar_axis": {
+"type": "string",
+"values": [
+"y",
+"x",
+"z"
+]
+}
+},
+"wall_sign": {
+"facing_direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5
+]
+}
+},
+"water": {
+"liquid_depth": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5,
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15
+]
+}
+},
+"waxed_copper": {},
+"waxed_cut_copper": {},
+"white_concrete": {},
+"white_wool": {}
+},
+"source": "Derived from PrismarineJS minecraft-data blockStates.json; only the blocks this add-on uses. Regenerate with source/build.py --states <full blockStates.json>."
+}
