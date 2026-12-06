@@ -151,12 +151,14 @@ Rencana awal punya 12 sistem. Yang **sudah dibangun** di versi ini (setiap sirku
 
 | Sistem di kapal asli | Implementasi | Lokasi |
 |---|---|---|
-| **Telegraf mesin**, 3 poros | 3 tuas lantai di Kommandozentrale → kabel naik menembus dek baja, ke belakang di sepanjang garis tengah Zwischendeck (repeater tiap 14 blok), turun ke ruang turbin. Lampu menyala = MAJU. | seksi XIV → VIII (tengah) dan X (kiri/kanan) |
+| **Telegraf mesin**, 3 poros | 3 tuas lantai di Kommandozentrale → kabel naik menembus dek baja, ke belakang di sepanjang garis tengah Zwischendeck (repeater tiap 14 blok), turun ke ruang turbin. Lampu MAJU; gerbang NOT (obor) menyalakan lampu STOP. | seksi XIV → VIII (tengah) dan X (kiri/kanan) |
+| **Penerangan geladak otomatis** | sensor siang-malam terbalik → lampu di tepi atap deckhouse, lampu puncak tiang | geladak, tiang |
+| **Kendali tembak turret** | tuas MUAT AND tombol TEMBAK (gerbang AND obor) → lampu TEMBAK + bel; script membaca lampu, 3 tuas jarak, dan tuas mode | di dalam Anton, Bruno, Cäsar, Dora |
 | **7 lampu sorot** | tuas di dasar tiap lampu sorot | tiang depan, cerobong, tiang utama, menara belakang |
-| **Lampu navigasi** | tuas merah (kiri) dan hijau (kanan) di ujung sayap anjungan | anjungan |
+| **Lampu navigasi** | tuas merah (kiri) dan hijau (kanan) di ujung sayap anjungan, ATAU otomatis malam hari lewat sensor | anjungan |
 | **Pintu hangar** | satu tuas di sebelah setiap iron door hangar | hangar ganda dan 2 hangar tunggal |
 | **Radar FuMO 23 (A-scope)** | script: tuas → pulsa kirim di sel pertama, jejak berjalan, dan satu gema di sel jarak | Vormars, anjungan navigasi, pos komando belakang |
-| **Pintu kedap air** | iron door dengan tombol di kedua sisi pada setiap sekat di Zwischendeck dan dek baterai | semua sekat |
+| **Pintu kedap air** | iron door dengan pressure plate (otomatis) dan tombol di kedua sisi pada setiap sekat di Zwischendeck dan dek baterai | semua sekat |
 
 **Belum dibangun** (masih rencana): jaringan listrik 4 E-Werk dan penerangan per seksi, kemudi listrik dengan sticky piston,
 papan Leckwehrzentrale, semprot/pendingin magasin, alarm umum, dan indikator ketel → turbin.

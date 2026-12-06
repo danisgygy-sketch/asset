@@ -46,6 +46,29 @@
 "black_stained_glass": {},
 "blackstone": {},
 "brown_terracotta": {},
+"daylight_detector_inverted": {
+"redstone_signal": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5,
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15
+]
+}
+},
 "deepslate_tiles": {},
 "glass": {},
 "glass_pane": {
@@ -271,6 +294,7 @@
 ]
 }
 },
+"lit_redstone_lamp": {},
 "noteblock": {},
 "polished_andesite": {},
 "polished_andesite_slab": {
@@ -325,6 +349,19 @@
 },
 "red_stained_glass": {},
 "redstone_lamp": {},
+"redstone_torch": {
+"torch_facing_direction": {
+"type": "string",
+"values": [
+"unknown",
+"west",
+"east",
+"north",
+"south",
+"top"
+]
+}
+},
 "redstone_wire": {
 "redstone_east": {
 "type": "string",
@@ -380,7 +417,6 @@
 ]
 }
 },
-"sea_lantern": {},
 "smooth_stone": {},
 "smooth_stone_slab": {
 "minecraft:vertical_half": {
@@ -448,6 +484,29 @@
 3,
 4,
 5
+]
+}
+},
+"stone_pressure_plate": {
+"redstone_signal": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5,
+6,
+7,
+8,
+9,
+10,
+11,
+12,
+13,
+14,
+15
 ]
 }
 },

@@ -251,8 +251,11 @@ function decorate(dim, ox, oy, oz, xa, xb) {
   const at = (p) => (p.x >= xa && p.x <= xb ? dim.getBlock({ x: ox + p.x, y: oy + p.y, z: oz + p.z }) : undefined);
   for (const nb of SHIP.noteblocks) {
     at(nb)?.setType("minecraft:noteblock");
-    at(nb.button)?.setPermutation(BlockPermutation.resolve("minecraft:stone_button",
+    if (nb.button) at(nb.button)?.setPermutation(BlockPermutation.resolve("minecraft:stone_button",
       { facing_direction: nb.button.facing, button_pressed_bit: false }));
+  }
+  for (const p of SHIP.sensors) {     // inverted daylight sensors: deck, navigation and masthead lights at night
+    at({ x: p[0], y: p[1], z: p[2] })?.setType("minecraft:daylight_detector_inverted");
   }
   for (const s of SHIP.signs) {
     const b = at(s);
@@ -446,17 +449,71 @@ function salvo(player, mode, floorY) {
   if (!guns.length) return `Baringan ${Math.round(b)}° di luar sektor tembak semua turret.`;
   if (mode === "level" && floorY === undefined) floorY = s.y + CFG.waterTop + 1;
   lastSalvo.set(k, system.currentTick);
-  const dim = player.dimension;
+  launch(player.dimension, s, guns, t, mode, floorY);
+  return `Salvo ${guns.map((g) => g.name).join(", ")} -> baringan ${Math.round(b)}°, ` +
+    `jarak ${Math.round(Math.hypot(t.x - player.location.x, t.z - player.location.z))} blok` +
+    (mode === "level" ? `, meratakan di atas Y=${floorY}` : "");
+}
+
+function launch(dim, s, guns, t, mode, floorY) {
   guns.forEach((g, gi) => g.muzzles.forEach((m, mi) => {
     const from = { x: s.x + m[0] + 0.5, y: s.y + m[1] + 0.5, z: s.z + m[2] + 0.5 };
     const spread = mode === "fire" ? 4 : 2;
     const to = { x: t.x + 0.5 + (Math.random() - 0.5) * spread * 2, y: t.y + 0.5, z: t.z + 0.5 + (Math.random() - 0.5) * spread * 2 };
     system.runTimeout(() => fireShell(dim, from, to, mode, floorY), gi * 4 + mi * 2);
   }));
-  return `Salvo ${guns.map((g) => g.name).join(", ")} -> baringan ${Math.round(b)}°, ` +
-    `jarak ${Math.round(Math.hypot(t.x - player.location.x, t.z - player.location.z))} blok` +
-    (mode === "level" ? `, meratakan di atas Y=${floorY}` : "");
 }
+
+// ----------------------------------------------------------------------------- turret fire control (redstone)
+// In each turret: LOAD lever AND FIRE button -> torch AND gate -> FIRE lamp + bell. The script fires the turret along
+// its fixed bearing only if that lamp is lit, reads the range from 3 binary levers (100 + n*50 blocks) and the mode
+// lever (OFF = HE, ON = level), then throws the LOAD lever back so the gun must be reloaded.
+function blockAt(dim, s, p) {
+  return dim.getBlock({ x: s.x + p[0], y: s.y + p[1], z: s.z + p[2] });
+}
+
+function leverOn(dim, s, p) {
+  return blockAt(dim, s, p)?.permutation.getState("open_bit") === true;
+}
+
+function turretFire(dim, s, g, player) {
+  const say = (m) => player?.sendMessage(PREFIX + m);
+  const c = g.control;
+  if (blockAt(dim, s, c.lamp)?.typeId !== "minecraft:lit_redstone_lamp") {
+    return say(`Turret ${g.name}: belum siap. Nyalakan tuas MUAT dulu (lampu SIAP menyala), lalu tekan TEMBAK.`);
+  }
+  const k = keyOf(s, g.name);
+  if (system.currentTick - (lastSalvo.get(k) ?? -1e9) < CFG.salvoCooldown) return say(`Turret ${g.name}: sedang diisi ulang...`);
+  const n = c.range.reduce((acc, p, i) => acc + (leverOn(dim, s, p) ? 1 << i : 0), 0);
+  const range = 100 + n * 50;
+  const mode = leverOn(dim, s, c.mode) ? "level" : "fire";
+  const mx = s.x + g.muzzles[0][0] + 0.5;
+  const tx = Math.floor(mx + g.dir * range), tz = s.z + 18;
+  const top = dim.getTopmostBlock({ x: tx, z: tz });
+  if (!top) return say(`Turret ${g.name}: titik jatuh (${tx}, ${tz}) belum dimuat. Kurangi jarak atau mendekatlah.`);
+  const t = top.location;
+  if (distanceToShips(s.dim, t) < CFG.safeDistance) return say(`Turret ${g.name}: titik jatuh terlalu dekat dengan kapal.`);
+  lastSalvo.set(k, system.currentTick);
+  const floorY = s.y + CFG.waterTop + 1;
+  launch(dim, s, [g], t, mode, floorY);
+  const load = blockAt(dim, s, c.load);
+  safe(() => load.setPermutation(load.permutation.withState("open_bit", false)));
+  say(`Turret ${g.name} TEMBAK: ${mode === "fire" ? "HE" : `ratakan di atas Y=${floorY}`}, jarak ${range} blok ` +
+    `(${g.dir > 0 ? "ke depan" : "ke belakang"}). Tuas MUAT kembali OFF: isi ulang.`);
+}
+
+world.afterEvents.buttonPush.subscribe((ev) => {
+  const l = ev.block.location;
+  for (const s of loadShips()) {
+    if (s.dim !== ev.dimension.id) continue;
+    const g = SHIP.guns.find((gg) => l.x - s.x === gg.control.button[0] && l.y - s.y === gg.control.button[1] &&
+      l.z - s.z === gg.control.button[2]);
+    if (!g) continue;
+    const player = ev.source?.typeId === "minecraft:player" ? ev.source : undefined;
+    system.runTimeout(() => turretFire(ev.dimension, s, g, player), 2);   // let the AND gate settle
+    return;
+  }
+});
 
 function fireShell(dim, from, to, mode, floorY) {
   safe(() => dim.spawnParticle("minecraft:huge_explosion_emitter", from));

@@ -19,6 +19,7 @@ const pending = [];
 const startupSubs = [];
 const scriptEventSubs = [];
 const leverSubs = [];
+const buttonSubs = [];
 
 export const key = (x, y, z) => `${x},${y},${z}`;
 export const setTerrain = (fn) => { terrain = fn; };
@@ -27,15 +28,22 @@ export const typeAt = (x, y, z) => types.get(key(x, y, z)) ?? terrain(x, y, z);
 export class BlockVolume {
   constructor(from, to) { this.from = from; this.to = to; }
 }
-export const BlockPermutation = { resolve: (type, states = {}) => ({ type, states }) };
+export const blockStates = new Map();
+const perm = (type, states = {}) => ({
+  type, states,
+  getState: (k) => states[k],
+  withState: (k, v) => perm(type, { ...states, [k]: v })
+});
+export const BlockPermutation = { resolve: perm };
 
 class Block {
   constructor(dim, x, y, z) { this.dimension = dim; this.location = { x, y, z }; }
   get typeId() { const l = this.location; return typeAt(l.x, l.y, l.z); }
   get isAir() { return this.typeId === "minecraft:air"; }
   get isLiquid() { return this.typeId.includes("water") || this.typeId.includes("lava"); }
-  setType(t) { const l = this.location; types.set(key(l.x, l.y, l.z), t); }
-  setPermutation(p) { this.setType(p.type); this.states = p.states; }
+  setType(t) { const l = this.location; types.set(key(l.x, l.y, l.z), t); blockStates.delete(key(l.x, l.y, l.z)); }
+  setPermutation(p) { this.setType(p.type); const l = this.location; blockStates.set(key(l.x, l.y, l.z), p.states); }
+  get permutation() { const l = this.location; return perm(this.typeId, blockStates.get(key(l.x, l.y, l.z)) ?? {}); }
   getComponent(id) {
     if (id !== "minecraft:sign" || this.typeId !== "minecraft:wall_sign") return undefined;
     const l = this.location;
@@ -49,6 +57,10 @@ const dimension = {
   getBlock(l) {
     if (l.y < -64 || l.y >= 320) return undefined;
     return new Block(this, l.x, l.y, l.z);
+  },
+  getTopmostBlock({ x, z }) {
+    for (let y = 319; y >= -64; y--) if (typeAt(x, y, z) !== "minecraft:air") return new Block(this, x, y, z);
+    return undefined;
   },
   createExplosion(location, radius, options) { explosions.push({ location, radius, options }); return true; },
   spawnParticle(id, location) { particles.push({ id, location }); },
@@ -88,6 +100,7 @@ export const world = {
   },
   afterEvents: {
     leverAction: { subscribe: (f) => leverSubs.push(f) },
+    buttonPush: { subscribe: (f) => buttonSubs.push(f) },
     worldLoad: { subscribe: () => {} }
   }
 };
@@ -131,6 +144,10 @@ export function makePlayer(location) {
 
 export function fireLever(location, isPowered) {
   for (const f of leverSubs) f({ block: new Block(dimension, location.x, location.y, location.z), dimension, isPowered });
+}
+
+export function pushButton(location, source) {
+  for (const f of buttonSubs) f({ block: new Block(dimension, location.x, location.y, location.z), dimension, source });
 }
 
 export function tickIntervals(n) {

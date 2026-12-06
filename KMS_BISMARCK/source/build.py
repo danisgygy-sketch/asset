@@ -105,8 +105,8 @@ def validate():
         check("not in" in str(e), "validator rejects a bad block state")
     import redstone
     check(redstone.selftest(), "redstone simulator self-test")
-    check(len(generate_ship.CIRCUITS) > 0 and all("expect_off" in c for c in generate_ship.CIRCUITS),
-          f"{len(generate_ship.CIRCUITS)} redstone circuits verified (each input lights only its own outputs)")
+    check(len(generate_ship.CIRCUITS) > 0 and all(c["cases"] for c in generate_ship.CIRCUITS),
+          f"{len(generate_ship.CIRCUITS)} redstone circuits verified (each case lights exactly its own outputs)")
     # script references
     with open(entry) as f:
         js = f.read()
@@ -145,7 +145,7 @@ def package():
           "no resource pack: the ship uses vanilla blocks only, so none is needed")
 
 
-SCRIPT_PLACED = {"wall_sign", "noteblock", "stone_button", "verdant_froglight", "black_concrete",
+SCRIPT_PLACED = {"wall_sign", "noteblock", "daylight_detector_inverted", "lit_redstone_lamp", "stone_button", "verdant_froglight", "black_concrete",
                  "water", "stone", "stone_bricks"}
 
 

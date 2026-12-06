@@ -249,6 +249,8 @@ class Sim:
                 return (p[0], p[1] + 1, p[2])
             facing = {"north": N, "south": S, "west": W, "east": E}[ld]
             return self.step(p, OPP[facing])
+        if n.endswith("pressure_plate"):
+            return (p[0], p[1] - 1, p[2])          # a pressed plate strongly powers the block under it
         if n.endswith("button"):
             fd = state(b, "facing_direction")
             return {0: (p[0], p[1] + 1, p[2]), 1: (p[0], p[1] - 1, p[2]), 2: self.step(p, S), 3: self.step(p, N),
@@ -380,6 +382,16 @@ def selftest():
     assert s.component_powered((3, 2, 0)), "torch lights lamp above when input off"
     s.run({(1, 0, 0)})
     assert not s.component_powered((3, 2, 0)), "torch off when its block is powered"
+    # AND gate: two inverted inputs on a dust bar into a block, output torch on top of that block
+    blk = B("stone")
+    lev = B("lever", lever_direction="west", open_bit=0)    # support block to its east
+    g = {(0, 0, z): blk for z in range(5)}
+    g.update({(-1, 0, 0): lev, (-1, 0, 4): lev, (0, 1, 0): torch_standing(), (0, 1, 4): torch_standing(),
+              (0, 1, 1): WIRE, (0, 1, 3): WIRE, (0, 1, 2): blk, (0, 2, 2): torch_standing(), (-1, 2, 2): lamp})
+    s = Sim(g)
+    for on, want in ((set(), False), ({(-1, 0, 0)}, False), ({(-1, 0, 4)}, False), ({(-1, 0, 0), (-1, 0, 4)}, True)):
+        s.run(on)
+        assert s.component_powered((-1, 2, 2)) == want, f"AND gate with {on}"
     return True
 
 

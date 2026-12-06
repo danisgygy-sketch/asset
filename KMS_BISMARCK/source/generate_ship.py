@@ -612,6 +612,11 @@ def iron_doorway(x, y, z, axis):
     facing = E if axis == "x" else S
     G.set(x, y, z, door(facing, False))
     G.set(x, y + 1, z, door(facing, True))
+    if axis == "x":                       # pressure plates either side: the door opens automatically
+        plates = [(x + d, y, z) for d in (-1, 1) if G.get(x + d, y, z) in (None, AIR)]
+        for q in plates:
+            G.set(*q, B("stone_pressure_plate", redstone_signal=0))
+        PLATE_DOORS.append(((x, y, z), plates))
     if axis == "x":
         zb = z + 1 if kz(z + 1) != kz(z) or z + 1 < LZ else z - 1
         G.set(x, y + 1, zb, INT_WALL if G.get(x, y + 1, zb) in (None, AIR) else G.get(x, y + 1, zb))
@@ -765,6 +770,8 @@ def director(x, z, y, dome=True):
     G.set(x + 2, y + 2, z, B("black_concrete"))
 
 
+PLATE_DOORS = []    # (iron door lower half, [pressure plates beside it])
+DAYLIGHT = []       # inverted daylight sensors, placed by the script (block entity); kept in the grid only for verify()
 SEARCHLIGHTS = []
 HANGAR_DOORS = []   # (x of the door wall, +1/-1 side of the hangar interior, [(z door, z wall beside it)])
 
@@ -1149,6 +1156,8 @@ def build_systems():
     connect_pass()
     n = ship_systems.verify(sys.modules[__name__])
     print(f"redstone: {n} circuits verified with the simulator")
+    for p in DAYLIGHT:
+        G.set(*p, AIR)
 
 
 def connect_pass():
@@ -1370,7 +1379,8 @@ def write_maps(path):
     for nb in NOTEBLOCKS:
         lines.append(f"  alarm note block ({nb['x']},{nb['y']},{nb['z']})")
     for c in CIRCUITS:
-        lines.append(f"  circuit {c['name']}: inputs {c['inputs']} -> on {len(c['expect_on'])}, off {len(c['expect_off'])}")
+        lines.append(f"  circuit {c['name']}: inputs {c['inputs']} -> outputs {c['outputs']}"
+                     + (f", lit when idle {c['idle']}" if c["idle"] else ""))
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -1401,6 +1411,7 @@ def main():
         "signs": SIGNS,
         "noteblocks": NOTEBLOCKS,
         "radar": CONTROLS.get("radar", []),
+        "sensors": [list(p) for p in DAYLIGHT],
         "guns": GUNS,
         "spawn": CONTROLS.get("spawn", [30, 16, 17]),
     }

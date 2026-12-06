@@ -59,7 +59,9 @@ for (const s of SHIP.signs) {
 }
 for (const nb of SHIP.noteblocks) {
   assert.equal(mock.typeAt(-60 + nb.x, pl.location.y + nb.y, 10 + nb.z), "minecraft:noteblock");
-  assert.equal(mock.typeAt(-60 + nb.button.x, pl.location.y + nb.button.y, 10 + nb.button.z), "minecraft:stone_button");
+}
+for (const p of SHIP.sensors) {
+  assert.equal(mock.typeAt(-60 + p[0], pl.location.y + p[1], 10 + p[2]), "minecraft:daylight_detector_inverted");
 }
 assert.ok(mock.maxFill <= 32768, `every fill <= 32768 blocks (max ${mock.maxFill})`);
 assert.equal(mock.tickingAreas.size, 0, "ticking areas cleaned up");
@@ -107,6 +109,29 @@ assert.equal(mock.typeAt(-260, 80, 28), "minecraft:air", "hill cleared above the
 assert.equal(mock.typeAt(-260, 75, 28), "minecraft:stone", "flatten height kept");
 assert.equal(mock.explosions.length, 4, "level mode makes no explosions");
 assert.ok(mock.maxFill <= 32768);
+
+// 3b) turret fire control: button only fires while the AND-gate lamp is lit; range from binary levers; LOAD reset
+const anton = SHIP.guns.find((g) => g.name === "Anton");
+const at = (p) => ({ x: -60 + p[0], y: keel + p[1], z: 10 + p[2] });
+const loadPos = at(anton.control.load);
+mock.types.set(mock.key(loadPos.x, loadPos.y, loadPos.z), "minecraft:lever");
+mock.blockStates.set(mock.key(loadPos.x, loadPos.y, loadPos.z), { open_bit: true });
+const before = mock.explosions.length;
+mock.pushButton(at(anton.control.button), gunner);
+mock.tickIntervals(5);
+assert.match(gunner.msgs.at(-1), /belum siap/, "lamp unlit (gate not satisfied): no shot");
+const lamp = at(anton.control.lamp);
+mock.types.set(mock.key(lamp.x, lamp.y, lamp.z), "minecraft:lit_redstone_lamp");     // what the AND gate would do
+const r1 = at(anton.control.range[1]);                                                   // n = 2 -> 200 blocks
+mock.types.set(mock.key(r1.x, r1.y, r1.z), "minecraft:lever");
+mock.blockStates.set(mock.key(r1.x, r1.y, r1.z), { open_bit: true });
+mock.pushButton(at(anton.control.button), gunner);
+mock.tickIntervals(80);
+assert.match(gunner.msgs.at(-1), /Turret Anton TEMBAK: HE, jarak 200/, gunner.msgs.at(-1));
+assert.equal(mock.explosions.length, before + 2, "2 barrels of Anton");
+const ex = -60 + anton.muzzles[0][0] + 200;
+assert.ok(mock.explosions.slice(before).every((e) => Math.abs(e.location.x - ex) <= 5), "impact 200 blocks ahead of the muzzle");
+assert.equal(mock.blockStates.get(mock.key(loadPos.x, loadPos.y, loadPos.z)).open_bit, false, "LOAD lever thrown back");
 
 // 4) build on land (manual): harbour basin dug, seawall where the ground is lower than the water
 mock.placed.length = 0;
