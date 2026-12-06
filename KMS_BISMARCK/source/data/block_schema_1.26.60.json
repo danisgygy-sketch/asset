@@ -42,12 +42,128 @@
 ]
 }
 },
+"anvil": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+}
+},
+"barrel": {
+"facing_direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
 "birch_planks": {},
 "black_concrete": {},
 "black_stained_glass": {},
 "blackstone": {},
+"blue_carpet": {},
+"bookshelf": {},
+"brewing_stand": {
+"brewing_stand_slot_a_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"brewing_stand_slot_b_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"brewing_stand_slot_c_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
 "brown_terracotta": {},
 "calcite": {},
+"cartography_table": {},
+"cauldron": {
+"cauldron_liquid": {
+"type": "string",
+"values": [
+"water",
+"lava",
+"powder_snow"
+]
+},
+"fill_level": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3,
+4,
+5,
+6
+]
+}
+},
+"chest": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+}
+},
+"crafting_table": {},
+"dark_oak_trapdoor": {
+"direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upside_down_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
 "daylight_detector_inverted": {
 "redstone_signal": {
 "type": "int",
@@ -72,6 +188,26 @@
 }
 },
 "deepslate_tiles": {},
+"flower_pot": {
+"update_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"furnace": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+}
+},
 "glass": {},
 "glass_pane": {
 "minecraft:connection_east": {
@@ -115,6 +251,25 @@
 }
 },
 "green_terracotta": {},
+"hay_block": {
+"deprecated": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+},
+"pillar_axis": {
+"type": "string",
+"values": [
+"y",
+"x",
+"z"
+]
+}
+},
 "iron_bars": {
 "minecraft:connection_east": {
 "type": "byte",
@@ -156,6 +311,38 @@
 ]
 }
 },
+"iron_door": {
+"door_hinge_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upper_block_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
 "iron_trapdoor": {
 "direction": {
 "type": "int",
@@ -181,6 +368,7 @@
 ]
 }
 },
+"jukebox": {},
 "ladder": {
 "facing_direction": {
 "type": "int",
@@ -191,6 +379,33 @@
 3,
 4,
 5
+]
+}
+},
+"lantern": {
+"hanging": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"lectern": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+},
+"powered_bit": {
+"type": "byte",
+"values": [
+0,
+1
 ]
 }
 },
@@ -284,6 +499,8 @@
 ]
 }
 },
+"polished_diorite": {},
+"red_carpet": {},
 "red_stained_glass": {},
 "red_terracotta": {},
 "redstone_lamp": {},
@@ -355,6 +572,19 @@
 ]
 }
 },
+"sea_lantern": {},
+"smithing_table": {},
+"smoker": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+}
+},
 "smooth_sandstone": {},
 "smooth_stone": {},
 "smooth_stone_slab": {
@@ -363,6 +593,68 @@
 "values": [
 "bottom",
 "top"
+]
+}
+},
+"spruce_door": {
+"door_hinge_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upper_block_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+}
+},
+"spruce_fence": {
+"minecraft:connection_east": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_north": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_south": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"minecraft:connection_west": {
+"type": "byte",
+"values": [
+0,
+1
 ]
 }
 },
@@ -401,6 +693,31 @@
 1,
 2,
 3
+]
+}
+},
+"spruce_trapdoor": {
+"direction": {
+"type": "int",
+"values": [
+0,
+1,
+2,
+3
+]
+},
+"open_bit": {
+"type": "byte",
+"values": [
+0,
+1
+]
+},
+"upside_down_bit": {
+"type": "byte",
+"values": [
+0,
+1
 ]
 }
 },
@@ -446,6 +763,17 @@
 13,
 14,
 15
+]
+}
+},
+"stonecutter_block": {
+"minecraft:cardinal_direction": {
+"type": "string",
+"values": [
+"south",
+"west",
+"north",
+"east"
 ]
 }
 },
@@ -527,7 +855,9 @@
 },
 "waxed_copper": {},
 "waxed_cut_copper": {},
+"white_carpet": {},
 "white_concrete": {},
+"white_wool": {},
 "yellow_terracotta": {}
 },
 "source": "Derived from PrismarineJS minecraft-data blockStates.json; only the blocks this add-on uses. Regenerate with source/build.py --states <full blockStates.json>."

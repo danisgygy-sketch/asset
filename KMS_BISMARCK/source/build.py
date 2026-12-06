@@ -156,6 +156,7 @@ def write_schema(full):
     for f in os.listdir(folder):
         with open(os.path.join(folder, f), "rb") as fh:
             used |= {b["name"][10:] for b in nbt_le.loads(fh.read())["structure"]["palette"]["default"]["block_palette"]}
+    used |= generate_ship.FRAGILE_USED
     used.discard("air")
     missing = sorted(used - set(full))
     if missing:

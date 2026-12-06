@@ -163,7 +163,9 @@ def _deck_table():
     for x in range(LX):
         win = sorted(_SHEER[max(0, x - 4):x + 5])
         out.append(rnd(win[len(win) // 2]) - 1)
-    return out
+    # the measured sheer rounds to 13 in two short stretches amidships, which left the battery deck 1 block high there;
+    # the real upper deck runs level at 15 m depth through the citadel
+    return [max(d, 14) if 40 <= x <= 200 else d for x, d in enumerate(out)]
 
 
 DECK = _deck_table()
@@ -551,8 +553,8 @@ def crew_decks():
         xm = (lo + hi) // 2
         for fy in (8, 11):
             y0 = fy + 1
-            if y0 >= DECK[xm] or fy <= bottom_y(xm) or not side_corridors(xm, y0):
-                continue
+            if y0 + 1 >= DECK[xm] or fy <= bottom_y(xm) or not side_corridors(xm, y0):
+                continue                     # (a doorway 2 high would cut the deck plate where the sheer dips)
             for side in (-1, 1):
                 for k in (5, 8):
                     z = zk(k, side)
@@ -590,20 +592,12 @@ def furnish_crew():
                             zz = zk(kk, side)
                             if G.get(x, y0, zz) == AIR:
                                 G.set(x, y0, zz, stairs("spruce_stairs", S if zz > zt else N))
-                # lighting: lanterns under the deckhead in messes; corridor lanterns on the Zwischendeck only
-                if x % 6 == 3 and G.get(x, top, zk(10, side)) == AIR:
-                    G.set(x, top, zk(10, side), LANTERN)
-                if fy == 8 and x % 6 == 0 and G.get(x, top, zk(6, side)) == AIR:
-                    G.set(x, top, zk(6, side), LANTERN)
-            # inboard service band: lanterns
-            if x % 8 == 4 and G.get(x, top, 17) == AIR:
-                G.set(x, top, 17, LANTERN)
-
-
-SERVICE_ROOMS = {  # section -> label for the inboard rooms on the battery deck (signs are placed by the script)
-    3: "STORES", 4: "PETTY OFFICERS", 8: "GALLEY", 9: "BAKERY", 10: "CANTEEN", 15: "SICK BAY",
-    16: "WORKSHOPS", 18: "WIRELESS OFFICE", 20: "LAUNDRY", 21: "STORES",
-}
+                # lighting: lanterns hang over the mess tables, out of the walkways (corridors get wall lights later)
+                if hk >= 12 and x % 5 == 2 and G.get(x, top, zk(kt, side)) == AIR:
+                    G.set(x, top, zk(kt, side), LANTERN)
+                # lockers between the bunks
+                if G.get(x, y0, zb) == AIR and x % 4 == 1:
+                    G.set(x, y0, zb, BARREL)
 
 
 # ----------------------------------------------------------------------------- access
@@ -639,25 +633,20 @@ def ladder_run(x, z, y0, y1, support):
 
 
 def companionways():
-    """Ladder wells from the upper deck down to the Zwischendeck (and to the platform deck inside the citadel)."""
-    for n in range(2, 23):
+    """Hatches with ladders from the Zwischendeck down to the platform deck inside the citadel (internal only: the
+    upper deck has no open wells - the way in from the weather deck is by the stair cores, see interior())."""
+    for n in range(4, 21):
         lo, hi = sec_range(n)
-        for x in (lo + 1, hi - 1):
-            if in_barbette(x, zk(4, -1), 0.8) or in_barbette(x, zk(4, 1), 0.8):
-                continue
-            if not side_corridors(x, 12) or not side_corridors(x, 9):
-                continue
-            for side in (-1, 1):
-                z = zk(4, side)
-                sup_side = S if side < 0 else N     # wall on the inboard side (lane 3)
-                bottom = 6 if (CIT0 <= x <= CIT1 and INNER.get(x, 0) >= 5 and not in_barbette(x, z, 1.0)) else 9
-                top = DECK[x]
-                ladder_run(x, z, bottom, top, sup_side)
-                # opening from the ladder well into the corridor (lane 5 wall) on each deck
-                for y0 in (9, 12):
-                    G.set(x, y0, zk(5, side), AIR)
-                    G.set(x, y0 + 1, zk(5, side), AIR)
-            break
+        x = lo + 1
+        side = -1
+        z = zk(4, side)
+        if not (CIT0 <= x <= CIT1 and INNER.get(x, 0) >= 5) or in_barbette(x, z, 1.0) or not side_corridors(x, 9):
+            continue
+        ladder_run(x, z, 6, 9, S)                 # wall on the inboard side (lane 3)
+        G.set(x, 9, zk(5, side), AIR)             # straight in from the corridor
+        G.set(x, 10, zk(5, side), AIR)
+        RESERVED.update({(x, 9, z), (x, 10, z), (x, 9, zk(3, side)), (x, 10, zk(3, side))})
+        HATCHES.append((x, z))
 
 
 # ----------------------------------------------------------------------------- armament (decorative models)
@@ -801,6 +790,8 @@ def director(x, z, y, dome=True):
 
 
 PLATE_DOORS = []    # (iron door lower half, [pressure plates beside it])
+RESERVED = set()    # interior cells the room furnishing leaves alone (stairs, landings, hatches)
+HATCHES = []        # (x, z) of the internal ladder hatches to the platform deck
 DAYLIGHT = []       # inverted daylight sensors, placed by the script (block entity); kept in the grid only for verify()
 SEARCHLIGHTS = []
 HANGAR_DOORS = []   # (x of the door wall, +1/-1 side of the hangar interior, [(z door, z wall beside it)])
@@ -1182,6 +1173,436 @@ def railings():
                     G.set(x, y + 1, z, BARS)
 
 
+# ----------------------------------------------------------------------------- interior: entrances, rooms, wayfinding
+# Built after the redstone systems so nothing here can cut a circuit: every cell next to a redstone component is left alone
+# (PROT) and verify() runs again at the end of build(). Plan of each crew deck (Y9 Zwischendeck, Y12 battery deck):
+#   hull | messes (lanes 9+) | k8 wall | corridor (lanes 6-7) | k5 wall | inboard room (lanes 0-4, both sides) | ...
+# The corridors are the streets: carpet (red = battery deck, blue = Zwischendeck), wall lights, a sign in every section with
+# the section number, which way is bow/stern and where the nearest stairs are. Rooms open off them at mid-section.
+CORE_PLAN = [(4, "hood", -1), (8, "A1 deckhouse", -1), (12, "F1 forward deckhouse", -1)]   # section, way in, d
+CORES = []
+ROOMS = {  # section -> (battery deck Y12, Zwischendeck Y9); sections 4, 8 and 12 hold the stair halls
+    3: ("wardroom", "cabins"), 5: ("cabins", "armoury"), 6: ("petty", "stores"), 7: ("crew", "crew"),
+    9: ("galley", "provisions"), 10: ("bakery", "crew"), 11: ("canteen", "laundry"), 13: ("office", "crew"),
+    14: ("wireless", "crew"), 15: ("sickbay", "crew"), 16: ("workshop", "stores"), 17: ("crew", "crew"),
+    18: ("petty", "crew"), 19: ("crew", "stores"), 20: ("laundry", "bosun"),
+}
+ROOM_LABEL = {
+    "wardroom": "RUANG PERWIRA\n(Offiziersmesse)", "cabins": "KABIN PERWIRA\n(Kammern)",
+    "armoury": "GUDANG SENJATA\n(Waffenkammer)", "petty": "RUANG BINTARA\n(Unteroffiziere)",
+    "stores": "GUDANG\n(Vorratsraum)", "crew": "RUANG AWAK\n(Mannschaft)", "galley": "DAPUR\n(Kombuse)",
+    "provisions": "GUDANG MAKANAN\n(Proviant)", "bakery": "TOKO ROTI\n(Backerei)", "canteen": "KANTIN\n(Kantine)",
+    "laundry": "BINATU\n(Wascherei)", "office": "KANTOR KAPAL\n(Schiffsburo)", "wireless": "KANTOR RADIO\n(Funkraum)",
+    "sickbay": "RUMAH SAKIT\n(Lazarett)", "workshop": "BENGKEL\n(Werkstatt)", "bosun": "GUDANG BOSUN\n(tali & cat)",
+}
+DECK_NAME = {8: "ZWISCHENDECK", 11: "DEK BATERAI"}
+CARPET = {8: B("blue_carpet"), 11: B("red_carpet")}
+WALL_LIGHT = B("sea_lantern")
+FENCE = B("spruce_fence")
+TABLE = trapdoor("spruce_trapdoor", 0, 1, 0)        # closed top-half trapdoor = table top
+DESK = trapdoor("dark_oak_trapdoor", 0, 1, 0)
+COUNTER = B("polished_diorite")
+BARREL = B("barrel", facing_direction=1, open_bit=0)
+WATER_CAULDRON = B("cauldron", cauldron_liquid="water", fill_level=6)
+POT = B("flower_pot", update_bit=0)
+SHELF = B("bookshelf")
+# block entities: stored as air in the structure and set by the script after placement, like lanterns and doors
+SCRIPTED = ("barrel", "chest", "furnace", "smoker", "cauldron", "lectern", "brewing_stand", "flower_pot", "jukebox")
+PROT = set()
+FRAGILE_USED = set()     # block names placed only by the script (for the schema refresh in build.py)
+
+
+def _protect():
+    keys = ("redstone", "repeater", "comparator", "lever", "button", "noteblock", "piston", "observer", "pressure_plate",
+            "lamp", "daylight", "iron_door", "bell", "ladder", "torch")
+    hot = [p for p, b in G.g.items() if any(k in b[0] for k in keys)]
+    hot += [tuple(p) for c in CIRCUITS for p in c["inputs"] + c["outputs"]]
+    hot += [(t["x"], t["y"], t["z"]) for t in SIGNS] + [(t["x"], t["y"], t["z"]) for t in NOTEBLOCKS] + list(DAYLIGHT)
+    PROT.clear()
+    for x, y, z in hot:
+        for d in ((0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            PROT.add((x + d[0], y + d[1], z + d[2]))
+
+
+def _air(p):
+    b = G.get(*p)
+    return b == AIR or (b is None and p[1] > deck_y(p[0]))       # nothing stored above the deck = open air
+
+
+def _free(p):
+    return p not in PROT and p not in RESERVED and _air(p)
+
+
+def _sign(x, y, z, support, text):
+    """Wall sign if the cell is free and the block it hangs on is solid. Returns True if placed."""
+    dx, dz = DVEC[support]
+    if not _free((x, y, z)) or not rs.opaque(G.get(x + dx, y, z + dz)):
+        return False
+    sign(x, y, z, support, text)
+    RESERVED.add((x, y, z))
+    return True
+
+
+# --- stair cores -----------------------------------------------------------------------------------------------------
+def _core_ops(xa, d, side, n):
+    """Two flights ascending toward +d on lanes 3-4 of one side: Zwischendeck (Y9) -> battery deck (Y12) -> upper deck.
+    Returns [(pos, block)] or None if any cell is taken."""
+    zs = (zk(3, side), zk(4, side))
+    step = stairs("spruce_stairs", E if d > 0 else W)
+    ops = []
+    for z in zs:
+        for i in range(n):                                    # upper flight, top step flush with the deck
+            x = xa + d * i
+            ops += [((x, 12 + i, z), step), ((x, 13 + i, z), AIR), ((x, 14 + i, z), AIR)]
+        for j in range(3):                                    # lower flight, top step flush with the battery deck
+            x, y = xa - d * (2 + j), 11 - j
+            ops += [((x, y, z), step), ((x, y + 1, z), AIR), ((x, y + 2, z), AIR)]
+        ops += [((xa - d, 12, z), AIR), ((xa - d, 13, z), AIR), ((xa - 5 * d, 9, z), AIR), ((xa - 5 * d, 10, z), AIR)]
+        ops += [((xa - 5 * d, 12, z), FENCE)]                 # guard the end of the battery-deck opening
+    zw, zc = zk(5, side), zk(6, side)
+    for x, y in ((xa - d, 12), (xa - 5 * d, 9)):             # doorways from the landings into the side corridor
+        ops += [((x, y, zw), AIR), ((x, y + 1, zw), AIR)]
+    for x in (xa - 3 * d, xa - 4 * d):
+        ops.append(((x, 12, zk(2, side)), FENCE))
+    top = DECK[xa]
+    holes = [xa + d * i for i in range(n) if 13 + i <= top <= 14 + i]
+    for x in holes:
+        ops.append(((x, top + 1, zk(2, side)), FENCE))
+    for z in zs:
+        ops.append(((holes[0] - d, top + 1, z), FENCE))
+    ops.append(((holes[0] - d, top + 2, zs[0]), B("lantern", hanging=0)))   # lamp on the rail post
+    # validate: deck / floor plates may be cut, everything else must be empty; floors under landings must stand
+    for (x, y, z), b in ops:
+        if (x, y, z) in PROT or in_barbette(x, z, 0.4):
+            return None
+        cur = G.get(x, y, z)
+        plate = y in (8, 11) or y == DECK[x]
+        wall = z == zw and y < DECK[x]
+        if plate:
+            if cur is None or rs.name_of(cur) in ("ladder",) or "door" in rs.name_of(cur):
+                return None
+        elif wall:
+            if cur not in (INT_WALL, AIR):
+                return None
+        elif not _air((x, y, z)):
+            return None
+    for x, y in ((xa - d, 11), (xa - 5 * d, 8), (xa + n * d, top)):
+        for z in zs:
+            if G.get(x, y, z) in (None, AIR):
+                return None
+    for x, y in ((xa - d, 12), (xa - 5 * d, 9)):
+        if G.get(x, y, zc) != AIR or G.get(x, y + 1, zc) != AIR:
+            return None
+    for z in zs:
+        if not all(_air((xa + n * d, y, z)) for y in (top + 1, top + 2)):
+            return None
+    return ops
+
+
+def _hood_ops(xa, d, n):
+    """Companion hood over a deck core: lanes 0-4 inside, walls on lane 5, door(s) in the end wall."""
+    top = DECK[xa]
+    xs = sorted((xa - 2 * d, xa + (n + 1) * d))
+    ops = []
+    for x in range(xs[0], xs[1] + 1):
+        if DECK[x] != top:
+            return None
+        for z in range(zk(5, -1), zk(5, 1) + 1):
+            k = kz(z)
+            edge = k == 5 or x in xs
+            for y in range(top + 1, top + 3):
+                if edge:
+                    ops.append(((x, y, z), SUP))
+            ops.append(((x, top + 3, z), SUP))        # low hood: Dora's barrels pass over the quarterdeck at Y18
+    for (x, y, z), _ in ops:
+        if (x, y, z) in PROT or not _air((x, y, z)):
+            return None
+    for x in range(xs[0] + 1, xs[1]):                     # inside must be empty too
+        for z in range(zk(4, -1), zk(4, 1) + 1):
+            for y in range(top + 1, top + 3):
+                if (x, y, z) in PROT or not _air((x, y, z)):
+                    return None
+    xd = xa + (n + 1) * d
+    fd = E if d > 0 else W
+    for z, hinge in ((17, 0), (18, 1)):
+        ops += [((xd, top + 1, z), door(fd, False, hinge, "spruce_door")), ((xd, top + 2, z), door(fd, True, hinge, "spruce_door"))]
+    xmid = (xs[0] + xs[1]) // 2
+    for side in (-1, 1):
+        ops.append(((xmid, top + 2, zk(5, side)), GLASS))
+    return ops
+
+
+def stair_cores():
+    for sec, way, d in CORE_PLAN:
+        TRIED = set()
+        lo, hi = sec_range(sec)
+        best = None
+        for xa in sorted(range(lo, hi + 1), key=lambda x: abs(x - (lo + hi) / 2)) * 2:
+            n = DECK[xa] - 11
+            sides = {s: _core_ops(xa, d, s, n) for s in (-1, 1)}
+            sides = {s: o for s, o in sides.items() if o is not None}
+            if len(sides) < (1 if xa in TRIED else 2):     # first pass wants both sides, second pass takes one
+                TRIED.add(xa)
+                continue
+            extra = []
+            if way == "hood":
+                extra = _hood_ops(xa, d, n)
+                if extra is None:
+                    continue
+            else:
+                h = next(h for h in HOUSES if h["name"] == way)
+                if not (h["x0"] < min(xa - d, xa + n * d) and max(xa - d, xa + n * d) < h["x1"] and h["floor"] == DECK[xa]):
+                    continue
+            best = (xa, n, sum(sides.values(), []) + extra, sorted(sides))
+            break
+        if best is None:
+            raise SystemExit(f"no room for the stair core in section {ROMAN[sec - 1]}")
+        xa, n, ops, used = best
+        if way == "hood":                                    # walls first, then the cuts and the stairs
+            ops = [o for o in ops if o[1] == SUP] + [o for o in ops if o[1] != SUP]
+        for p, b in ops:
+            G.set(*p, b)
+            RESERVED.add(p)
+        for side in used:                                    # landings stay clear of furniture
+            for x in range(min(xa - 5 * d, xa + n * d), max(xa - 5 * d, xa + n * d) + 1):
+                for y in (9, 10, 12, 13):
+                    RESERVED.update({(x, y, zk(3, side)), (x, y, zk(4, side))})
+        CORES.append({"sec": sec, "xa": xa, "d": d, "n": n, "way": way, "sides": used})
+        top = DECK[xa]
+        go = "TANGGA TURUN\nDek Baterai Y12\nZwischendeck Y9\nlalu ke koridor"
+        for side in used:
+            _sign(xa + n * d, top + 2, zk(4, side), N if side < 0 else S, go)
+            _sign(xa - d * 2, 13, zk(6, side), S if side < 0 else N, "TANGGA\nnaik: geladak\nturun:\nZwischendeck")
+            _sign(xa - d * 6, 10, zk(6, side), S if side < 0 else N, "TANGGA\nnaik ke\nDek Baterai\n& geladak") or \
+                _sign(xa - d * 4, 10, zk(6, side), S if side < 0 else N, "TANGGA\nnaik ke\nDek Baterai\n& geladak")
+        if way == "hood":
+            xd = xa + (n + 2) * d
+            for side in (-1, 1):
+                _sign(xd, top + 2, zk(2, side), W if d > 0 else E, "PINTU MASUK\nke dek awak\n(tangga turun)")
+        else:
+            h = next(h for h in HOUSES if h["name"] == way)
+            xm = (h["x0"] + h["x1"]) // 2
+            for side in (-1, 1):
+                z = zk(h["kmax"](xm), side) + side
+                txt = f"PINTU MASUK\ntangga turun ke\ndek awak: dalam\nSEKSI {ROMAN[sec - 1]}"
+                _sign(xm + 1, h["floor"] + 2, z, S if side < 0 else N, txt) or \
+                    _sign(xm - 1, h["floor"] + 2, z, S if side < 0 else N, txt)
+
+
+# --- rooms -------------------------------------------------------------------------------------------------------------
+def _room_cell(kind, u, k, side, top_dy):
+    """Furniture of one cell of an inboard room: {dy: block} (dy 0 = on the floor). u = x from the aft bulkhead,
+    k = lane (4 against the corridor wall .. 0 on the centreline). Lanes 2-3 stay a walkway in most rooms."""
+    inward = S if side < 0 else N                    # toward the centreline
+    outward = OPP[inward]
+    face = {"minecraft:cardinal_direction": CARD[inward]}
+    cd = lambda name, **st: B(name, **face, **st)
+    bunk = {0: B("white_wool"), 1: slab("spruce_slab", top=True)}
+    lamp = {top_dy: LANTERN}
+    p3, p4 = u % 3, u % 4
+    if kind in ("crew", "petty"):
+        if k == 4:
+            return {0: BARREL} if p4 == 3 and kind == "crew" else {0: cd("chest")} if p4 == 3 else bunk
+        if p4 in (1, 2):
+            if k == 1:
+                return {0: TABLE, **(lamp if p4 == 1 else {})}
+            if k == 2:
+                return {0: stairs("spruce_stairs", outward)}
+            if k == 0:
+                return {0: stairs("spruce_stairs", inward)}
+        return {}
+    if kind == "cabins":
+        if k == 0:
+            return {}
+        if p3 == 0:
+            return {0: B("spruce_planks"), 1: B("spruce_planks")}          # partition between cabins
+        if p3 == 1:
+            if k == 4:
+                return bunk
+            if k == 1:
+                return {0: door(inward, False, 0, "spruce_door"), 1: door(inward, True, 0, "spruce_door")}
+            return {}
+        if k == 4:
+            return {0: cd("chest"), 1: SHELF}
+        if k == 3:
+            return {0: DESK, top_dy: LANTERN, **({1: POT} if top_dy > 1 else {})}
+        if k == 2:
+            return {0: stairs("spruce_stairs", inward)}
+        return {0: B("spruce_planks"), 1: B("spruce_planks")}
+    if kind == "wardroom":
+        if k == 0:
+            return {0: TABLE, **(lamp if p3 == 1 else {})}
+        if k == 1:
+            return {0: stairs("spruce_stairs", outward)}
+        if k in (2, 3):
+            return {0: B("red_carpet")}
+        return {0: SHELF, 1: SHELF} if p3 != 1 else {0: B("spruce_planks"), 1: POT}
+    if kind == "galley":
+        if k == 4:
+            return {0: [cd("smoker"), cd("furnace"), WATER_CAULDRON][p3]}
+        if k == 1:
+            return {0: [B("crafting_table"), WATER_CAULDRON, BARREL][p3]}
+        if k == 0:
+            return {0: COUNTER, **(lamp if p4 == 1 else {})}
+        return {}
+    if kind == "bakery":
+        if k == 4:
+            return {0: cd("furnace")} if u % 2 == 0 else {0: B("hay_block", pillar_axis="y", deprecated=0),
+                                                          1: B("hay_block", pillar_axis="y", deprecated=0)}
+        if k == 1:
+            return {0: [B("crafting_table"), BARREL, COUNTER][p3]}
+        if k == 0:
+            return {0: COUNTER, **(lamp if p4 == 1 else {})}
+        return {}
+    if kind == "canteen":
+        if k == 4:
+            return {0: BARREL, 1: BARREL} if u % 2 else {0: cd("chest"), 1: SHELF}
+        if k == 2 and p4 != 0:
+            return {0: COUNTER, **(lamp if p4 == 2 else {})}
+        return {}
+    if kind == "laundry":
+        if k == 4:
+            return {0: WATER_CAULDRON} if u % 2 == 0 else {0: BARREL}
+        if k == 1 and p3 != 2:
+            return {0: B("white_wool"), **(lamp if p3 == 0 else {})}
+        return {}
+    if kind in ("office", "wireless"):
+        if k == 4:
+            if kind == "wireless":
+                return {0: B("jukebox"), 1: SHELF} if u % 2 == 0 else {0: cd("lectern", powered_bit=0)}
+            return {0: SHELF, 1: SHELF} if p3 != 1 else {0: cd("lectern", powered_bit=0)}
+        if k == 3 and kind == "wireless" and u % 2 == 0:
+            return {0: stairs("spruce_stairs", inward)}
+        if k == 1:
+            return {0: B("cartography_table")} if p3 == 2 else {0: DESK, **(lamp if p3 == 0 else {1: POT})}
+        if k == 2 and p3 != 2:
+            return {0: stairs("spruce_stairs", outward)}
+        return {}
+    if kind == "sickbay":
+        if k == 4:
+            return {0: B("white_wool"), 1: B("white_carpet")} if p3 != 2 else {0: cd("chest")}
+        if k == 1:
+            return {0: [B("brewing_stand", brewing_stand_slot_a_bit=0, brewing_stand_slot_b_bit=0,
+                                         brewing_stand_slot_c_bit=0), WATER_CAULDRON, cd("chest")][p3],
+                    **(lamp if p3 == 2 else {})}
+        if k == 0:
+            return {0: B("white_carpet")}
+        return {}
+    if kind == "workshop":
+        if k == 4:
+            return {0: [B("crafting_table"), B("smithing_table"), cd("anvil"),
+                        B("grindstone", attachment="standing", direction=0), cd("stonecutter_block"), cd("chest")][u % 6]}
+        if k == 1:
+            return {0: [B("smithing_table"), IRON, B("crafting_table")][p3], **(lamp if p3 == 1 else {})}
+        return {}
+    # stores, provisions, armoury, bosun: racks along both walls of a central walkway
+    if k in (4, 3) or (k in (1, 0) and p4 != 0):
+        if kind == "provisions":
+            return {0: BARREL, 1: BARREL} if (u + k) % 3 else {0: B("hay_block", pillar_axis="y", deprecated=0)}
+        if kind == "armoury":
+            return {0: cd("chest"), 1: B("iron_bars")} if k >= 3 else {0: IRON}
+        if kind == "bosun":
+            return {0: BARREL} if (u + k) % 2 else {0: WATER_CAULDRON}
+        return {0: BARREL, 1: BARREL} if (u + k) % 2 else {0: cd("chest")}
+    if k == 2 and p4 == 1:
+        return {top_dy: LANTERN}
+    return {}
+
+
+def rooms():
+    for sec, kinds in ROOMS.items():
+        lo, hi = sec_range(sec)
+        xm = (lo + hi) // 2
+        for fy, kind in ((11, kinds[0]), (8, kinds[1])):
+            y0 = fy + 1
+            if y0 + 1 >= DECK[xm] or fy <= bottom_y(xm) or not side_corridors(xm, y0):
+                continue
+            for x in range(lo, hi + 1):
+                top_dy = (DECK[x] - 1 if fy == 11 else 10) - y0
+                if x == xm or x in BULK or top_dy < 1:
+                    continue                                 # cross passage between the two doors; no headroom where the deck dips
+                for side in (-1, 1):
+                    for k in range(5):
+                        z = zk(k, side)
+                        if in_barbette(x, z, 0.6):
+                            continue
+                        cell = _room_cell(kind, x - lo, k, side, top_dy)
+                        if not cell or not all(_free((x, y0 + dy, z)) for dy in cell):
+                            continue
+                        if any(rs.name_of(b) == "lantern" for b in cell.values()) and \
+                                not rs.opaque(G.get(x, y0 + top_dy + 1, z)):
+                            cell = {dy: b for dy, b in cell.items() if rs.name_of(b) != "lantern"}
+                        for dy, b in cell.items():
+                            G.set(x, y0 + dy, z, b)
+            for side in (-1, 1):
+                for kw, label in ((5, ROOM_LABEL[kind]), (8, "MESS AWAK\n(Wohndeck)")):
+                    z = zk(kw, side)
+                    if G.get(xm, y0, z) == AIR and G.get(xm, y0 + 1, z) == AIR and \
+                            all(q not in PROT for q in ((xm, y0, z), (xm, y0 + 1, z))):
+                        fd = S if side > 0 else N
+                        if kw == 8:
+                            fd = OPP[fd]
+                        G.set(xm, y0, z, door(fd, False, 0, "spruce_door"))
+                        G.set(xm, y0 + 1, z, door(fd, True, 0, "spruce_door"))
+                    zc = zk(6 if kw == 5 else 7, side)
+                    sup = (S if side < 0 else N) if kw == 5 else (N if side < 0 else S)
+                    _sign(xm + 1, y0 + 1, zc, sup, label) or _sign(xm - 1, y0 + 1, zc, sup, label)
+
+
+def wayfinding():
+    """Corridor carpet, wall lights and a section sign per corridor."""
+    cores = [c["sec"] for c in CORES]
+    for x in range(2, LX - 2):
+        for fy in (8, 11):
+            y0 = fy + 1
+            if y0 + 1 >= DECK[x] or fy <= bottom_y(x) or not side_corridors(x, y0):
+                continue
+            for side in (-1, 1):
+                for k in (6, 7):
+                    z = zk(k, side)
+                    # carpet is inert, so it may lie beside wiring (not on a component cell, which is never air)
+                    if _air((x, y0, z)) and (x, y0, z) not in RESERVED and rs.opaque(G.get(x, fy, z)) \
+                            and not any(k in G.get(x, fy, z)[0] for k in ("lamp", "piston", "observer", "noteblock")):
+                        G.set(x, y0, z, CARPET[fy])
+                zw = zk(8, side)
+                if x % 6 == (3 if side < 0 else 0) and G.get(x, y0 + 1, zw) == INT_WALL and (x, y0 + 1, zw) not in PROT \
+                        and G.get(x, y0 + 1, zk(7, side)) == AIR:
+                    G.set(x, y0 + 1, zw, WALL_LIGHT)
+    for n in range(2, 22):
+        lo, hi = sec_range(n)
+        xm = (lo + hi) // 2
+        for fy in (8, 11):
+            y0 = fy + 1
+            if y0 + 1 >= DECK[xm] or fy <= bottom_y(xm) or not side_corridors(xm, y0):
+                continue
+            c = min(cores, key=lambda s: abs(s - n))
+            for side in (-1, 1):
+                bow = ">" if side < 0 else "<"           # the reader faces the outboard wall
+                stern = "<" if side < 0 else ">"
+                arrows = "<BURITAN HALUAN>" if side < 0 else "<HALUAN BURITAN>"
+                where = "TANGGA: DI SINI" if c == n else f"TANGGA {bow if c > n else stern} {ROMAN[c - 1]}"
+                txt = f"SEKSI {ROMAN[n - 1]}\n{DECK_NAME[fy]}\n{arrows}\n{where}"
+                sup = N if side < 0 else S
+                for x in (xm - 2, xm - 3, xm + 3, xm - 1):
+                    if _sign(x, y0 + 1, zk(7, side), sup, txt):
+                        break
+
+
+def interior():
+    _protect()
+    stair_cores()
+    rooms()
+    wayfinding()
+    connect_pass()
+    # no open wells in the weather deck: every gap in the deck plate inside the hull lies under a house, hood or turret
+    for x in range(LX):
+        y = DECK[x]
+        for z in range(LZ):
+            b = G.get(x, y, z)
+            if in_hull(x, y, z) and (b == AIR or rs.name_of(b) in ("ladder", "spruce_stairs")):
+                assert any(G.get(x, yy, z) not in (None, AIR) for yy in range(y + 1, y + 8)), f"open deck at {(x, y, z)}"
+
+
 # ----------------------------------------------------------------------------- redstone systems
 def build_systems():
     import ship_systems
@@ -1195,7 +1616,7 @@ def build_systems():
 
 def connect_pass():
     """Fill connection states for panes, bars, fences, walls and redstone dust."""
-    PANE = ("glass_pane", "iron_bars")
+    PANE = ("glass_pane", "iron_bars", "_fence")
 
     def name(b):
         return b[0][10:] if b else ""
@@ -1493,6 +1914,7 @@ def build():
     deck_fittings()
     railings()
     build_systems()
+    interior()
     texture()
     import ship_systems
     ship_systems.verify(sys.modules[__name__])
@@ -1505,12 +1927,15 @@ def main():
     # Hanging lanterns and doors pop off in game when the structure is loaded (their support / other half is placed after
     # them, and sea water leaks in through the open cut of a segment until the next one is placed). They are stored as air
     # and placed by the script once the whole hull is in place, lower door halves first.
-    fragile = {p: bl for p, bl in G.g.items() if bl[0] == "minecraft:lantern" or bl[0].endswith("_door")}
+    fragile = {p: bl for p, bl in G.g.items()
+               if bl[0] == "minecraft:lantern" or bl[0].endswith("_door") or bl[0][10:] in SCRIPTED}
     for p in fragile:
         G.g[p] = AIR
     palette, stats = export_structures(os.path.join(bp, "structures", "bismarck"), db)
     G.g.update(fragile)
     fpal = sorted(set(fragile.values()))
+    validate_palette(fpal, load_schema(db))
+    FRAGILE_USED.update(n[10:] for n, _ in fpal)
     data = {
         "size": [LX, LY, LZ],
         "waterTop": WATER_TOP,

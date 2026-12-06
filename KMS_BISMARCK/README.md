@@ -104,7 +104,41 @@ Perintah ini menembak dari posisi laras saat ini; untuk memutar turret pakai tom
 * **Lampu sorot** (8): tuas di dasar tiap lampu, di cerobong, tiang utama, menara belakang, dan platform depan.
 * **Hangar**: hangar ganda (2 Arado) dan 2 hangar tunggal (1 Arado), tuas di samping tiap pintu.
 * **Interior**: ruang ketel dan turbin, magasin, lorong kiri/kanan di Zwischendeck dan dek baterai dengan pintu kedap air di setiap sekat,
-  ruang makan dengan tempat tidur susun, tangga di setiap seksi.
+  ruang makan awak dengan tempat tidur susun, loker dan meja, serta ruang-ruang berlabel (lihat di bawah).
+
+## Masuk ke dalam kapal
+Geladak atas tidak lagi berlubang: semua jalan masuk tertutup atap dan berpintu.
+* **3 pintu masuk dengan tangga** (2 lintasan tangga kayu per sisi, berpagar):
+  * **Rumah tangga buritan** di geladak belakang (seksi IV, dekat titik spawn): pintu ganda menghadap buritan.
+  * **Rumah geladak belakang** (A1, seksi VIII): masuk pintu samping di tengah rumah, tangga di dalam.
+  * **Rumah geladak depan** (F1, seksi XII, sisi kanan): masuk pintu samping di tengah rumah, tangga di dalam.
+* **Urutan jalan:** pintu masuk → tangga → **lorong kiri/kanan** (karpet **merah** = dek baterai Y12, **biru** = Zwischendeck Y9,
+  lampu dinding) → pintu kayu ke ruangan. Di setiap seksi ada papan: nomor seksi, arah BURITAN/HALUAN, dan arah ke tangga terdekat.
+* **Ruangan dalam** (di antara kedua lorong, pintu di tengah seksi, papan nama di samping pintu):
+
+  | Seksi | Dek baterai (Y12) | Zwischendeck (Y9) |
+  |---|---|---|
+  | III | Ruang perwira (Offiziersmesse) | Kabin perwira |
+  | IV | **Tangga** | **Tangga** |
+  | V | Kabin perwira | Gudang senjata |
+  | VI | Ruang bintara | Gudang |
+  | VII | Ruang awak | Ruang awak |
+  | VIII | **Tangga** | **Tangga** |
+  | IX | Dapur (Kombüse) | Gudang makanan |
+  | X | Toko roti | Ruang awak |
+  | XI | Kantin | Binatu |
+  | XII | **Tangga** | **Tangga** |
+  | XIII | Kantor kapal | Ruang awak |
+  | XIV | Kantor radio | Ruang awak |
+  | XV | Rumah sakit | Ruang awak |
+  | XVI | Bengkel | Gudang |
+  | XVII–XIX | Ruang awak / bintara | Ruang awak / gudang |
+  | XX | Binatu | Gudang bosun |
+
+  Ruang makan awak ada di sisi luar kedua lorong sepanjang kapal. Tangga turun ke dek platform (ruang mesin, Kommandozentrale) ada
+  di lubang palka berlangga di Zwischendeck, di dalam ruangan seksi.
+* Denah kedua dek: [`documentation/preview_decks.png`](documentation/preview_decks.png).
+* Kabel merah yang terlihat di lantai beberapa ruangan adalah kabel alarm dan telegraf mesin (bagian dari sistem redstone).
 
 Semua koordinat, tata letak, sistem, dan keterbatasan dijelaskan di [`documentation/BUILD_REFERENCE.md`](documentation/BUILD_REFERENCE.md).
 Peta denah per dek dan daftar posisi kontrol ada di [`documentation/BLUEPRINT_MAPS.txt`](documentation/BLUEPRINT_MAPS.txt).

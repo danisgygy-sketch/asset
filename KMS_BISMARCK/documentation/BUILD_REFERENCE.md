@@ -95,15 +95,24 @@ lalu turun ke ruang turbin. Kabel kiri/kanan berbelok ke lajur 5 (Z 12 / Z 23) d
   sensor, radar, tombol, lampu, sel turret, moncong) melewati satu fungsi `W(s, x, y, z)` yang mencerminkan X dan Z di dalam kotak;
   `facing_direction` papan/tombol ditukar 2↔3, 4↔5; baringan perintah dikurangi 180°. Kapal dicatat dengan `rot: 180, museum: true`;
   semua penembakan ditolak.
-* **Lentera dan pintu** (455 blok) disimpan sebagai udara di struktur dan dipasang script setelah lambung lengkap (bagian bawah
-  pintu dulu, arah pintu ikut diputar 180° di berth). Penempatan struktur dua kali: lintasan kedua menimpa air laut yang masuk
+* **Lentera, pintu dan perabot dengan block entity** (938 blok: pintu, lentera, peti, tong, kuali, tungku, smoker, lectern,
+  jukebox, brewing stand, pot bunga) disimpan sebagai udara di struktur dan dipasang script setelah lambung lengkap (diurutkan
+  menurut Y: bagian bawah pintu dulu; `minecraft:cardinal_direction` ikut diputar 180° di berth). Penempatan struktur dua kali: lintasan kedua menimpa air laut yang masuk
   lewat potongan segmen yang masih terbuka; item yang jatuh di dalam kotak kapal dihapus.
+* **Interior** (`generate_ship.interior`, dibangun setelah sistem redstone): setiap sel di samping komponen redstone tidak disentuh
+  dan semua sirkuit diverifikasi ulang. Inti tangga (`stair_cores`): dua lintasan tangga kayu di lajur 3–4 (Y9→Y12→geladak),
+  bordes dengan pintu ke lorong; seksi IV dengan rumah tangga beratap rendah (laras Dora lewat di Y18), seksi VIII di rumah A1,
+  seksi XII di rumah F1 (hanya sisi kanan: sisi kiri Y9 dipakai kabel telegraf). Ladder well lama dari geladak dihapus; tinggal
+  palka berlangga Y6–Y9 di dalam sitadel. `build()` menolak setiap celah pelat geladak yang tidak beratap. Ruangan (`ROOMS`,
+  `_room_cell`) per seksi dan dek, papan tanda nama ruangan dan seksi, karpet lorong merah (Y12) / biru (Y9), lampu dinding
+  sea lantern. Geladak dijaga minimal Y14 pada X 40–200 (data sheer membulat ke 13 di dua ruas pendek sehingga dek baterai
+  hanya setinggi 1 blok dan pintu di tengah seksi memotong pelat geladak).
 * **Tekstur** (`generate_ship.texture`): noise nilai halus + jitter per blok dengan gradasi tinggi; lambung abu muda → stone /
   polished andesite / andesite (lebih kusam dekat boot-topping), abu tua → polished deepslate / deepslate tiles, boot-topping →
   blackstone, anti-fouling → red terracotta / packed mud, dek jati → bilah papan ±7 blok dengan stripped birch dan smooth sandstone,
   sekat interior → calcite, lantai → andesite / stone. Semua varian blok penuh dan padat, jadi sirkuit diverifikasi ulang setelahnya;
   rumah turret tidak diberi tekstur karena digambar ulang script.
-* **Papan tanda** (18), **note block** bel (4) dan **sensor siang-malam** (22) dipasang script setelah struktur ditempatkan (blok dengan block entity).
+* **Papan tanda** (220), **note block** bel (10) dan **sensor siang-malam** (22) dipasang script setelah struktur ditempatkan (blok dengan block entity).
 
 ## Arsitektur add-on
 ```
