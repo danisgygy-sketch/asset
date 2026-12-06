@@ -66,6 +66,7 @@ const dimension = {
   createExplosion(location, radius, options) { explosions.push({ location, radius, options }); return true; },
   spawnParticle(id, location) { particles.push({ id, location }); },
   playSound() {},
+  getEntities: () => [],
   containsBlock(vol, filter) {
     const { from: a, to: b } = vol;
     for (let x = a.x; x <= b.x; x++)

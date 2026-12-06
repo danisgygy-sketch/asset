@@ -43,11 +43,20 @@ const player = mock.makePlayer({ x: -59.5, y: SEA + 1, z: 10.5 });
 let res = cmds["bismarck:build_auto"]({ sourceEntity: player });
 assert.equal(res.status, mock.CustomCommandStatus.Success);
 await mock.drain();
-assert.equal(mock.placed.length, SHIP.segments.length, "one placement per structure segment");
-assert.deepEqual(mock.placed.map((p) => p.structure.id), SHIP.segments.map((sg) => sg.id));
+const nSeg = SHIP.segments.length;
+assert.equal(mock.placed.length, 2 * nSeg, "every segment placed twice (second pass over the closed hull)");
+assert.deepEqual(mock.placed.map((p) => p.structure.id), [...SHIP.segments, ...SHIP.segments].map((sg) => sg.id));
 const pl = mock.placed[0];
 assert.deepEqual(pl.location, { x: -60, y: SEA - SHIP.waterTop, z: 10 }, "keel placed waterTop below the sea surface");
-mock.placed.forEach((p, i) => assert.equal(p.location.x, -60 + SHIP.segments[i].x, "segments placed end to end"));
+mock.placed.forEach((p, i) => assert.equal(p.location.x, -60 + SHIP.segments[i % nSeg].x, "segments placed end to end"));
+// lanterns and doors are placed by the script, after the hull
+const frag = (f) => ({ ...SHIP.fragilePalette[f[3]] });
+for (const f of SHIP.fragile) {
+  const k = mock.key(-60 + f[0], pl.location.y + f[1], 10 + f[2]);
+  assert.equal(mock.types.get(k), frag(f).name);
+  assert.deepEqual(mock.blockStates.get(k), frag(f).states);
+}
+assert.ok(SHIP.fragile.some((f) => frag(f).name === "minecraft:lantern") && SHIP.fragile.some((f) => frag(f).name === "minecraft:iron_door"));
 assert.equal(pl.options.waterlogged, false);
 assert.equal(mock.typeAt(-60 - 3, SEA, 10), "minecraft:water", "open water kept around the hull");
 assert.equal(mock.typeAt(-60 + 50, SEA + 10, 10 + 5), "minecraft:air", "sky cleared over the footprint");
@@ -198,8 +207,9 @@ cmds["bismarck:berth"]({ sourceEntity: curator }, { x: 1084.2, y: 40, z: 352.7 }
 await mock.drain();
 assert.match(curator.msgs.at(-1), /haluan ke .*barat/, curator.msgs.at(-1));
 const LX = SHIP.size[0], LZ = SHIP.size[2], mk = 40 - SHIP.waterTop;
+assert.equal(mock.placed.length, 2 * nSeg);
 mock.placed.forEach((p, i) => {
-  const sg = SHIP.segments[i];
+  const sg = SHIP.segments[i % nSeg];
   assert.deepEqual(p.location, { x: 1084 + LX - sg.x - sg.size[0], y: mk, z: 352 }, "segments mirrored end to end");
   assert.equal(p.options.rotation, "Rotate180");
 });
@@ -209,6 +219,9 @@ for (const sg of SHIP.signs) {
   assert.equal(mock.signText.get(k), sg.text);
   assert.equal(mock.blockStates.get(k).facing_direction, [0, 1, 3, 2, 5, 4][sg.facing], "sign turned with the ship");
 }
+const door = SHIP.fragile.find((f) => frag(f).states["minecraft:cardinal_direction"] === "east");
+const dq = Wm(door);
+assert.equal(mock.blockStates.get(mock.key(dq.x, dq.y, dq.z))["minecraft:cardinal_direction"], "west", "door turned with the ship");
 assert.equal(mock.typeAt(1084 + 100, 29, 360), "minecraft:bricks", "basin floor untouched");
 assert.equal(mock.typeAt(1084 - 3, 40, 360), "minecraft:water", "basin around the berth untouched");
 const museum = JSON.parse(mock.dynamic.get("bismarck:ships")).find((x) => x.museum);

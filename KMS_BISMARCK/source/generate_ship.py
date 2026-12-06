@@ -1177,7 +1177,8 @@ def railings():
                 if k > km:
                     continue
                 edge = k == km or x in (h["x0"], h["x1"])
-                if edge and G.get(x, y + 1, z) in (None, AIR):
+                covered = any(u["floor"] == y and u["x0"] <= x <= u["x1"] and k <= u["kmax"](x) for u in HOUSES)
+                if edge and not covered and G.get(x, y + 1, z) in (None, AIR):
                     G.set(x, y + 1, z, BARS)
 
 
@@ -1417,6 +1418,69 @@ def write_maps(path):
         f.write("\n".join(lines) + "\n")
 
 
+# ----------------------------------------------------------------------------- surface texture
+# Flat single-block surfaces are broken up the way builders do it: patches from smooth value noise plus a little per-block
+# jitter, with height gradients (hull grime fades upward from the boot-topping, superstructure walls are darker just above
+# the deck they stand on) and teak laid as staggered boards. Every variant is a full opaque block, so redstone behaves the
+# same (verify() runs again afterwards); the gun houses keep their plain blocks because the script redraws them.
+def _h(x, y, z, s=0):
+    v = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ (s * 2654435761)
+    v = (v ^ (v >> 13)) * 1274126177 & 0xFFFFFFFF
+    return ((v ^ (v >> 16)) & 0xFFFF) / 65536.0
+
+
+def _noise(x, y, z, scale, s=0):
+    fx_, fy, fz = x / scale, y / scale, z / scale
+    x0, y0, z0 = math.floor(fx_), math.floor(fy), math.floor(fz)
+    tx, ty, tz = [t * t * (3 - 2 * t) for t in (fx_ - x0, fy - y0, fz - z0)]
+    acc = 0.0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                w = (tx if dx else 1 - tx) * (ty if dy else 1 - ty) * (tz if dz else 1 - tz)
+                acc += w * _h(x0 + dx, y0 + dy, z0 + dz, s)
+    return acc
+
+
+TEXTURE = {  # base block -> [(upper bound of v, variant)], v in 0..1 (low = darker / worn)
+    HULL: [(0.07, B("andesite")), (0.17, B("polished_andesite")), (0.30, B("stone")), (0.93, HULL), (1.01, B("smooth_stone"))],
+    DARK: [(0.10, B("deepslate_tiles")), (0.24, B("polished_deepslate")), (1.01, DARK)],
+    BOOT: [(0.14, B("blackstone")), (0.26, B("polished_blackstone")), (1.01, BOOT)],
+    RED: [(0.08, B("red_terracotta")), (0.17, B("packed_mud")), (1.01, RED)],
+    TEAK: [(0.10, B("stripped_birch_wood", pillar_axis="x")), (0.20, B("smooth_sandstone")), (1.01, TEAK)],
+    STEEL: [(0.14, B("andesite")), (0.30, B("stone")), (1.01, STEEL)],
+    INT_WALL: [(0.10, B("calcite")), (1.01, INT_WALL)],
+    FLOOR: [(0.10, B("andesite")), (0.22, B("stone")), (1.01, FLOOR)],
+}
+
+
+def texture():
+    keep = set()
+    for gun in GUNS:
+        for a, b, dy, _ in turret_cells(_shape_of(gun), gun["heading"]):
+            keep.add((gun["x"] + a, gun["base"] + dy, gun["z"] + b))
+    for c in CIRCUITS:
+        keep.update(tuple(p) for p in c["inputs"] + c["outputs"])
+    for p, b in list(G.g.items()):
+        steps = TEXTURE.get(b)
+        if steps is None or p in keep:
+            continue
+        x, y, z = p
+        if b == TEAK:                       # boards about 7 blocks long, butts staggered from strake to strake
+            v = 0.65 * _h((x + 3 * z) // 7, y, z, 1) + 0.35 * _h(x, y, z, 2)
+        else:
+            v = 0.6 * _noise(x, y, z, 5.0, 3) + 0.4 * _h(x, y, z, 4)
+            if b == HULL and in_hull(x, y, z):
+                v += min(0.0, (y - (WATER_TOP + 6)) * 0.06)          # grime band above the boot-topping
+            elif b == HULL:
+                v += min(0.0, (y - DECK[min(max(x, 0), LX - 1)] - 2) * 0.08)   # splash / soot at the foot of a house
+        for bound, variant in steps:
+            if v < bound:
+                if variant != b:
+                    G.set(x, y, z, variant)
+                break
+
+
 def build():
     build_hull()
     citadel_layout()
@@ -1429,13 +1493,24 @@ def build():
     deck_fittings()
     railings()
     build_systems()
+    texture()
+    import ship_systems
+    ship_systems.verify(sys.modules[__name__])
 
 
 def main():
     db = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "source", "data", "block_schema_1.26.60.json")
     build()
     bp = os.path.join(ROOT, "behavior_pack")
+    # Hanging lanterns and doors pop off in game when the structure is loaded (their support / other half is placed after
+    # them, and sea water leaks in through the open cut of a segment until the next one is placed). They are stored as air
+    # and placed by the script once the whole hull is in place, lower door halves first.
+    fragile = {p: bl for p, bl in G.g.items() if bl[0] == "minecraft:lantern" or bl[0].endswith("_door")}
+    for p in fragile:
+        G.g[p] = AIR
     palette, stats = export_structures(os.path.join(bp, "structures", "bismarck"), db)
+    G.g.update(fragile)
+    fpal = sorted(set(fragile.values()))
     data = {
         "size": [LX, LY, LZ],
         "waterTop": WATER_TOP,
@@ -1447,6 +1522,8 @@ def main():
         "fireControl": CONTROLS.get("fireControl"),
         "guns": GUNS,
         "spawn": CONTROLS.get("spawn", [30, 16, 17]),
+        "fragilePalette": [{"name": n, "states": dict(st)} for n, st in fpal],
+        "fragile": [[*p, fpal.index(bl)] for p, bl in sorted(fragile.items(), key=lambda kv: (kv[0][1], kv[0]))],
     }
     with open(os.path.join(bp, "scripts", "ship_data.js"), "w") as f:
         f.write("// Generated by source/generate_ship.py - do not edit by hand.\n")

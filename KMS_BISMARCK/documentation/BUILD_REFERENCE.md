@@ -67,9 +67,9 @@ menyalakan output miliknya (termasuk output yang menyala saat diam, misalnya lam
 | Lampu geladak otomatis (18) | sensor siang-malam terbalik di tepi atap deckhouse Y 14→17 | lampu di bawah sensor |
 | Lampu tiang (2) | sensor di (105, 59, 17) dan (136, 54, 17) | lampu puncak tiang |
 | Pintu kedap air (76 pintu) | pressure plate di kedua sisi | iron door; plate yang bersebelahan dengan kabel telegraf dibuang |
-| Kendali tembak (4 turret) | tombol TEMBAK di Feuerleitstand (153/155, 6, 16/19) + tuas MUAT di barbette | kabel ke barbette → gerbang AND obor: lampu SIAP, lampu TEMBAK, bel note block |
+| Kendali tembak (4 turret) | tuas MUAT di barbette + tombol TEMBAK di anjungan (baris X 138 / 144 / 146 / 148, tombol di Z 21 atau 14, Y 30) | lampu SIAP di barbette; kabel lajur 8 → menara obor (X baris, Z 14 / 21, dari Y 9 / 13 sampai lantai anjungan Y 29) → gerbang AND obor di anjungan: lampu TEMBAK (Y 31) + bel |
 | Motor putar turret (8) | tombol PUTAR kiri/kanan di ruang barbette | lampu motor di atas blok tombol (dibaca script) |
-| Alarm umum | tombol (157, 6, 18) | 7 bel: Feuerleitstand, dek baterai X 88–144, Zwischendeck X 165 |
+| Alarm umum | tombol di atas blok (140, 30, 17), anjungan | poros spiral 2 × 3 (X 141–142, Z 16–18, repeater tiap putaran) ke (142, 12, 17); 6 bel: dek baterai X 81–138, Zwischendeck X 163 |
 | Semprot magasin (4) | tuas di ruang mesiu Y 6 (X 201, 183, 73, 55) | lampu SEMPROT di atasnya |
 | 8 lampu sorot | tuas di dasar tiap lampu: (78,24,17), (102,23,16/19), (118,29,11/24), (130,29,11/24), (148,35,17) | lampu di atasnya |
 | Lampu navigasi merah / hijau | tuas (148, 30, 9) / (148, 30, 26) ATAU sensor di atas lampu | (148, 31, 8) / (148, 31, 27) |
@@ -83,7 +83,7 @@ lalu turun ke ruang turbin. Kabel kiri/kanan berbelok ke lajur 5 (Z 12 / Z 23) d
   Layarnya 6 blok di dinding belakang ruangan: sel pertama = pulsa kirim, jejak berjalan, satu sel = gema sasaran.
 * **Meriam** `/bismarck:fire` dan `/bismarck:level [tinggi]` — lihat README. Sasaran = blok yang dilihat pemain (≤ 480 blok, chunk harus
   dimuat); hanya turret yang sektornya mencakup baringan sasaran yang menembak; sasaran < 40 blok dari kapal ditolak; jeda 3 detik.
-* **Tembakan turret**: tombol TEMBAK di Feuerleitstand → script mengamati lampu TEMBAK di barbette sampai 60 tick (sinyal
+* **Tembakan turret**: tombol TEMBAK di anjungan → script mengamati lampu TEMBAK di anjungan sampai 60 tick (sinyal
   butuh waktu lewat repeater), menembak hanya jika lampu itu menyala, ke arah heading turret saat ini, sejauh 3 tuas jarak
   (100 + n × 50), mode dari tuas MODE, lalu mengembalikan tuas MUAT ke OFF. Posisi panel ada di `ship_data.js` (`guns[].control`).
 * **Putar turret**: tombol PUTAR → lampu motor menyala → script menggambar ulang rumah turret dan laras pada heading ±45°
@@ -95,6 +95,14 @@ lalu turun ke ruang turbin. Kabel kiri/kanan berbelok ke lajur 5 (Z 12 / Z 23) d
   sensor, radar, tombol, lampu, sel turret, moncong) melewati satu fungsi `W(s, x, y, z)` yang mencerminkan X dan Z di dalam kotak;
   `facing_direction` papan/tombol ditukar 2↔3, 4↔5; baringan perintah dikurangi 180°. Kapal dicatat dengan `rot: 180, museum: true`;
   semua penembakan ditolak.
+* **Lentera dan pintu** (455 blok) disimpan sebagai udara di struktur dan dipasang script setelah lambung lengkap (bagian bawah
+  pintu dulu, arah pintu ikut diputar 180° di berth). Penempatan struktur dua kali: lintasan kedua menimpa air laut yang masuk
+  lewat potongan segmen yang masih terbuka; item yang jatuh di dalam kotak kapal dihapus.
+* **Tekstur** (`generate_ship.texture`): noise nilai halus + jitter per blok dengan gradasi tinggi; lambung abu muda → stone /
+  polished andesite / andesite (lebih kusam dekat boot-topping), abu tua → polished deepslate / deepslate tiles, boot-topping →
+  blackstone, anti-fouling → red terracotta / packed mud, dek jati → bilah papan ±7 blok dengan stripped birch dan smooth sandstone,
+  sekat interior → calcite, lantai → andesite / stone. Semua varian blok penuh dan padat, jadi sirkuit diverifikasi ulang setelahnya;
+  rumah turret tidak diberi tekstur karena digambar ulang script.
 * **Papan tanda** (18), **note block** bel (4) dan **sensor siang-malam** (22) dipasang script setelah struktur ditempatkan (blok dengan block entity).
 
 ## Arsitektur add-on

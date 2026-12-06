@@ -55,20 +55,30 @@ Contoh untuk `berth_bismarck_main` (X 84–334, Z 352–387, garis air ly −1):
 Lunas jatuh di ly −9, satu lapis air di atas dasar air ly −10; lantai bata ly −11 tidak disentuh. Puncak tiang utama
 (lampu tiang) ada di ly +49 dan sensor siang-malamnya di ly +50, yaitu 1–2 blok di atas batas bebas ly +48.
 
-## Kendali tembak (redstone) dan turret yang bisa berputar
-**Feuerleitstand** (pusat kendali tembak): dek platform seksi XV, tepat di depan Kommandozentrale. Turun lewat tangga di X 152.
-* 4 tombol **TEMBAK**: kiri Dora (X 153) dan Anton (X 155), kanan Cäsar dan Bruno. Tiap tombol tersambung kabel redstone
-  (repeater tiap 14 blok, 20–100 blok) ke ruang barbette turretnya.
-* 3 tuas **JARAK** di dinding depan (biner 1 / 2 / 4): jarak = 100 + n × 50 blok. Tuas **MODE**: OFF = ledakan, ON = meratakan.
-* Tombol **ALARM UMUM**: membunyikan bel (note block di atas emas) di sepanjang dek awak.
+## Kendali tembak (redstone) di ANJUNGAN dan turret yang bisa berputar
+**Cara ke anjungan:** masuk pintu samping rumah geladak depan (di tengah panjangnya), lalu naik tangga di sisi belakang
+menara (lokal X 135–137, Z 16) sampai lantai paling atas yang berjendela (lantai Y 29, berdiri di Y 30). Setelah build/berth,
+chat menampilkan koordinat dunia anjungan.
+
+Di anjungan (lokal X 135–149, Z 14–21), semuanya di lantai:
+* **4 baris TEMBAK**, satu per turret: Dora (X 138), Anton (X 144), Bruno (X 146), Cäsar (X 148). Tiap baris punya tombol
+  TEMBAK, lampu TEMBAK + bel, dan papan nama. Sinyal **MUAT** naik dari ruang barbette lewat **menara obor redstone**
+  (blok/obor bergantian, dibungkus seperti pipa suara) ke gerbang AND di baris itu.
+* **Tombol ALARM UMUM** di atas blok (X 140, Z 17). Sinyalnya turun lewat **poros kabel** spiral 2 × 3 dengan repeater di setiap
+  putaran ke dek baterai, lalu membunyikan 6 bel di dek awak.
+* **Konsol JARAK/MODE** (X 136, Z 18–21): 3 tuas JARAK (1 / 2 / 4): jarak = 100 + n × 50 blok. Tuas MODE: OFF = ledakan, ON = meratakan.
+* Konsol radar FuMO 23 tetap di dinding belakang anjungan.
 
 **Ruang barbette** tiap turret (Anton/Bruno: Zwischendeck, Cäsar/Dora: dek baterai; pintu dari lorong):
-1. Nyalakan tuas **MUAT**: lampu SIAP menyala.
-2. Tombol TEMBAK di pusat kendali + MUAT = gerbang AND (obor redstone) → lampu TEMBAK + bel. Script menembak hanya kalau lampu itu
-   benar-benar menyala, ke arah turret sedang menghadap, sejauh jarak yang diatur. Setelah itu tuas MUAT kembali OFF (isi ulang).
+1. Nyalakan tuas **MUAT**: lampu SIAP menyala dan sinyal naik ke anjungan.
+2. Di anjungan tekan **TEMBAK** turret itu: MUAT + TEMBAK = lampu TEMBAK + bel. Script menembak hanya kalau lampu itu benar-benar
+   menyala, ke arah turret sedang menghadap, sejauh jarak yang diatur. Setelah itu tuas MUAT kembali OFF (isi ulang).
+   Di kapal museum (`/bismarck:berth`) lampu dan bel tetap bekerja, tapi tidak ada tembakan.
 3. Tombol **PUTAR kiri/kanan** menyalakan lampu motor putar; turret berputar **45°** per tekanan, dalam sektor aslinya
    (Anton/Bruno 225°–0°–135°, Cäsar/Dora 45°–180°–315°). Tidak berputar kalau ada blok yang menghalangi.
 4. Naik tangga di tengah barbette untuk masuk ke rumah turret.
+
+Feuerleitstand lama di dek platform (seksi XV) sekarang kosong, dengan papan petunjuk ke anjungan.
 
 ## Meriam lewat perintah (untuk meratakan bukit ke segala arah)
 1. Berdiri di dekat kapal (≤ 300 blok), arahkan pandangan ke bukit/sasaran (≤ 480 blok, chunk harus sudah dimuat).

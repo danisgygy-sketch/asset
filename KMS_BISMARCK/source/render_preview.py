@@ -11,6 +11,10 @@ sys.path.insert(0, HERE)
 import nbt_le  # noqa: E402
 
 COLOURS = [  # first matching prefix wins
+    ("polished_blackstone", (53, 48, 56)), ("blackstone", (42, 36, 41)), ("polished_deepslate", (72, 72, 73)),
+    ("deepslate_tiles", (54, 54, 55)), ("andesite", (136, 136, 136)), ("stone", (125, 125, 125)),
+    ("red_terracotta", (143, 61, 46)), ("packed_mud", (142, 106, 79)), ("stripped_birch", (196, 176, 118)),
+    ("smooth_sandstone", (216, 209, 157)), ("calcite", (223, 224, 220)),
     ("light_gray_concrete", (160, 160, 155)), ("gray_concrete", (90, 92, 96)), ("black", (25, 25, 28)),
     ("brown_terracotta", (110, 50, 35)), ("green_terracotta", (75, 95, 45)), ("birch_planks", (205, 185, 130)), ("smooth_stone", (175, 175, 175)),
     ("andesite_wall", (125, 125, 125)), ("iron_bars", (110, 110, 110)), ("white", (232, 232, 232)),

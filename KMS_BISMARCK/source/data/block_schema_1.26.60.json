@@ -1,5 +1,6 @@
 {
 "blocks": {
+"andesite": {},
 "andesite_wall": {
 "wall_connection_type_east": {
 "type": "string",
@@ -46,6 +47,7 @@
 "black_stained_glass": {},
 "blackstone": {},
 "brown_terracotta": {},
+"calcite": {},
 "daylight_detector_inverted": {
 "redstone_signal": {
 "type": "int",
@@ -154,38 +156,6 @@
 ]
 }
 },
-"iron_door": {
-"door_hinge_bit": {
-"type": "byte",
-"values": [
-0,
-1
-]
-},
-"minecraft:cardinal_direction": {
-"type": "string",
-"values": [
-"south",
-"west",
-"north",
-"east"
-]
-},
-"open_bit": {
-"type": "byte",
-"values": [
-0,
-1
-]
-},
-"upper_block_bit": {
-"type": "byte",
-"values": [
-0,
-1
-]
-}
-},
 "iron_trapdoor": {
 "direction": {
 "type": "int",
@@ -221,15 +191,6 @@
 3,
 4,
 5
-]
-}
-},
-"lantern": {
-"hanging": {
-"type": "byte",
-"values": [
-0,
-1
 ]
 }
 },
@@ -269,6 +230,7 @@
 },
 "lit_redstone_lamp": {},
 "noteblock": {},
+"packed_mud": {},
 "polished_andesite": {},
 "polished_andesite_slab": {
 "minecraft:vertical_half": {
@@ -279,6 +241,8 @@
 ]
 }
 },
+"polished_blackstone": {},
+"polished_deepslate": {},
 "polished_deepslate_wall": {
 "wall_connection_type_east": {
 "type": "string",
@@ -321,6 +285,7 @@
 }
 },
 "red_stained_glass": {},
+"red_terracotta": {},
 "redstone_lamp": {},
 "redstone_torch": {
 "torch_facing_direction": {
@@ -390,6 +355,7 @@
 ]
 }
 },
+"smooth_sandstone": {},
 "smooth_stone": {},
 "smooth_stone_slab": {
 "minecraft:vertical_half": {
@@ -480,6 +446,16 @@
 13,
 14,
 15
+]
+}
+},
+"stripped_birch_wood": {
+"pillar_axis": {
+"type": "string",
+"values": [
+"y",
+"x",
+"z"
 ]
 }
 },

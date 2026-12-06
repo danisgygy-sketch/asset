@@ -226,22 +226,14 @@ async function buildShip(dim, ox, waterline, oz, player) {
         await system.waitTicks(1);
       });
     }
-    for (let i = 0; i < SHIP.segments.length; i++) {
-      const sg = SHIP.segments[i];
-      await withLoadedArea(dim, ox + sg.x, oz, ox + sg.x + sg.size[0] - 1, oz + CFG.sizeZ - 1, async () => {
-        world.structureManager.place(world.structureManager.get(sg.id), dim, { x: ox + sg.x, y: keel, z: oz },
-          { includeEntities: false, waterlogged: false });
-        await system.waitTicks(2);
-        decorate(dim, { x: ox, y: keel, z: oz }, sg.x, sg.x + sg.size[0] - 1);
-      });
-      progress(90 + Math.round(((i + 1) / SHIP.segments.length) * 9), `memasang kapal, bagian ${i + 1}/${SHIP.segments.length}...`);
-    }
+    await placeHull(dim, { x: ox, y: keel, z: oz }, (i, n) => progress(90 + Math.round((i / n) * 9), `memasang kapal ${i}/${n}...`));
     registerShip({ dim: dim.id, x: ox, y: keel, z: oz, radar: [], headings: {} });
     if (player?.isValid) {
       const sp = SHIP.spawn;
       player.teleport({ x: ox + sp[0] + 0.5, y: keel + sp[1], z: oz + sp[2] + 0.5 });
       player.onScreenDisplay.setActionBar(`§a§l[KMS Bismarck]§r §f100% SELESAI - garis air Y=${waterline}`);
       player.sendMessage(PREFIX + `Selesai! Lunas di §e(${ox}, ${keel}, ${oz})§r, haluan menghadap §etimur (+X)§r.
+${bridgeText({ x: ox, y: keel, z: oz })}
 §7• Telegraf mesin: Kommandozentrale (dek platform, seksi XIV). Radar: Vormars, anjungan, pos komando belakang.
 §7• Meriam: lihat ke sasaran lalu §e/bismarck:fire§7, atau §e/bismarck:level [tinggi]§7 untuk meratakan bukit.
 §7• Kamu dipindahkan ke geladak belakang. Lihat documentation/BUILD_REFERENCE.md untuk semua kontrol.`);
@@ -266,10 +258,7 @@ async function berthShip(dim, o, bowWest, player) {
   if (missing) return say(`§cStruktur ${missing.id} tidak ditemukan. Pastikan Behavior Pack aktif.§r`);
   activeBuild = true;
   const s = { dim: dim.id, x: o.x, y: keel, z: o.z, rot: bowWest ? 180 : 0, museum: true, radar: [], headings: {} };
-  const span = (sg) => {   // world X range of a segment
-    const a = bowWest ? s.x + CFG.sizeX - sg.x - sg.size[0] : s.x + sg.x;
-    return [a, a + sg.size[0] - 1];
-  };
+  const span = (sg) => spanOf(s, sg);
   const z1 = s.z + CFG.sizeZ - 1, top = keel + CFG.sizeY - 1;
   try {
     for (const sg of SHIP.segments) {
@@ -281,26 +270,74 @@ async function berthShip(dim, o, bowWest, player) {
           "Tidak ada yang dipasang.§r");
       }
     }
-    for (let i = 0; i < SHIP.segments.length; i++) {
-      const sg = SHIP.segments[i];
-      const [a, b] = span(sg);
-      await withLoadedArea(dim, a, s.z, b, z1, async () => {
-        world.structureManager.place(world.structureManager.get(sg.id), dim, { x: a, y: keel, z: s.z },
-          { includeEntities: false, waterlogged: false, rotation: bowWest ? StructureRotation.Rotate180 : StructureRotation.None });
-        await system.waitTicks(2);
-        decorate(dim, s, sg.x, sg.x + sg.size[0] - 1);
-      });
-      player?.isValid && player.onScreenDisplay.setActionBar(`§b§l[KMS Bismarck]§r berth museum, bagian ${i + 1}/${SHIP.segments.length}`);
-    }
+    await placeHull(dim, s, (i, n) => player?.isValid && player.onScreenDisplay.setActionBar(`§b§l[KMS Bismarck]§r berth museum ${i}/${n}`));
     registerShip(s);
     if (player?.isValid) {
       const sp = SHIP.spawn;
       player.teleport(Wf(s, sp[0] + 0.5, sp[1], sp[2] + 0.5));
     }
     say(`Tertambat di berth museum: X ${s.x}..${s.x + CFG.sizeX - 1}, Z ${s.z}..${z1}, lunas Y=${keel}, garis air Y=${o.y}, ` +
-      `haluan ke §e${bowWest ? "barat (-X), sisi kanan (starboard) menghadap utara" : "timur (+X)"}§r. Mode museum: tembakan dikunci.`);
+      `haluan ke §e${bowWest ? "barat (-X), sisi kanan (starboard) menghadap utara" : "timur (+X)"}§r. Mode museum: tembakan dikunci.\n` +
+      bridgeText(s));
   } finally {
     activeBuild = false;
+  }
+}
+
+// where the bridge fire control station is, for the chat message after building
+function bridgeText(s) {
+  const b = W(s, 141, 30, 17);
+  return `§7• §eANJUNGAN§7 (kendali tembak, alarm, radar): sekitar (${b.x}, ${b.y}, ${b.z}). Masuk pintu samping rumah geladak depan, ` +
+    "lalu naik tangga di sisi belakang menara sampai paling atas.";
+}
+
+// world X range of a segment
+function spanOf(s, sg) {
+  const a = s.rot === 180 ? s.x + CFG.sizeX - sg.x - sg.size[0] : s.x + sg.x;
+  return [a, a + sg.size[0] - 1];
+}
+
+// Pass 1 places every segment; until its neighbour is placed, water can run in through the open cut and break fittings.
+// Pass 2 places them again over the now closed hull (structure air replaces that water). Then: items dropped by anything
+// that broke are removed, lanterns and doors are placed (stored as air in the structure), then signs, note blocks, sensors.
+async function placeHull(dim, s, progress) {
+  const n = SHIP.segments.length;
+  const z1 = s.z + CFG.sizeZ - 1;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < n; i++) {
+      const sg = SHIP.segments[i];
+      const [a, b] = spanOf(s, sg);
+      await withLoadedArea(dim, a, s.z, b, z1, async () => {
+        world.structureManager.place(world.structureManager.get(sg.id), dim, { x: a, y: s.y, z: s.z },
+          { includeEntities: false, waterlogged: false, rotation: s.rot === 180 ? StructureRotation.Rotate180 : StructureRotation.None });
+        await system.waitTicks(2);
+      });
+      progress?.(pass * n + i + 1, 2 * n + 1);
+    }
+  }
+  for (const sg of SHIP.segments) {
+    const [a, b] = spanOf(s, sg);
+    await withLoadedArea(dim, a, s.z, b, z1, async () => {
+      for (const e of dim.getEntities({ type: "minecraft:item", location: { x: a, y: s.y, z: s.z },
+        volume: { x: b - a, y: CFG.sizeY - 1, z: CFG.sizeZ - 1 } })) safe(() => e.remove());
+      placeFragile(dim, s, sg.x, sg.x + sg.size[0] - 1);
+      decorate(dim, s, sg.x, sg.x + sg.size[0] - 1);
+      await system.waitTicks(1);
+    });
+  }
+  progress?.(2 * n + 1, 2 * n + 1);
+}
+
+const FLIP = { north: "south", south: "north", east: "west", west: "east" };
+function placeFragile(dim, s, xa, xb) {   // SHIP.fragile is sorted by Y: a door's lower half comes before its upper half
+  const perms = SHIP.fragilePalette.map(({ name, states }) => {
+    const st = { ...states };
+    const k = "minecraft:cardinal_direction";
+    if (s.rot === 180 && st[k]) st[k] = FLIP[st[k]];
+    return BlockPermutation.resolve(name, st);
+  });
+  for (const [x, y, z, i] of SHIP.fragile) {
+    if (x >= xa && x <= xb) safe(() => dim.getBlock(W(s, x, y, z))?.setPermutation(perms[i]));
   }
 }
 

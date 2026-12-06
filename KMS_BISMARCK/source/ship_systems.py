@@ -10,7 +10,8 @@ Non-combat:
  4. Searchlights: one lever on each base.
  5. Hangar doors: one lever beside every iron hangar door.
  6. Watertight doors: pressure plates either side open the iron doors automatically.
-Main battery fire control (in each turret): LOAD lever AND FIRE button (torch AND gate) -> FIRE lamp + bell.
+Main battery fire control on the navigating bridge: LOAD lever (barbette) AND FIRE button (bridge), torch AND gate
+-> FIRE lamp + bell on the bridge; the LOAD signal climbs to the bridge through a torch tower.
 The script fires the turret only while that lamp is lit (see main.js); range levers and mode lever are read by the script.
 Radar displays are driven by the script."""
 import redstone as rs
@@ -129,95 +130,152 @@ def build(g):
 
 
 # ----------------------------------------------------------------------------- main battery
-CENTRAL = {"Anton": (155, 15, "fwd"), "Dora": (153, 15, "aft"), "Bruno": (155, 20, "fwd"), "Caesar": (153, 20, "aft")}
+# Fire control station on the navigating bridge (Y29 floor). One row per turret runs across the bridge (Z14..21):
+# the turret's LOAD signal comes UP from its barbette through a torch tower (block / torch / block ...), and an AND gate
+# on the bridge combines it with the FIRE button: FIRE lamp + bell light only while the turret is loaded and the button
+# is held. Bt = tower top block at the bridge floor; side -1 puts Bt at Z14 (port lanes), +1 at Z21 (starboard lanes).
+BRIDGE = {"Dora": (138, -1, +1), "Anton": (144, -1, +1), "Bruno": (146, +1, -1), "Caesar": (148, +1, -1)}  # x, side, button dx
+BRIDGE_FLOOR = 29
+
+
+def torch_tower(g, x, z, yb, ytop):
+    """Blocks at yb, yb+2, ..., ytop with a standing torch between each pair: the top block is powered exactly when the
+    bottom block is ((ytop - yb) / 2 must be even). Above the main deck the column is cased like a voice tube."""
+    G = g.G
+    assert (ytop - yb) % 4 == 0
+    for y in range(yb, ytop + 1):
+        G.set(x, y, z, g.DARK if (y - yb) % 2 == 0 else rs.torch_standing())
+    for y in range(g.DECK[x] + 1, ytop):
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if G.get(x + dx, y, z + dz) in (None, g.AIR):
+                G.set(x + dx, y, z + dz, g.SUP)
 
 
 def fire_control(g, circuit):
-    """Feuerleitstand (central fire control, section XV, platform deck Y6): one FIRE button per turret, wired by redstone
-    to an AND gate in the turret's barbette working chamber (local LOAD lever AND central FIRE line -> FIRE lamp + bell).
-    In the same chamber: TRAIN LEFT / RIGHT buttons light the traverse motor lamps; the script turns the gun house."""
+    """Barbette working chamber: LOAD lever -> READY lamp, and the LOAD line along lane 8 to the turret's torch tower
+    under the bridge. TRAIN LEFT / RIGHT buttons light the traverse motor lamps; the script turns the gun house."""
     G = g.G
+    yf = BRIDGE_FLOOR
     for gun in g.GUNS:
         name, xr, fwd = gun["name"], gun["x"], gun["dir"]
-        cdir = -fwd                               # toward the central station
+        cdir = -fwd                               # toward the bridge
         sd = -cdir
         h = 9 if fwd > 0 else 12                  # Zwischendeck (forward turrets) / battery deck (aft turrets)
-        xc, zb_side, _ = CENTRAL[name]
-        port = zb_side == 15
-        lane8 = g.zk(8, -1 if port else 1)
+        xt, side, bdx = BRIDGE[name]
+        port = side < 0
+        lane8 = g.zk(8, side)
+        zt = 14 if port else 21                   # tower column (inboard of the lane, under the bridge row)
+        dzi = 1 if port else -1                   # from the lane toward the tower
         z_bb, z_ba = (15, 19) if port else (19, 15)
         xp, xu, xb = xr + 2 * cdir, xr + cdir, xr + 4 * cdir
         while any(abs(xb - b) <= 1 for b in g.BULK):            # turn inboard clear of bulkhead doors
             xb += cdir
-        # central button: K block, button on its aisle side, line starts on the other side
-        zstep = -1 if port else 1
-        G.set(xc, 6, zb_side, g.DARK)
-        G.set(xc, 6, zb_side - zstep, g.button(N if port else S))
-        start = (xc, 6, zb_side + zstep)
-        rise_x = xc + (3 if fwd > 0 else -6)
-        pts = [start, (xc, 6, lane8), (rise_x, h, lane8), (xb, h, lane8), (xb, h, z_bb), (xp + cdir, h, z_bb)]
-        rs.lay_wire(G, rs.path_from(pts))
-        # AND gate (gate blocks on the deck, torches above, output torch through the deck overhead)
-        for z in range(15, 20):
-            G.set(xp, h, z, g.DARK)
-        G.set(xp, h + 1, z_ba, rs.torch_standing())
-        G.set(xp, h + 1, z_bb, rs.torch_standing())
-        G.set(xp, h + 1, 16, rs.WIRE)
-        G.set(xp, h + 1, 18, rs.WIRE)
-        G.set(xp, h + 1, 17, g.DARK)
-        G.set(xp, h + 2, 17, rs.torch_standing())
-        load, ready, lamp, bell = (xu, h, z_ba), (xp + cdir, h, z_ba), (xu, h + 2, 17), (xp + cdir, h + 2, 17)
+        # LOAD lever on its block; READY lamp beside the block; the line starts on the block's inboard face
+        G.set(xp, h, z_ba, g.DARK)
+        load, ready = (xu, h, z_ba), (xp + cdir, h, z_ba)
         G.set(*load, g.lever_wall(E if cdir > 0 else W))
         G.set(*ready, g.LAMP)
+        zs = 1 if z_bb > z_ba else -1
+        yb = h if h == 9 else 13                   # tower base: (29 - yb) / 2 even
+        pts = [(xp, h, z_ba + zs), (xp, h, z_bb), (xb, h, z_bb), (xb, h, lane8), (xt, h, lane8)]
+        if yb == h:
+            pts.append((xt, h, zt - dzi))
+        else:
+            pts += [(xt, h, g.zk(5, side)), (xt, yb, zt - dzi)]    # step up after crossing the corridor
+        rs.lay_wire(G, rs.path_from(pts))
+        torch_tower(g, xt, zt, yb, yf)
+        # bridge row: Bt (tower top) | dust | O + output torch | dust | K + NOT-FIRE torch | step dust | dust | C + button
+        dz = -side
+        zz = [zt + dz * i for i in range(8)]
+        G.set(xt, yf + 1, zz[0], rs.torch_standing())             # NOT LOAD
+        G.set(xt, yf + 1, zz[1], rs.WIRE)
+        G.set(xt, yf + 1, zz[2], g.DARK)                         # O
+        G.set(xt, yf + 2, zz[2], rs.torch_standing())             # LOAD AND FIRE
+        G.set(xt, yf + 1, zz[3], rs.WIRE)
+        G.set(xt, yf, zz[4], g.DARK)                             # K
+        G.set(xt, yf + 1, zz[4], rs.torch_standing())             # NOT FIRE
+        G.set(xt, yf, zz[5], rs.WIRE)
+        G.set(xt, yf - 1, zz[5], g.DARK)
+        G.set(xt, yf + 1, zz[5], g.AIR)
+        G.set(xt, yf + 1, zz[6], rs.WIRE)
+        G.set(xt, yf + 1, zz[7], g.DARK)                         # C
+        btn = (xt + bdx, yf + 1, zz[7])
+        G.set(*btn, g.button(W if bdx > 0 else E))
+        lamp, bell = (xt, yf + 2, zz[1]), (xt, yf + 2, zz[3])
         G.set(*lamp, g.LAMP)
-        G.set(xu, h + 1, 17, g.AIR)
         G.set(*bell, g.AIR)
+        G.set(xt, yf + 2, zz[0], g.AIR)
+        G.set(xt, yf + 2, zz[4], g.AIR)
         g.NOTEBLOCKS.append({"x": bell[0], "y": bell[1], "z": bell[2]})
-        circuit(f"KENDALI TEMBAK {name}", [load, (xc, 6, zb_side - zstep)], [ready, lamp, bell],
-                cases=[([load], [ready]), ([(xc, 6, zb_side - zstep)], []),
-                       ([load, (xc, 6, zb_side - zstep)], [ready, lamp, bell])])
+        g.sign(xt, yf + 2, zz[7], N if dz < 0 else S,
+               f"TEMBAK {name.upper()}\ntombol = tembak\nlampu = MUAT+TEMBAK\n(MUAT di barbette)")
+        circuit(f"KENDALI TEMBAK {name}", [load, btn], [ready, lamp, bell],
+                cases=[([load], [ready]), ([btn], []), ([load, btn], [ready, lamp, bell])])
         # training (traverse) panel on the far side of the chamber
         rot = {}
         for key, z in (("left", 15), ("right", 19)):
-            blk, btn, motor = (xr + 2 * sd, h, z), (xr + sd, h, z), (xr + 2 * sd, h + 1, z)
+            blk, b2, motor = (xr + 2 * sd, h, z), (xr + sd, h, z), (xr + 2 * sd, h + 1, z)
             G.set(*blk, g.DARK)
-            G.set(*btn, g.button(E if sd > 0 else W))
+            G.set(*b2, g.button(E if sd > 0 else W))
             G.set(*motor, g.LAMP)
-            rot[key] = {"button": list(btn), "lamp": list(motor)}
-            circuit(f"MOTOR PUTAR {name} {key}", [btn], [motor])
-        # access: doorway from the corridor on the side away from the fire line, ladder up into the gun house
+            rot[key] = {"button": list(b2), "lamp": list(motor)}
+            circuit(f"MOTOR PUTAR {name} {key}", [b2], [motor])
+        # access: doorway from the corridor on the side away from the line, ladder up into the gun house
         zd = (22, 23) if port else (13, 12)
         for z in zd:
             for y in (h, h + 1):
                 G.set(xr, y, z, g.AIR)
         g.ladder_run(xr, 17, h, gun["base"], S)
         g.sign(xr + sd, h + 1, 21 if port else 14, S if port else N,
-               f"TURRET {name.upper()}\nMUAT: tuas | TEMBAK:\nFeuerleitstand XV\nPUTAR: tombol {'kiri/kanan'}")
-        gun["control"] = {"central": [xc, 6, zb_side - zstep], "load": list(load), "lamp": list(lamp),
+               f"TURRET {name.upper()}\nMUAT: tuas | TEMBAK:\ndi ANJUNGAN\nPUTAR: tombol kiri/kanan")
+        gun["control"] = {"central": list(btn), "load": list(load), "lamp": list(lamp),
                           "left": rot["left"], "right": rot["right"]}
-    # shared range / mode levers on the forward bulkhead of the central station
-    rng = [(158, 7, z) for z in (14, 15, 16)]
-    for p in rng:
-        G.set(*p, g.lever_wall(E))
-    mode = (158, 7, 20)
-    G.set(*mode, g.lever_wall(E))
+    # shared range / mode levers: console at the aft end of the bridge
+    rng = [(136, yf + 2, z) for z in (18, 19, 20)]
+    mode = (136, yf + 2, 21)
+    for p in rng + [mode]:
+        G.set(p[0], yf + 1, p[2], g.DARK)
+        G.set(*p, g.lever_floor("north_south"))
     g.CONTROLS["fireControl"] = {"range": [list(p) for p in rng], "mode": list(mode)}
-    g.sign(151, 7, 14, W, "FEUERLEITSTAND\npusat kendali tembak")
-    g.sign(151, 7, 16, W, "TEMBAK kiri: Dora | Anton\nkanan: Caesar | Bruno\n(MUAT di barbette)")
-    g.sign(151, 7, 19, W, "JARAK: 3 tuas depan\n1/2/4: 100+n*50 blok\nMODE: OFF ledak ON rata")
+    g.sign(151, 7, 16, W, "FEUERLEITSTAND\nkendali tembak kini\ndi ANJUNGAN (Y30)\nnaik tangga menara")
+    g.sign(137, yf + 2, 21, S, "JARAK (tuas X136)\nZ18/19/20 = 1/2/4\n100+n*50 blok\nZ21 MODE: ON rata")
 
 
 def alarm(g, circuit):
-    """General alarm (Alarmglocken): a button in the central station rings bells (note blocks on gold) along the
-    battery deck aft and the Zwischendeck forward; one bell in the station itself."""
+    """General alarm (Alarmglocken): a button on the bridge; the signal goes down a cable trunk (dust spiral 2 x 3 with a
+    repeater on every turn) to the battery deck, then aft along the centreline and forward to the Zwischendeck. Bells are
+    note blocks on gold."""
     G = g.G
-    k, btn = (157, 6, 17), (157, 6, 18)
+    yf = BRIDGE_FLOOR
+    x0, z0 = 141, 16                              # trunk interior X141..142, Z16..18; casing X140..143, Z15..19
+    for y in range(13, yf + 3):
+        for x in range(x0 - 1, x0 + 3):
+            for z in range(z0 - 1, z0 + 4):
+                inner = x0 <= x <= x0 + 1 and z0 <= z <= z0 + 2
+                if inner:
+                    G.set(x, y, z, g.AIR)
+                elif y < yf + 3 and not (y == yf + 2 and (x, z) == (x0 - 1, z0 + 1)):
+                    G.set(x, y, z, g.SUP)
+    k = (x0 - 1, yf + 1, z0 + 1)                  # button block on the bridge, button on top
     G.set(*k, g.DARK)
-    G.set(*btn, g.button(N))
-    bells = [(157, 7, 17)]
-    rs.lay_wire(G, rs.path_from([(156, 6, 17), (150, 12, 17), (76, 12, 17)]))
-    rs.lay_wire(G, rs.path_from([(158, 6, 17), (161, 9, 17), (169, 9, 17)]))
-    for xs, y in ((range(144, 77, -14), 12), (range(165, 166), 9)):
+    btn = (x0 - 1, yf + 2, z0 + 1)
+    G.set(*btn, B("stone_button", facing_direction=1, button_pressed_bit=0))
+    loop = [(x0, z0), (x0, z0 + 1), (x0, z0 + 2), (x0 + 1, z0 + 2), (x0 + 1, z0 + 1), (x0 + 1, z0)]
+    drop = [0, 0, 0, 1, 2, 3]
+    cells, L, i = [], yf + 1, 1                   # start at the cell beside the button block
+    while True:
+        c = loop[i % 6]
+        y = L - 4 * (i // 6) - drop[i % 6]
+        cells.append((c[0], y, c[1]))
+        if (c[0], y, c[1]) == (x0 + 1, 12, z0 + 1):
+            break
+        i += 1
+    rs.lay_wire(G, cells, max_run=5)
+    j = cells[-1]
+    rs.lay_wire(G, rs.path_from([j, (76, 12, 17)]), max_run=7)
+    rs.lay_wire(G, rs.path_from([j, (150, 12, 17), (156, 6, 17), (158, 6, 17), (161, 9, 17), (169, 9, 17)]), max_run=7)
+    bells = []
+    for xs, y in ((range(138, 77, -14), 12), (range(165, 166), 9)):
         for x in xs:
             for dx in range(0, 6):
                 xx = x - dx
@@ -232,7 +290,7 @@ def alarm(g, circuit):
     for b in bells:
         G.set(*b, g.AIR)
         g.NOTEBLOCKS.append({"x": b[0], "y": b[1], "z": b[2]})
-    g.sign(156, 7, 18, N, "ALARM UMUM\ntombol: bel di seluruh\ndek awak")
+    g.sign(x0 - 2, yf + 2, z0 - 1, E, "ALARM UMUM\ntombol di atas blok:\nbel di seluruh\ndek awak")
     circuit("ALARM UMUM", [btn], bells)
 
 
