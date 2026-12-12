@@ -124,7 +124,7 @@ private fun Args.points(): List<Float> {
     return out
 }
 
-private fun textHeight(text: String, fontSize: Float, lineSpacing: Float = 1f) = max(1, text.lines().size) * fontSize * 1.3f * lineSpacing
+internal fun textHeight(text: String, fontSize: Float, lineSpacing: Float = 1f) = max(1, text.lines().size) * fontSize * 1.3f * lineSpacing
 
 private val FONTS = listOf("sans", "serif", "mono", "condensed")
 private val textStyle = arrayOf(
@@ -564,6 +564,21 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps)
         muse.commit(this, "studio_create_video_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
+    },
+    Tool("templates_list", "List bundled templates (posters, thumbnails, video titles) to start a project from.", true, objectSchema()) {
+        buildJsonObject {
+            put("templates", buildJsonArray {
+                TEMPLATES.forEach { t -> add(buildJsonObject { put("id", t.id); put("title", t.title); put("kind", t.kind); put("width", t.width); put("height", t.height) }) }
+            })
+        }
+    },
+    Tool("studio_create_from_template", "Create a design or video project from a template; then edit its text and shapes like any project.", false,
+        objectSchema("templateId" to sEnum("Template id from templates_list.", *TEMPLATES.map { it.id }.toTypedArray()), "name" to sStr("Project name, default the template's title."),
+            required = listOf("templateId"))) { a ->
+        val t = TEMPLATES.first { it.id == a.choice("templateId", TEMPLATES.map { it.id }) }
+        val p = t.build(muse.newId(), a.opt("name") { name(it) } ?: t.title) { muse.newId() }
+        muse.commit(this, "studio_create_from_template", null, p)
+        buildJsonObject { put("projectId", p.id); put("kind", t.kind) }
     },
     Tool("studio_add_video_clip", "Add a video (or a still image) to the main track. Clips play one after another, each fitted into the frame.", false,
         objectSchema(projectId, "assetId" to sStr("Video or image asset id from assets_search."),

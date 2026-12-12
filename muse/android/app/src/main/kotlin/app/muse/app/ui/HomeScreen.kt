@@ -94,9 +94,9 @@ fun HomeScreen(open: (Screen) -> Unit) {
     }
 
     newKind?.let { kind ->
-        NewProjectDialog(kind, onDismiss = { newKind = null }) { chosen, name, preset, w, h ->
-            val tool = when (chosen) { "drawing" -> "drawing_create_document"; "video" -> "studio_create_video_project"; else -> "studio_create_design_project" }
-            val r = ctx.run(tool, "name" to name, "preset" to preset, "width" to w, "height" to h)
+        NewProjectDialog(kind, onDismiss = { newKind = null }) { chosen, name, preset, w, h, template ->
+            val tool = when { template != null -> "studio_create_from_template"; chosen == "drawing" -> "drawing_create_document"; chosen == "video" -> "studio_create_video_project"; else -> "studio_create_design_project" }
+            val r = if (template != null) ctx.run(tool, "templateId" to template, "name" to name) else ctx.run(tool, "name" to name, "preset" to preset, "width" to w, "height" to h)
             if (r != null) {
                 newKind = null
                 val pid = r.str("projectId")
@@ -134,34 +134,42 @@ private fun WorkspaceCard(title: String, subtitle: String, modifier: Modifier, o
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (kind: String, name: String, preset: String?, w: Int?, h: Int?) -> Unit) {
+private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (kind: String, name: String, preset: String?, w: Int?, h: Int?, template: String?) -> Unit) {
     var chosen by remember { mutableStateOf(kind) }
     var name by remember { mutableStateOf(if (kind == "drawing") "Untitled drawing" else "Untitled design") }
     var preset by remember { mutableStateOf<String?>(if (kind == "drawing") null else "4:5") }
     var w by remember { mutableStateOf("2048") }
     var h by remember { mutableStateOf("2048") }
+    var template by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(when (chosen) { "drawing" -> "New drawing"; "video" -> "New video"; else -> "New design" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (kind != "drawing") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(chosen == "design", { chosen = "design"; if (name == "Untitled video") name = "Untitled design"; preset = "4:5" }, label = { Text("Poster / image") })
-                    FilterChip(chosen == "video", { chosen = "video"; if (name == "Untitled design") name = "Untitled video"; preset = "9:16" }, label = { Text("Short video") })
+                    FilterChip(chosen == "design", { chosen = "design"; template = null; if (name == "Untitled video") name = "Untitled design"; preset = "4:5" }, label = { Text("Poster / image") })
+                    FilterChip(chosen == "video", { chosen = "video"; template = null; if (name == "Untitled design") name = "Untitled video"; preset = "9:16" }, label = { Text("Short video") })
                 }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (kind != "drawing") {
+                    Text("Start from", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(template == null, { template = null }, label = { Text("Blank") })
+                        TEMPLATES.filter { it.kind == chosen }.forEach { t -> FilterChip(template == t.id, { template = t.id; if (name.startsWith("Untitled") || TEMPLATES.any { it.title == name }) name = t.title }, label = { Text(t.title) }) }
+                    }
+                }
+                if (template == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PRESETS.forEach { (k, v) -> FilterChip(preset == k, { preset = k }, label = { Text("$k  ${v.first}×${v.second}") }) }
                     FilterChip(preset == null, { preset = null }, label = { Text("Custom") })
                 }
-                if (preset == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (template == null && preset == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val num = KeyboardOptions(keyboardType = KeyboardType.Number)
                     OutlinedTextField(w, { w = it.filter(Char::isDigit).take(4) }, label = { Text("Width") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
                     OutlinedTextField(h, { h = it.filter(Char::isDigit).take(4) }, label = { Text("Height") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(chosen, name, preset, if (preset == null) w.toIntOrNull() else null, if (preset == null) h.toIntOrNull() else null) }) { Text("Create") } },
+        confirmButton = { TextButton(onClick = { onCreate(chosen, name, preset, if (preset == null) w.toIntOrNull() else null, if (preset == null) h.toIntOrNull() else null, template) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

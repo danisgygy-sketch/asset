@@ -81,6 +81,9 @@ class ScreenGalleryTest {
         show { StudioScreen(poster, back = {}) }
         dialogShot("11-add-text-dialog") { tap("+ Text") }
 
+        show { StudioScreen(f.call("studio_create_from_template", "templateId" to "event-poster").str("projectId"), back = {}) }
+        shot("16-template-poster")
+
         show { VideoScreen(video, back = {}) }
         rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Preview", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("13-video")

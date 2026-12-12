@@ -325,4 +325,22 @@ class MuseTest {
         assertEquals(0, (m.project(poster) as DesignProject).layers.size)
         assertFalse(m.canUndoAgent())
     }
+
+    @Test fun `every template builds a valid, editable project that survives a reload`() {
+        val m = muse()
+        val list = m.ok("templates_list").jsonObject["templates"]!!.jsonArray
+        assertEquals(TEMPLATES.size, list.size)
+        for (t in TEMPLATES) {
+            val pid = m.ok("studio_create_from_template", "templateId" to t.id).s("projectId")
+            val p = m.project(pid) as LayeredProject
+            assertEquals(t.title, p.name)
+            assertEquals(p.layers.size, p.layers.map { it.id }.toSet().size, t.id)
+            p.layers.forEach { l -> assertTrue(l.x >= 0 && l.y >= 0 && l.x + l.width <= p.width && l.y + l.height <= p.height, "${t.id}/${l.name} off canvas") }
+            if (p is VideoProject) assertEquals(p.layers.map { it.id }.toSet(), p.timing.keys)
+            assertEquals(p, museJson.decodeFromString<Project>(museJson.encodeToString<Project>(p)))
+            val text = p.layers.filterIsInstance<TextLayer>().first()
+            m.ok("studio_update_layer", "projectId" to pid, "layerId" to text.id, "text" to "Mine")
+        }
+        assertTrue(m.err("studio_create_from_template", "templateId" to "nope").contains("must be one of"))
+    }
 }
