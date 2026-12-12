@@ -36,7 +36,7 @@ class MuseApplication : Application() {
 val Context.museApp get() = applicationContext as MuseApplication
 
 class AndroidPlatform(private val context: Context, private val renderer: Renderer) : Platform {
-    override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = renderer.encode(project, maxSize, layerId, format)
+    override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = renderer.encode(project, maxSize, layerId, format, timeMs)
 
     override fun export(fileName: String, image: Platform.Image): String {
         if (Build.VERSION.SDK_INT >= 29) {

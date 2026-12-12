@@ -73,9 +73,11 @@ data class DesignProject(
     override val width: Int,
     override val height: Int,
     override val background: String = "#FFFFFFFF",
-    val layers: List<DesignLayer> = emptyList(),
+    override val layers: List<DesignLayer> = emptyList(),
     override val formatVersion: Int = FORMAT_VERSION,
-) : Project
+) : LayeredProject {
+    override fun withLayers(layers: List<DesignLayer>) = copy(layers = layers)
+}
 
 /** A layer in a design. Position is its top-left corner; rotation (degrees) turns it around its centre. */
 @Serializable
@@ -156,6 +158,56 @@ data class ImageLayer(
     override val opacity: Float = 1f,
 ) : DesignLayer
 
+// ---------------------------------------------------------------- Creative Studio (video)
+
+/** Projects whose content is a stack of [DesignLayer]s: designs, and the overlays of a video. */
+sealed interface LayeredProject : Project {
+    val layers: List<DesignLayer>
+    fun withLayers(layers: List<DesignLayer>): LayeredProject
+}
+
+/**
+ * A short video: [clips] play one after another on the main track; [layers] are overlays (text, image, shape)
+ * shown during their [timing] window; [audio] clips play at their own timeline positions.
+ */
+@Serializable
+@SerialName("video")
+data class VideoProject(
+    override val id: String,
+    override val name: String,
+    override val width: Int,
+    override val height: Int,
+    override val background: String = "#FF000000",
+    val fps: Int = 30,
+    val clips: List<VideoClip> = emptyList(),
+    override val layers: List<DesignLayer> = emptyList(),
+    /** layerId → when the overlay is visible. */
+    val timing: Map<String, TimeRange> = emptyMap(),
+    val audio: List<AudioClip> = emptyList(),
+    override val formatVersion: Int = FORMAT_VERSION,
+) : LayeredProject {
+    /** Also drops the timing of overlays that no longer exist. */
+    override fun withLayers(layers: List<DesignLayer>) = copy(layers = layers, timing = timing.filterKeys { k -> layers.any { it.id == k } })
+    val durationMs: Long get() = clips.sumOf { it.lengthMs }
+    /** Where each clip starts on the timeline. */
+    fun clipStarts(): List<Long> = clips.runningFold(0L) { t, c -> t + c.lengthMs }.dropLast(1)
+}
+
+@Serializable
+data class TimeRange(val startMs: Long, val endMs: Long)
+
+/** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
+@Serializable
+data class VideoClip(val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f) {
+    val lengthMs get() = trimEndMs - trimStartMs
+}
+
+/** Part of an audio asset, played from [startMs] on the timeline. */
+@Serializable
+data class AudioClip(val id: String, val assetId: String, val startMs: Long, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f) {
+    val lengthMs get() = trimEndMs - trimStartMs
+}
+
 /** Copies the fields every design layer shares, keeping the subtype. */
 fun DesignLayer.withCommon(
     name: String = this.name,
@@ -173,7 +225,7 @@ fun DesignLayer.withCommon(
     is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
 }
 
-val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design" }
+val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design"; is VideoProject -> "video" }
 
 private val COLOR = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 

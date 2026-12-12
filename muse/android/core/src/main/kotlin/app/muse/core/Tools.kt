@@ -18,6 +18,11 @@ object Limits {
     const val MAX_COORD = 100_000f
     const val MAX_PREVIEW = 2048
     const val MAX_EXPORT = 8192
+    const val MAX_CLIPS = 100
+    const val MAX_AUDIO = 20
+    const val MAX_VIDEO_MS = 10 * 60 * 1000L
+    const val MIN_CLIP_MS = 100L
+    val FPS = listOf(24, 25, 30, 60)
 }
 
 /** Size presets shared by Drawing and Studio. */
@@ -46,7 +51,8 @@ private fun encode(p: Project) = museJson.encodeToJsonElement(Project.serializer
 private fun summary(p: Project) = buildJsonObject {
     put("id", p.id); put("name", p.name); put("kind", p.kind)
     put("width", p.width); put("height", p.height); put("background", p.background)
-    put("layerCount", when (p) { is DrawingProject -> p.layers.size; is DesignProject -> p.layers.size })
+    put("layerCount", when (p) { is DrawingProject -> p.layers.size; is LayeredProject -> p.layers.size })
+    if (p is VideoProject) { put("durationMs", p.durationMs); put("clipCount", p.clips.size); put("audioCount", p.audio.size) }
 }
 
 /** A drawing project for inspection: strokes are summarized unless asked for. */
@@ -72,17 +78,20 @@ private fun Muse.Ctx.anyProject(a: Args): Project = muse.get(a.str("projectId"))
 private fun Muse.Ctx.drawing(a: Args): DrawingProject =
     anyProject(a) as? DrawingProject ?: fail("Project '${projectId}' is a design project; this tool needs a drawing project.")
 
-private fun Muse.Ctx.design(a: Args): DesignProject =
-    anyProject(a) as? DesignProject ?: fail("Project '${projectId}' is a drawing project; this tool needs a design project.")
+private fun Muse.Ctx.layered(a: Args): LayeredProject =
+    anyProject(a) as? LayeredProject ?: fail("Project '${projectId}' is a drawing project; this tool needs a design or video project.")
+
+private fun Muse.Ctx.video(a: Args): VideoProject =
+    anyProject(a) as? VideoProject ?: fail("Project '${projectId}' is not a video project.")
 
 private fun DrawingProject.layer(id: String) =
     layers.firstOrNull { it.id == id } ?: fail("No layer '$id' in '${this.id}'. Layers: ${layers.joinToString { it.id }}.")
 
-private fun DesignProject.layer(id: String) =
+private fun LayeredProject.layer(id: String) =
     layers.firstOrNull { it.id == id } ?: fail("No layer '$id' in '${this.id}'. Layers: ${layers.joinToString { it.id }}.")
 
 private fun DrawingProject.withLayer(l: DrawingLayer) = copy(layers = layers.map { if (it.id == l.id) l else it })
-private fun DesignProject.withLayer(l: DesignLayer) = copy(layers = layers.map { if (it.id == l.id) l else it })
+private fun LayeredProject.withLayer(l: DesignLayer) = withLayers(layers.map { if (it.id == l.id) l else it })
 
 private fun <T> List<T>.moved(item: T, index: Int): List<T> =
     toMutableList().apply { remove(item); add(index.coerceIn(0, size), item) }
@@ -179,12 +188,21 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         when (val p = anyProject(a)) {
             is DrawingProject -> drawingState(p, a.opt("includeStrokes") { bool(it) } ?: false)
             is DesignProject -> encode(p)
+            is VideoProject -> buildJsonObject {
+                encode(p).jsonObject.forEach { (k, v) -> put(k, v) }
+                put("durationMs", p.durationMs)
+                putJsonArray("clipStartsMs") { p.clipStarts().forEach { add(it) } }
+                put("note", "clips play in order; layers are overlays shown during timing[layerId]; audio clips start at startMs.")
+            }
         }
     },
-    Tool("projects_render_preview", "Render a project to a PNG image so you can check your work visually.", true,
-        objectSchema(projectId, "maxSize" to sInt("Longest side in px, default 1024.", 64, Limits.MAX_PREVIEW), required = listOf("projectId"))) { a ->
+    Tool("projects_render_preview", "Render a project to a PNG image so you can check your work visually. For a video, renders the frame at timeMs.", true,
+        objectSchema(projectId, "maxSize" to sInt("Longest side in px, default 1024.", 64, Limits.MAX_PREVIEW),
+            "timeMs" to sInt("Video only: the moment to show, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
-        val png = muse.platform.render(p, a.opt("maxSize") { int(it, 64, Limits.MAX_PREVIEW) } ?: 1024)
+        val t = a.opt("timeMs") { ms(it) } ?: 0L
+        if (a.has("timeMs") && p !is VideoProject) fail("'timeMs' only applies to video projects.")
+        val png = muse.platform.render(p, a.opt("maxSize") { int(it, 64, Limits.MAX_PREVIEW) } ?: 1024, timeMs = t)
         buildJsonObject {
             put("mimeType", "image/png"); put("width", png.width); put("height", png.height)
             put("imageBase64", Base64.getEncoder().encodeToString(png.bytes))
@@ -200,7 +218,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("projects_rename", "Rename a project.", false, objectSchema(projectId, "name" to sStr("New name."), required = listOf("projectId", "name"))) { a ->
         val p = anyProject(a)
         val name = a.name()
-        val after = when (p) { is DrawingProject -> p.copy(name = name); is DesignProject -> p.copy(name = name) }
+        val after = when (p) { is DrawingProject -> p.copy(name = name); is DesignProject -> p.copy(name = name); is VideoProject -> p.copy(name = name) }
         muse.commit(this, "projects_rename", p, after)
         summary(after)
     },
@@ -208,7 +226,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = anyProject(a)
         val name = a.opt("name") { name(it) } ?: "${p.name} copy".take(100)
         val id = muse.newId()
-        val copy = when (p) { is DrawingProject -> p.copy(id = id, name = name); is DesignProject -> p.copy(id = id, name = name) }
+        val copy = when (p) { is DrawingProject -> p.copy(id = id, name = name); is DesignProject -> p.copy(id = id, name = name); is VideoProject -> p.copy(id = id, name = name) }
         muse.commit(this, "projects_duplicate", null, copy)
         summary(copy)
     },
@@ -229,18 +247,29 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "projects_delete", p, null)
         buildJsonObject { put("deleted", p.id) }
     },
-    Tool("projects_export", "Export a project as PNG or JPEG into the phone's Pictures/Muse folder. For a drawing, layerId exports one layer on transparency (PNG).", false,
-        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency) or jpeg.", "png", "jpeg"),
-            "maxSize" to sInt("Longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
+    Tool("projects_export", "Export into the phone's Pictures/Muse (images) or Movies/Muse (video) folder. png/jpeg export a still (a video's first frame); mp4 encodes a video project in the background: poll projects_get_export_status. For a drawing, layerId exports one layer on transparency.", false,
+        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (video projects).", "png", "jpeg", "mp4"),
+            "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
             "layerId" to sStr("Drawing only: export just this layer."), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
-        val format = a.opt("format") { choice(it, listOf("png", "jpeg")) } ?: "png"
+        val format = a.opt("format") { choice(it, listOf("png", "jpeg", "mp4")) } ?: "png"
+        val base = p.name.replace(Regex("[^A-Za-z0-9 _-]"), "_")
+        if (format == "mp4") {
+            val v = p as? VideoProject ?: fail("mp4 export needs a video project.")
+            if (v.clips.isEmpty()) fail("The video has no clips yet.")
+            if (a.has("layerId") || a.has("maxSize")) fail("mp4 export takes no 'layerId' or 'maxSize'; it uses the project size.")
+            if (muse.platform.videoExportStatus().state == "running") fail("Another video is being exported. Check projects_get_export_status.")
+            muse.platform.startVideoExport(v, "$base.mp4")
+            return@Tool buildJsonObject { put("started", true); put("durationMs", v.durationMs); put("note", "Poll projects_get_export_status until state is done or failed.") }
+        }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
         if (lid != null && format == "jpeg") fail("A single layer is exported as PNG to keep its transparency.")
         val img = muse.platform.render(p, a.opt("maxSize") { int(it, 16, Limits.MAX_EXPORT) } ?: max(p.width, p.height), lid, format)
-        val base = p.name.replace(Regex("[^A-Za-z0-9 _-]"), "_") + (lid?.let { "-layer" } ?: "")
-        val where = muse.platform.export(base + if (format == "jpeg") ".jpg" else ".png", img)
+        val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + if (format == "jpeg") ".jpg" else ".png", img)
         buildJsonObject { put("savedTo", where); put("width", img.width); put("height", img.height) }
+    },
+    Tool("projects_get_export_status", "Progress of the current or last video export.", true, objectSchema()) {
+        museJson.encodeToJsonElement(ExportStatus.serializer(), muse.platform.videoExportStatus())
     },
 
     // ------------------------------------------------ assets
@@ -390,9 +419,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("studio_add_text_layer", "Add a text layer on top. Text wraps inside 'width'. Defaults: x/y at 10%, width 80% of the canvas.", false,
         objectSchema(projectId, "text" to sStr("The text; \\n starts a new line."), "x" to coord("Left."), "y" to coord("Top."), "width" to size("Wrap width."),
             "fontSize" to sNum("Font size in px, default 64.", 1, 1000), "color" to sColor("Text color, default near-black."), "bold" to sBool("Bold."),
-            "align" to sEnum("Alignment inside the width.", "start", "center", "end"), *textStyle, "name" to sStr("Layer name."),
+            "align" to sEnum("Alignment inside the width.", "start", "center", "end"), *textStyle, *timingProps, "name" to sStr("Layer name."),
             required = listOf("projectId", "text"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         checkLayerRoom(p.layers.size)
         val text = a.str("text", Limits.MAX_TEXT)
         val fs = a.opt("fontSize") { float(it, 1f, 1000f) } ?: 64f
@@ -404,15 +433,15 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             textHeight(text, fs, ls), text, fs, a.opt("color") { color(it) } ?: "#FF111111", a.opt("bold") { bool(it) } ?: false,
             a.opt("align") { choice(it, listOf("start", "center", "end")) } ?: "start",
             a.opt("font") { choice(it, FONTS) } ?: "sans", ls, a.opt("shadow") { bool(it) } ?: false)
-        muse.commit(this, "studio_add_text_layer", p, p.copy(layers = p.layers + l))
+        muse.commit(this, "studio_add_text_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
     Tool("studio_add_shape_layer", "Add a rectangle or ellipse layer on top. Defaults: centred, 40% of the canvas.", false,
         objectSchema(projectId, "shape" to sEnum("Shape.", "rect", "ellipse"), "x" to coord("Left."), "y" to coord("Top."), "width" to size("Width."), "height" to size("Height."),
             "fill" to sColor("Fill color; use #00000000 for none."), "cornerRadius" to sNum("Rounded corners (rect).", 0, Limits.MAX_COORD),
-            "strokeColor" to sColor("Outline color."), "strokeWidth" to sNum("Outline width, 0 = none.", 0, 1000), *gradientProps, "name" to sStr("Layer name."),
+            "strokeColor" to sColor("Outline color."), "strokeWidth" to sNum("Outline width, 0 = none.", 0, 1000), *gradientProps, *timingProps, "name" to sStr("Layer name."),
             required = listOf("projectId", "shape"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         checkLayerRoom(p.layers.size)
         val m = Limits.MAX_COORD
         val shape = a.choice("shape", listOf("rect", "ellipse"))
@@ -423,19 +452,19 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             a.opt("fill") { color(it) } ?: "#FF4F8CFF", a.opt("cornerRadius") { float(it, 0f, m) } ?: 0f,
             a.opt("strokeColor") { color(it) } ?: "#FF000000", a.opt("strokeWidth") { float(it, 0f, 1000f) } ?: 0f,
             a.opt("gradient") { color(it) }, a.opt("gradientAngle") { float(it, -360f, 360f) } ?: 90f)
-        muse.commit(this, "studio_add_shape_layer", p, p.copy(layers = p.layers + l))
+        muse.commit(this, "studio_add_shape_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
     Tool("studio_add_image_layer", "Add an image asset (imported photo or published drawing) as a layer on top. Default: fitted in 60% of the canvas, centred, aspect kept.", false,
         objectSchema(projectId, "assetId" to sStr("Image asset id from assets_search."), "x" to coord("Left."), "y" to coord("Top."),
-            "width" to size("Width."), "height" to size("Height."), cropProp, "name" to sStr("Layer name."), required = listOf("projectId", "assetId"))) { a ->
-        val p = design(a)
+            "width" to size("Width."), "height" to size("Height."), cropProp, *timingProps, "name" to sStr("Layer name."), required = listOf("projectId", "assetId"))) { a ->
+        val p = layered(a)
         checkLayerRoom(p.layers.size)
         val asset = muse.assets.get(a.str("assetId"))?.takeIf { it.type == "image" } ?: fail("No image asset '${a.str("assetId")}'.")
         val crop = if (a.has("crop")) a.crop() else null
         val b = placeImage(a, asset.croppedSize(crop), p.width, p.height, 0.6f)
         val l = ImageLayer(muse.newId(), a.opt("name") { name(it) } ?: asset.name.take(100), b[0], b[1], b[2], b[3], asset.id, crop)
-        muse.commit(this, "studio_add_image_layer", p, p.copy(layers = p.layers + l))
+        muse.commit(this, "studio_add_image_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
     Tool("studio_update_layer", "Move, resize, rotate or restyle a design layer. Give only what changes. text, fontSize, color, bold, align, font, lineSpacing, shadow apply to text layers; fill, cornerRadius, strokeColor, strokeWidth, gradient, gradientAngle, removeGradient to shapes; crop to images.", false,
@@ -445,9 +474,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "align" to sEnum("Alignment.", "start", "center", "end"),
             "fill" to sColor("Shape fill."), "cornerRadius" to sNum("Rounded corners.", 0, Limits.MAX_COORD),
             "strokeColor" to sColor("Shape outline color."), "strokeWidth" to sNum("Shape outline width.", 0, 1000),
-            *textStyle, *gradientProps, "removeGradient" to sBool("Make the fill flat again."), cropProp,
+            *textStyle, *gradientProps, "removeGradient" to sBool("Make the fill flat again."), cropProp, *timingProps,
             required = listOf("projectId", "layerId"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         val l = p.layer(a.str("layerId"))
         val m = Limits.MAX_COORD
         val textKeys = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow")
@@ -481,39 +510,198 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             // keep the picture undistorted: same width, height from the new visible aspect
             if (!a.has("height")) muse.assets.get(n.assetId)?.croppedSize(c)?.let { s -> n = n.withCommon(height = n.width * s.height / s.width) }
         }
-        muse.commit(this, "studio_update_layer", p, p.withLayer(n))
+        var after = p.withLayer(n)
+        if (a.has("startMs") || a.has("endMs")) {
+            val v = after as? VideoProject ?: fail("'startMs'/'endMs' only apply to video projects.")
+            val old = v.timing[n.id] ?: TimeRange(0, v.durationMs)
+            after = v.copy(timing = v.timing + (n.id to a.timeRange(old)))
+        }
+        muse.commit(this, "studio_update_layer", p, after)
         buildJsonObject { put("layerId", n.id) }
     },
     Tool("studio_set_layer_order", "Move a design layer in the stack. index 0 = bottom.", false,
         objectSchema(projectId, layerId, "index" to sInt("New position, 0 = bottom.", 0, Limits.MAX_LAYERS), required = listOf("projectId", "layerId", "index"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         val l = p.layer(a.str("layerId"))
-        muse.commit(this, "studio_set_layer_order", p, p.copy(layers = p.layers.moved(l, a.int("index", 0, Limits.MAX_LAYERS))))
+        muse.commit(this, "studio_set_layer_order", p, p.withLayers(p.layers.moved(l, a.int("index", 0, Limits.MAX_LAYERS))))
         buildJsonObject { put("layerId", l.id) }
     },
     Tool("studio_duplicate_layer", "Copy a design layer, placed just above it and offset by 24 px.", false,
         objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         checkLayerRoom(p.layers.size)
         val l = p.layer(a.str("layerId"))
         val c = l.withCommon(id = muse.newId(), name = "${l.name} copy".take(100), x = l.x + 24, y = l.y + 24)
-        muse.commit(this, "studio_duplicate_layer", p, p.copy(layers = p.layers.toMutableList().apply { add(indexOf(l) + 1, c) }))
+        var after = p.withLayers(p.layers.toMutableList().apply { add(indexOf(l) + 1, c) })
+        if (after is VideoProject) after.timing[l.id]?.let { t -> after = (after as VideoProject).let { v -> v.copy(timing = v.timing + (c.id to t)) } }
+        muse.commit(this, "studio_duplicate_layer", p, after)
         buildJsonObject { put("layerId", c.id) }
     },
     Tool("studio_delete_layer", "Delete a design layer (undoable).", false, objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
-        val p = design(a)
+        val p = layered(a)
         val l = p.layer(a.str("layerId"))
-        muse.commit(this, "studio_delete_layer", p, p.copy(layers = p.layers - l))
+        muse.commit(this, "studio_delete_layer", p, p.withLayers(p.layers - l))
         buildJsonObject { put("deleted", l.id) }
     },
-    Tool("studio_set_background", "Change a design or drawing project's background color.", false,
+    // ------------------------------------------------ Creative Studio (video)
+    Tool("studio_create_video_project", "Create a short-video project. Add clips with studio_add_video_clip, overlays with the studio_add_*_layer tools (with startMs/endMs) and music with studio_add_audio_track.", false,
+        objectSchema("name" to sStr("Project name."), *presetOrSize, "fps" to sInt("Frames per second: 24, 25, 30 (default) or 60.", 24, 60), required = listOf("name"))) { a ->
+        val (w, h) = a.canvasSize()
+        if (w % 2 != 0 || h % 2 != 0) fail("Video width and height must be even numbers.")
+        val fps = a.opt("fps") { int(it, 24, 60) } ?: 30
+        if (fps !in Limits.FPS) fail("'fps' must be one of ${Limits.FPS.joinToString()}.")
+        val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps)
+        muse.commit(this, "studio_create_video_project", null, p)
+        buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
+    },
+    Tool("studio_add_video_clip", "Add a video (or a still image) to the main track. Clips play one after another, each fitted into the frame.", false,
+        objectSchema(projectId, "assetId" to sStr("Video or image asset id from assets_search."),
+            "index" to sInt("Position on the track, default the end.", 0, Limits.MAX_CLIPS),
+            "trimStartMs" to ms("Video: where in the source to start. Default 0."), "trimEndMs" to ms("Video: where in the source to stop. Default its end."),
+            "durationMs" to ms("Image: how long to show it. Default 3000."),
+            required = listOf("projectId", "assetId"))) { a ->
+        val p = video(a)
+        if (p.clips.size >= Limits.MAX_CLIPS) fail("A video can have at most ${Limits.MAX_CLIPS} clips.")
+        val asset = media(a.str("assetId"), "video", "image")
+        val (s, e) = if (asset.type == "image") {
+            if (a.has("trimStartMs") || a.has("trimEndMs")) fail("Images take 'durationMs', not trims.")
+            0L to (a.opt("durationMs") { ms(it) } ?: 3000L).also { if (it < Limits.MIN_CLIP_MS) fail("'durationMs' must be at least ${Limits.MIN_CLIP_MS}.") }
+        } else {
+            if (a.has("durationMs")) fail("For a video clip use trimStartMs/trimEndMs instead of durationMs.")
+            a.trim(asset, null, null)
+        }
+        val c = VideoClip(muse.newId(), asset.id, s, e)
+        val i = a.opt("index") { int(it, 0, Limits.MAX_CLIPS) }?.coerceAtMost(p.clips.size) ?: p.clips.size
+        val after = p.copy(clips = p.clips.toMutableList().apply { add(i, c) }).checkLength()
+        muse.commit(this, "studio_add_video_clip", p, after)
+        buildJsonObject { put("clipId", c.id); put("startsAtMs", after.clipStarts()[i]); put("lengthMs", c.lengthMs); put("videoDurationMs", after.durationMs) }
+    },
+    Tool("studio_add_audio_track", "Add music or a voice-over from an audio asset, starting at startMs on the timeline.", false,
+        objectSchema(projectId, "assetId" to sStr("Audio asset id from assets_search."), "startMs" to ms("Where on the timeline it starts. Default 0."),
+            "trimStartMs" to ms("Where in the source to start. Default 0."), "trimEndMs" to ms("Where in the source to stop. Default its end, or the end of the video."),
+            "volume" to sNum("0 = silent, 1 = original.", 0, 2), required = listOf("projectId", "assetId"))) { a ->
+        val p = video(a)
+        if (p.audio.size >= Limits.MAX_AUDIO) fail("A video can have at most ${Limits.MAX_AUDIO} audio clips.")
+        val asset = media(a.str("assetId"), "audio")
+        val start = a.opt("startMs") { ms(it) } ?: 0L
+        val trimStart = a.opt("trimStartMs") { ms(it) } ?: 0L
+        // by default stop where the video ends, so music does not run on in silence
+        val fitEnd = if (p.durationMs > start) min(asset.durationMs ?: Long.MAX_VALUE, trimStart + p.durationMs - start) else null
+        val (s, e) = a.trim(asset, trimStart, fitEnd)
+        val c = AudioClip(muse.newId(), asset.id, start, s, e, a.opt("volume") { float(it, 0f, 2f) } ?: 1f)
+        muse.commit(this, "studio_add_audio_track", p, p.copy(audio = p.audio + c))
+        buildJsonObject { put("clipId", c.id); put("startMs", start); put("lengthMs", c.lengthMs) }
+    },
+    Tool("studio_trim_clip", "Trim a video or audio clip, change its volume, or (audio) move it on the timeline. Give only what changes.", false,
+        objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), "trimStartMs" to ms("New start in the source."), "trimEndMs" to ms("New end in the source."),
+            "durationMs" to ms("Image clips: new duration."), "volume" to sNum("0 = silent, 1 = original.", 0, 2), "startMs" to ms("Audio only: new position on the timeline."),
+            required = listOf("projectId", "clipId"))) { a ->
+        val p = video(a)
+        val id = a.str("clipId")
+        val after = p.clip(id)?.let { c ->
+            if (a.has("startMs")) fail("'startMs' only applies to audio clips; reorder video clips with studio_move_clip.")
+            val asset = muse.assets.get(c.assetId) ?: fail("The asset of clip '$id' is missing.")
+            val n = if (asset.type == "image") {
+                if (a.has("trimStartMs") || a.has("trimEndMs")) fail("Image clips take 'durationMs', not trims.")
+                c.copy(trimEndMs = a.opt("durationMs") { ms(it) }?.also { if (it < Limits.MIN_CLIP_MS) fail("'durationMs' must be at least ${Limits.MIN_CLIP_MS}.") } ?: c.trimEndMs)
+            } else {
+                if (a.has("durationMs")) fail("Video clips take trimStartMs/trimEndMs.")
+                val (s, e) = a.trim(asset, c.trimStartMs, c.trimEndMs); c.copy(trimStartMs = s, trimEndMs = e)
+            }
+            p.copy(clips = p.clips.map { if (it.id == id) n.copy(volume = a.opt("volume") { float(it, 0f, 2f) } ?: n.volume) else it }).checkLength()
+        } ?: p.audioClip(id)?.let { c ->
+            if (a.has("durationMs")) fail("Audio clips take trimStartMs/trimEndMs.")
+            val asset = muse.assets.get(c.assetId) ?: fail("The asset of clip '$id' is missing.")
+            val (s, e) = a.trim(asset, c.trimStartMs, c.trimEndMs)
+            val n = c.copy(trimStartMs = s, trimEndMs = e, volume = a.opt("volume") { float(it, 0f, 2f) } ?: c.volume, startMs = a.opt("startMs") { ms(it) } ?: c.startMs)
+            p.copy(audio = p.audio.map { if (it.id == id) n else it })
+        } ?: fail("No clip '$id'. Clips: ${(p.clips.map { it.id } + p.audio.map { it.id }).joinToString()}.")
+        muse.commit(this, "studio_trim_clip", p, after)
+        buildJsonObject { put("clipId", id); put("videoDurationMs", after.durationMs) }
+    },
+    Tool("studio_split_clip", "Cut a video clip in two at a moment on the timeline (atMs). Both halves stay on the track.", false,
+        objectSchema(projectId, "clipId" to sStr("Video clip id."), "atMs" to ms("Timeline position inside that clip."), required = listOf("projectId", "clipId", "atMs"))) { a ->
+        val p = video(a)
+        if (p.clips.size >= Limits.MAX_CLIPS) fail("A video can have at most ${Limits.MAX_CLIPS} clips.")
+        val c = p.clip(a.str("clipId")) ?: fail("No video clip '${a.str("clipId")}'.")
+        val i = p.clips.indexOf(c)
+        val cut = c.trimStartMs + a.ms("atMs") - p.clipStarts()[i]
+        if (cut - c.trimStartMs < Limits.MIN_CLIP_MS || c.trimEndMs - cut < Limits.MIN_CLIP_MS)
+            fail("'atMs' must be at least ${Limits.MIN_CLIP_MS} ms inside the clip (it runs from ${p.clipStarts()[i]} to ${p.clipStarts()[i] + c.lengthMs} ms).")
+        val second = c.copy(id = muse.newId(), trimStartMs = cut)
+        muse.commit(this, "studio_split_clip", p, p.copy(clips = p.clips.toMutableList().apply { set(i, c.copy(trimEndMs = cut)); add(i + 1, second) }))
+        buildJsonObject { put("firstClipId", c.id); put("secondClipId", second.id) }
+    },
+    Tool("studio_move_clip", "Move a video clip to another position on the main track. index 0 = first.", false,
+        objectSchema(projectId, "clipId" to sStr("Video clip id."), "index" to sInt("New position.", 0, Limits.MAX_CLIPS), required = listOf("projectId", "clipId", "index"))) { a ->
+        val p = video(a)
+        val c = p.clip(a.str("clipId")) ?: fail("No video clip '${a.str("clipId")}'.")
+        muse.commit(this, "studio_move_clip", p, p.copy(clips = p.clips.moved(c, a.int("index", 0, Limits.MAX_CLIPS))))
+        buildJsonObject { put("clipId", c.id) }
+    },
+    Tool("studio_delete_clip", "Remove a video or audio clip (undoable). Overlays are removed with studio_delete_layer.", false,
+        objectSchema(projectId, "clipId" to sStr("Clip id."), required = listOf("projectId", "clipId"))) { a ->
+        val p = video(a)
+        val id = a.str("clipId")
+        val after = when {
+            p.clip(id) != null -> p.copy(clips = p.clips.filter { it.id != id })
+            p.audioClip(id) != null -> p.copy(audio = p.audio.filter { it.id != id })
+            else -> fail("No clip '$id'.")
+        }
+        muse.commit(this, "studio_delete_clip", p, after)
+        buildJsonObject { put("deleted", id) }
+    },
+    Tool("studio_set_background", "Change a project's background color (behind a video's clips, it shows where a clip does not fill the frame).", false,
         objectSchema(projectId, "background" to sColor("Background color."), required = listOf("projectId", "background"))) { a ->
         val p = anyProject(a)
         val c = a.color("background")
-        muse.commit(this, "studio_set_background", p, when (p) { is DrawingProject -> p.copy(background = c); is DesignProject -> p.copy(background = c) })
+        muse.commit(this, "studio_set_background", p, when (p) { is DrawingProject -> p.copy(background = c); is DesignProject -> p.copy(background = c); is VideoProject -> p.copy(background = c) })
         buildJsonObject { put("background", c) }
     },
 )
+
+// ---------------------------------------------------------------- video helpers
+
+private fun Args.ms(k: String): Long = int(k, 0, Limits.MAX_VIDEO_MS.toInt()).toLong()
+private val ms = { d: String -> sInt("$d In milliseconds.", 0, Limits.MAX_VIDEO_MS.toInt()) }
+private val timingProps = arrayOf(
+    "startMs" to ms("Video only: when the overlay appears. Default 0."),
+    "endMs" to ms("Video only: when it disappears. Default the end of the video."),
+)
+
+private fun Args.timeRange(default: TimeRange): TimeRange {
+    val r = TimeRange(opt("startMs") { ms(it) } ?: default.startMs, opt("endMs") { ms(it) } ?: default.endMs)
+    if (r.endMs - r.startMs < Limits.MIN_CLIP_MS) fail("'endMs' must be at least ${Limits.MIN_CLIP_MS} ms after 'startMs'.")
+    return r
+}
+
+/** Adds [l] on top; on a video it also gets its time window (default: the whole video, at least 3 s). */
+private fun LayeredProject.added(l: DesignLayer, a: Args): LayeredProject {
+    val after = withLayers(layers + l)
+    if (after !is VideoProject) {
+        if (a.has("startMs") || a.has("endMs")) fail("'startMs'/'endMs' only apply to video projects.")
+        return after
+    }
+    return after.copy(timing = after.timing + (l.id to a.timeRange(TimeRange(0, max(after.durationMs, 3000)))))
+}
+
+private fun Muse.Ctx.media(id: String, vararg types: String): Asset =
+    muse.assets.get(id)?.takeIf { it.type in types } ?: fail("No ${types.joinToString(" or ")} asset '$id'. Use assets_search.")
+
+/** Validates a source window [trimStartMs, trimEndMs) against the asset's length. */
+private fun Args.trim(asset: Asset, start: Long?, end: Long?): Pair<Long, Long> {
+    val len = asset.durationMs ?: Limits.MAX_VIDEO_MS
+    val s = opt("trimStartMs") { ms(it) } ?: start ?: 0L
+    val e = opt("trimEndMs") { ms(it) } ?: end ?: len
+    if (e > len) fail("'trimEndMs' is past the end of '${asset.name}' (${len} ms).")
+    if (e - s < Limits.MIN_CLIP_MS) fail("A clip must be at least ${Limits.MIN_CLIP_MS} ms long.")
+    return s to e
+}
+
+private fun VideoProject.checkLength(): VideoProject = also { if (durationMs > Limits.MAX_VIDEO_MS) fail("A video can be at most ${Limits.MAX_VIDEO_MS / 60000} minutes long.") }
+
+private fun VideoProject.clip(id: String) = clips.firstOrNull { it.id == id }
+private fun VideoProject.audioClip(id: String) = audio.firstOrNull { it.id == id }
 
 /** The visible size of an asset after [crop], for keeping its aspect ratio. */
 private fun Asset.croppedSize(crop: List<Float>?) = if (crop == null) this else

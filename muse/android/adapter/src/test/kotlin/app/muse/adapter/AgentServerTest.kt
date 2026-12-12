@@ -13,7 +13,7 @@ import kotlin.test.*
 class AgentServerTest {
     private val dir: File = Files.createTempDirectory("muse-adapter").toFile()
     private val platform = object : Platform {
-        override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = Platform.Image(byteArrayOf(9), 1, 1)
+        override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = Platform.Image(byteArrayOf(9), 1, 1)
         override fun export(fileName: String, image: Platform.Image) = fileName
     }
     private val muse = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), platform)

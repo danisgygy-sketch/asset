@@ -7,7 +7,7 @@ import kotlin.test.*
 
 class FakePlatform : Platform {
     val exported = mutableListOf<String>()
-    override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = Platform.Image(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height), "image/$format")
+    override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = Platform.Image(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height), "image/$format")
     override fun export(fileName: String, image: Platform.Image) = "Pictures/Muse/$fileName".also { exported += it }
 }
 
@@ -231,5 +231,69 @@ class MuseTest {
         assertEquals(300f, il.height) // cropped to 500x500, so square
         m.ok("studio_update_layer", "projectId" to pid, "layerId" to img, "crop" to crop(0, 0, 0, 0))
         assertNull(((m.project(pid) as DesignProject).layers.last() as ImageLayer).crop)
+    }
+
+    @Test fun `video timeline - clips, trims, splits, overlays and audio`() {
+        val m = muse()
+        val clipA = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val still = m.assets.add("im", "logo", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val song = m.assets.add("au", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 60_000)
+        assertEquals("au.mp3", song.fileName)
+
+        assertTrue("even" in m.err("studio_create_video_project", "name" to "V", "width" to 101, "height" to 100))
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        assertTrue("past the end" in m.err("studio_add_video_clip", "projectId" to pid, "assetId" to clipA.id, "trimEndMs" to 9000))
+        assertTrue("No video or image asset" in m.err("studio_add_video_clip", "projectId" to pid, "assetId" to song.id))
+        val c1 = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to clipA.id, "trimStartMs" to 1000, "trimEndMs" to 6000).s("clipId")
+        val c2 = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 2000).s("clipId")
+        var v = m.project(pid) as VideoProject
+        assertEquals(7000, v.durationMs); assertEquals(listOf(0L, 5000L), v.clipStarts())
+
+        // split at 3 s on the timeline = 4 s into the source
+        val split = m.ok("studio_split_clip", "projectId" to pid, "clipId" to c1, "atMs" to 3000)
+        v = m.project(pid) as VideoProject
+        assertEquals(listOf(1000L to 4000L, 4000L to 6000L, 0L to 2000L), v.clips.map { it.trimStartMs to it.trimEndMs })
+        assertTrue("inside the clip" in m.err("studio_split_clip", "projectId" to pid, "clipId" to c2, "atMs" to 100))
+        m.ok("studio_move_clip", "projectId" to pid, "clipId" to c2, "index" to 0)
+        m.ok("studio_trim_clip", "projectId" to pid, "clipId" to split.s("secondClipId"), "trimEndMs" to 5000, "volume" to 0.5)
+        assertTrue("durationMs" in m.err("studio_trim_clip", "projectId" to pid, "clipId" to c2, "trimEndMs" to 100))
+        v = m.project(pid) as VideoProject
+        assertEquals(listOf(c2, c1, split.s("secondClipId")), v.clips.map { it.id })
+        assertEquals(6000, v.durationMs); assertEquals(0.5f, v.clips[2].volume)
+
+        // overlays reuse the design layer tools, with a time window
+        val title = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "SUMMER", "startMs" to 500, "endMs" to 2500, actor = agent).s("layerId")
+        val logo = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect").s("layerId")
+        v = m.project(pid) as VideoProject
+        assertEquals(TimeRange(500, 2500), v.timing[title]); assertEquals(TimeRange(0, 6000), v.timing[logo])
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to title, "endMs" to 4000)
+        assertEquals(TimeRange(500, 4000), (m.project(pid) as VideoProject).timing[title])
+        val copy = m.ok("studio_duplicate_layer", "projectId" to pid, "layerId" to title).s("layerId")
+        assertEquals(TimeRange(500, 4000), (m.project(pid) as VideoProject).timing[copy])
+        m.ok("studio_delete_layer", "projectId" to pid, "layerId" to copy)
+        assertNull((m.project(pid) as VideoProject).timing[copy])
+        val poster = m.ok("studio_create_design_project", "name" to "P", "preset" to "1:1").s("projectId")
+        assertTrue("only apply to video" in m.err("studio_add_text_layer", "projectId" to poster, "text" to "x", "startMs" to 0))
+
+        // music stops with the video unless told otherwise
+        val music = m.ok("studio_add_audio_track", "projectId" to pid, "assetId" to song.id, "startMs" to 1000, "trimStartMs" to 10_000)
+        assertEquals(5000, music.jsonObject["lengthMs"]!!.jsonPrimitive.long)
+        m.ok("studio_trim_clip", "projectId" to pid, "clipId" to music.s("clipId"), "startMs" to 0, "volume" to 0.3)
+        assertEquals(0L, (m.project(pid) as VideoProject).audio[0].startMs)
+        m.ok("studio_delete_clip", "projectId" to pid, "clipId" to music.s("clipId"))
+
+        val state = m.ok("projects_get_state", "projectId" to pid).jsonObject
+        assertEquals("video", state["kind"]!!.jsonPrimitive.content)
+        assertEquals(6000, state["durationMs"]!!.jsonPrimitive.long)
+        m.ok("projects_render_preview", "projectId" to pid, "timeMs" to 1500)
+        assertTrue("only applies to video" in m.err("projects_render_preview", "projectId" to poster, "timeMs" to 1))
+        assertTrue("not available" in m.err("projects_export", "projectId" to pid, "format" to "mp4"))
+        assertTrue("needs a video" in m.err("projects_export", "projectId" to poster, "format" to "mp4"))
+        assertEquals("idle", m.ok("projects_get_export_status").s("state"))
+
+        // survives a restart, and the agent's edit can be rolled back
+        assertEquals(m.project(pid), muse().project(pid))
+        val longClip = m.assets.add("long", "long", byteArrayOf(0), "video/mp4", 100, 100, null, 0, durationMs = Limits.MAX_VIDEO_MS)
+        assertTrue("at most 10 minutes" in m.err("studio_add_video_clip", "projectId" to pid, "assetId" to longClip.id))
     }
 }

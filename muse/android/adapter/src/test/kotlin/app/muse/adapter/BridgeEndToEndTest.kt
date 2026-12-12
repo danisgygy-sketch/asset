@@ -22,7 +22,7 @@ class BridgeEndToEndTest {
         }
         val dir = Files.createTempDirectory("muse-e2e").toFile()
         val platform = object : Platform {
-            override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = Platform.Image(byteArrayOf(0x89.toByte(), 0x50), 1, 1)
+            override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = Platform.Image(byteArrayOf(0x89.toByte(), 0x50), 1, 1)
             override fun export(fileName: String, image: Platform.Image) = fileName
         }
         val muse = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), platform)

@@ -6,10 +6,16 @@ import java.io.File
 import java.io.IOException
 
 /** Writes [bytes] to [target] through a temp file and a rename, so a crash never leaves half a file. */
-internal fun writeAtomically(target: File, bytes: ByteArray) {
+internal fun writeAtomically(target: File, bytes: ByteArray) = writeAtomically(target) { it.write(bytes) }
+
+internal fun writeAtomically(target: File, write: (java.io.OutputStream) -> Unit) {
     target.parentFile?.mkdirs()
     val tmp = File(target.parentFile, target.name + ".tmp")
-    tmp.outputStream().use { it.write(bytes); it.fd.sync() }
+    try {
+        tmp.outputStream().use { write(it); it.fd.sync() }
+    } catch (e: Exception) {
+        tmp.delete(); throw e
+    }
     if (!tmp.renameTo(target)) {
         // some filesystems refuse to rename over an existing file
         target.delete()
@@ -52,6 +58,8 @@ data class Asset(
     val sizeBytes: Long,
     val sourceProjectId: String? = null,
     val createdAt: Long,
+    /** Video and audio only. */
+    val durationMs: Long? = null,
 ) {
     val type: String get() = mimeType.substringBefore('/')
 }
@@ -70,11 +78,19 @@ class AssetStore(private val dir: File) {
     @Synchronized fun get(id: String): Asset? = assets[id]
     fun file(a: Asset) = File(dir, a.fileName)
 
+    fun add(id: String, name: String, bytes: ByteArray, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long? = null): Asset =
+        add(id, name, mimeType, width, height, sourceProjectId, now, durationMs) { it.write(bytes) }
+
+    /** Streams the file in (for large videos); [write] fills it. Nothing is indexed if [write] throws. */
     @Synchronized
-    fun add(id: String, name: String, bytes: ByteArray, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long): Asset {
-        val ext = when (mimeType) { "image/png" -> "png"; "image/jpeg" -> "jpg"; "image/webp" -> "webp"; else -> "bin" }
-        val a = Asset(id, name, mimeType, "$id.$ext", width, height, bytes.size.toLong(), sourceProjectId, now)
-        writeAtomically(File(dir, a.fileName), bytes)
+    fun add(id: String, name: String, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long?, write: (java.io.OutputStream) -> Unit): Asset {
+        val ext = when (mimeType) {
+            "image/jpeg" -> "jpg"; "audio/mpeg" -> "mp3"; "audio/mp4" -> "m4a"
+            else -> mimeType.substringAfter('/').filter { it.isLetterOrDigit() }.take(5).ifEmpty { "bin" }
+        }
+        val file = File(dir, "$id.$ext")
+        writeAtomically(file, write)
+        val a = Asset(id, name, mimeType, file.name, width, height, file.length(), sourceProjectId, now, durationMs)
         assets[id] = a
         writeAtomically(index, museJson.encodeToString(ListSerializer(Asset.serializer()), assets.values.toList()).toByteArray())
         return a
@@ -85,9 +101,18 @@ class AssetStore(private val dir: File) {
 interface Platform {
     class Image(val bytes: ByteArray, val width: Int, val height: Int, val mimeType: String = "image/png")
 
-    /** Renders [project] (or one drawing layer of it) as [format] png or jpeg, longest side at most [maxSize] px. */
-    fun render(project: Project, maxSize: Int, layerId: String? = null, format: String = "png"): Image
+    /** Renders [project] (or one drawing layer of it; a video at [timeMs]) as [format] png or jpeg, longest side at most [maxSize] px. */
+    fun render(project: Project, maxSize: Int, layerId: String? = null, format: String = "png", timeMs: Long = 0): Image
 
     /** Saves an image where the user can find it (e.g. Pictures/Muse) and says where. */
     fun export(fileName: String, image: Image): String
+
+    /** Starts encoding [project] to MP4 in the background (one job at a time); progress via [videoExportStatus]. */
+    fun startVideoExport(project: VideoProject, fileName: String): Unit = fail("Video export is not available on this platform.")
+
+    fun videoExportStatus(): ExportStatus = ExportStatus("idle")
 }
+
+/** state: idle, running, done or failed. */
+@Serializable
+data class ExportStatus(val state: String, val progress: Float = 0f, val projectId: String? = null, val savedTo: String? = null, val error: String? = null)
