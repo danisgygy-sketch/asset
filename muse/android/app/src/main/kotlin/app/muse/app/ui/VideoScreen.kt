@@ -117,8 +117,8 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(back) },
                 actions = {
-                    TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
-                    TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
+                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
+                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
                     Box {
                         TextButton(onClick = { exportMenu = true }, enabled = export.state != "running") { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
@@ -150,7 +150,9 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 if (project.clips.isEmpty()) Text("Add a clip to start", color = Color.White)
             }
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0) { Text(if (playing) "❚❚" else "▶") }
+                FilledTonalIconButton({ if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0, modifier = Modifier.size(48.dp)) {
+                    Icon(if (playing) MuseIcons.Pause else MuseIcons.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(28.dp))
+                }
                 Slider(playhead.toFloat(), { playing = false; playhead = it.roundToLong() }, valueRange = 0f..maxOf(1f, duration.toFloat()), modifier = Modifier.weight(1f))
                 Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium)
             }

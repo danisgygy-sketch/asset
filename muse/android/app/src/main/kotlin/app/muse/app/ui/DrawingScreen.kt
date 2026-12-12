@@ -388,6 +388,8 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     IconButton({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "visible" to !l.visible) }) {
                         Icon(if (l.visible) MuseIcons.Visibility else MuseIcons.VisibilityOff, if (l.visible) "Hide ${l.name}" else "Show ${l.name}")
                     }
+                    Thumb(project, l.id, 44.dp)
+                    Spacer(Modifier.width(12.dp))
                     Text(l.name + if (l.image != null) " · image" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index + 1) }, enabled = index < project.layers.size - 1) { Icon(MuseIcons.ExpandLess, "Move ${l.name} up") }
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index - 1) }, enabled = index > 0) { Icon(MuseIcons.ExpandMore, "Move ${l.name} down") }

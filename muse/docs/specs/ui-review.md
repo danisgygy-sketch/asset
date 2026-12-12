@@ -43,3 +43,18 @@ Review lenses: Material 3 / mobile-design, design critique, and WCAG 2.1 AA (con
 - **Eraser showed a grey block** → the stroke in progress is now drawn by the real renderer (`DrawingCache.drawLive`), so the eraser removes pixels live and each brush type looks right while drawing.
 - **Rulers** → the Ruler button cycles off → straight → circle. Strokes snap to the line parallel to the ruler (or the circle concentric with it) through the point where the stroke starts. Drag the handles to move the ruler (`snap` in core).
 - Icons are copied from material-icons 1.7.8 (Apache 2.0) into `ui/Icons.kt`. The eraser icon is our own.
+
+## Round 3: design advice from Gemini (advice, not decisions)
+
+Adopted:
+- Layer thumbnails in the Layers sheet.
+- Project thumbnails on Home (`Thumb`).
+- Undo/Redo as icons on Studio and Video.
+- A 48dp Play/Pause button.
+
+Not yet:
+- Icon+label add bars in Studio/Video.
+- Brush glyph icons.
+- Drag-to-reorder layers.
+- Size preview bubble.
+- Floating bottom bar.

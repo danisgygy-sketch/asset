@@ -108,6 +108,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
                 var menu by remember { mutableStateOf(false) }
                 ListItem(
                     modifier = Modifier.clickable { open(screenFor(p)) },
+                    leadingContent = { Thumb(p) },
                     headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
                         Text(when (p) {
@@ -118,7 +119,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
                     },
                     trailingContent = {
                         Box {
-                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "More for ${p.name}") }
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p })
                                 DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; ctx.run("projects_duplicate", "projectId" to p.id) })

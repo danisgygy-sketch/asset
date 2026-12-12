@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -153,4 +154,14 @@ fun BottomTools(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surfac
 @Composable
 fun SidePanel(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surface(Modifier.width(360.dp).fillMaxHeight(), tonalElevation = 3.dp) {
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(spacing), content = tools)
+}
+
+/** A small preview of [p] (or of one of its layers) for lists. */
+@Composable
+fun Thumb(p: Project, layerId: String? = null, size: Dp = 56.dp) {
+    val r = LocalContext.current.museApp.renderer
+    // shortcut: rendered on the main thread at 160px, uncached; move to a background cache if long lists stutter
+    val img = remember(p, layerId) { r.bitmap(p, 160, layerId).asImageBitmap() }
+    androidx.compose.foundation.Image(img, null,
+        Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
 }

@@ -157,8 +157,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(back) },
                 actions = {
-                    TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
-                    TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
+                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
+                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
                     Box {
                         TextButton(onClick = { exportMenu = true }) { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {

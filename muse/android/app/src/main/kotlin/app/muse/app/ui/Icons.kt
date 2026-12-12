@@ -452,4 +452,34 @@ object MuseIcons {
             path(fill = ink) { moveTo(12f, 20f); lineTo(22f, 20f); lineTo(22f, 21.6f); lineTo(12f, 21.6f); close() }
         }
     }
+
+    val PlayArrow by lazy {
+        icon("PlayArrow") {
+            path(fill = ink) {
+                moveTo(8f, 5f)
+                verticalLineToRelative(14f)
+                lineToRelative(11f, -7f)
+                close()
+            }
+        }
+    }
+
+    val Pause by lazy {
+        icon("Pause") {
+            path(fill = ink) {
+                moveTo(6f, 19f)
+                horizontalLineToRelative(4f)
+                lineTo(10f, 5f)
+                lineTo(6f, 5f)
+                verticalLineToRelative(14f)
+                close()
+                moveTo(14f, 5f)
+                verticalLineToRelative(14f)
+                horizontalLineToRelative(4f)
+                lineTo(18f, 5f)
+                horizontalLineToRelative(-4f)
+                close()
+            }
+        }
+    }
 }

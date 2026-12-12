@@ -43,7 +43,7 @@ class ScreensTest {
         assertEquals(1080 * 0.4f * 1.1f, shape.width, 0.5f)
         rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertEquals(3, (app.muse.project(pid) as DesignProject).layers.size)
-        rule.onNodeWithText("Undo").performClick()
+        rule.onNodeWithContentDescription("Undo").performClick()
         assertEquals(4, (app.muse.project(pid) as DesignProject).layers.size)
     }
 
