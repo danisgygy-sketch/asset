@@ -1,0 +1,81 @@
+# Muse data model (format version 1)
+
+The source of truth is `android/core/src/main/kotlin/app/muse/core/Model.kt` and `Stores.kt`.
+This page explains that code and the rules around it. It does not replace it.
+
+## Storage on the device
+
+```
+<app files dir>/
+  projects/<projectId>.json     one file per project, written atomically (temp file, then rename)
+  assets/index.json             the Asset Library index (list of Asset records)
+  assets/<assetId>.<png|jpg|webp>
+```
+
+Exports go to `Pictures/Muse/` through MediaStore (Android 10+) and to the app's own Pictures folder on older versions.
+Projects never embed image bytes; they point at assets by ID (architecture review R10).
+
+## Common rules
+
+- IDs are short random strings made by the app. Agents never choose IDs.
+- Colors are `#AARRGGBB` strings. Tools also accept `#RRGGBB` and store it as opaque.
+- Coordinates are canvas pixels with the origin at the top left. Allowed values are ±100000.
+- Every project file has `formatVersion`. A file with a newer version than the app knows is not loaded. It is listed as unreadable and left untouched, so an older app never overwrites newer data.
+- JSON uses `"kind"` to say which subtype an object is (`drawing`/`design`, `text`/`shape`/`image`). Unknown fields are ignored on load.
+
+## Project (shared fields)
+
+| Field | Type | Notes |
+|---|---|---|
+| kind | `drawing` \| `design` | |
+| id, name | string | name 1–100 chars |
+| width, height | int | 16–8192 |
+| background | color | `#00000000` gives a transparent canvas |
+| formatVersion | int | currently 1 |
+
+## Drawing project
+
+`layers: DrawingLayer[]` is ordered bottom to top, holds 1–100 layers, and always has at least one.
+
+DrawingLayer: `id, name, visible, opacity (0–1), strokes: Stroke[], image: PlacedImage?`
+
+- `image` is an imported picture drawn under the strokes, for example for tracing. The eraser erases it too, but only on its own layer.
+- Stroke: `id, points, color, size, opacity, erase`.
+  - `points` is a flat list `x0, y0, p0, x1, y1, p1, …`, where `p` is pressure from 0 to 1.
+  - At most 10,000 points per stroke and 20,000 strokes per layer.
+- Drawings are stored as vectors, not pixels (ADR-003, Proposed). That makes undo and agent edits cheap and exact.
+  - The cost: very heavy paintings grow large. Rasterizing a layer is the planned escape hatch.
+
+## Design project
+
+`layers: DesignLayer[]` is ordered bottom to top, holds up to 100 layers, and may be empty.
+
+Every design layer has `id, name, visible, opacity, x, y, width, height, rotation`. `x, y` is the top-left corner, and rotation is in degrees around the center.
+
+| kind | extra fields |
+|---|---|
+| text | `text` (≤2000 chars), `fontSize`, `color`, `bold`, `align` (start/center/end). Height follows the text: lines × fontSize × 1.3 |
+| shape | `shape` (rect/ellipse), `fill`, `cornerRadius`, `strokeColor`, `strokeWidth` |
+| image | `assetId` |
+
+## Asset
+
+`id, name, mimeType, fileName, width, height, sizeBytes, sourceProjectId?, createdAt`
+
+`type` is derived from the MIME type (`image`, later `video` and `audio`). `sourceProjectId` links an artwork back to the drawing it was published from.
+
+## History (not persisted)
+
+Each change made through `Muse.call` keeps the project before and after, tagged with an actor: `user` or `agent:<session>`.
+
+- Undo and redo work per project, with up to 300 steps in memory.
+- "Undo last AI change" reverts the agent's newest change. It refuses if the project changed after that change.
+- History resets when the app restarts. Persisting it is a later phase.
+
+## Migrations
+
+When the format changes:
+
+1. Bump `FORMAT_VERSION`.
+2. Add a step in `ProjectStore.loadAll` that upgrades older files when they are read.
+3. Add a test with a saved v(N-1) file.

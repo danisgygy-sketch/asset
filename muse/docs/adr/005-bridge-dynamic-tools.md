@@ -1,4 +1,4 @@
-# ADR-005: Thin TypeScript bridge with the tool list owned by the app
+# ADR-005: Thin Node.js bridge (plain JavaScript on the official MCP TypeScript SDK) with the tool list owned by the app
 
 **Date:** 2026-12-12 · **Status:** Accepted
 

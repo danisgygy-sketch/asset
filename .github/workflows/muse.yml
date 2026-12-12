@@ -1,0 +1,31 @@
+name: Muse
+on:
+  push:
+    paths: ["muse/**", ".github/workflows/muse.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bridge tests
+        working-directory: muse/bridge
+        run: npm install && npm test
+      - name: Kotlin tests and debug APK
+        working-directory: muse/android
+        run: ./gradlew --no-daemon :core:test :adapter:test :app:testDebugUnitTest :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-debug-apk
+          path: muse/android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: muse-screenshots
+          path: muse/android/app/build/screenshots

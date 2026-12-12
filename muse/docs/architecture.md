@@ -58,7 +58,7 @@ forwards tool calls over that socket. The editor executes them with its own doma
 | `core` | Pure Kotlin (JVM) | Document model, commands, validation, history/undo, operation log, project store, tool catalog | kotlinx-serialization |
 | `adapter` | Pure Kotlin (JVM) | Loopback TCP server, pairing token check, read-only mode, JSON-lines protocol | `core` |
 | `app` | Android (Compose) | Screens, touch input, Android renderer, PNG export, foreground service | `core`, `adapter` |
-| `bridge` | Node.js (TypeScript) | MCP stdio server; tool list fetched from the app; pairing config | `@modelcontextprotocol/sdk` |
+| `bridge` | Node.js ≥18, plain JavaScript (ESM) | MCP stdio server; tool list fetched from the app; pairing config | `@modelcontextprotocol/sdk` |
 
 Rules:
 
