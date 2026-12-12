@@ -84,7 +84,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var steady by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(false) }
     var ruler by remember { mutableStateOf<Ruler?>(null) }
-    var panel by remember { mutableStateOf<String?>(null) } // "brush" or "color"
+    var panel by remember { mutableStateOf<String?>(null) } // "brush" while its options are open
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
@@ -135,7 +135,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.navigationBarsPadding()) {
                     when {
                         moving -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,51 +150,61 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             // steadies shaky lines by averaging neighbouring points
                             AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
                         }
-                        panel == "color" -> ColorRow(color, { color = it; erase = false }, Modifier.padding(top = 8.dp))
                     }
-                    Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        ToolButton(MuseIcons.Brush, "Brush", !erase && !moving) { tool(false, false, "brush") }
-                        ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving) { tool(true, false, null) }
-                        ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
-                        ToolButton(if (ruler?.circle == true) MuseIcons.RadioButtonUnchecked else MuseIcons.Straighten,
-                            when { ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null) {
-                            val (w, h) = project.width.toFloat() to project.height.toFloat()
-                            ruler = when {
-                                ruler == null -> Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2)
-                                !ruler!!.circle -> Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2)
-                                else -> null
-                            }
-                        }
-                        Box(
-                            Modifier.size(48.dp).clickable { panel = if (panel == "color") null else "color" }
-                                .semantics { contentDescription = "Colour" },
-                            contentAlignment = Alignment.Center,
+                    // the strip an artist reaches for most: colours, and which layer they paint on
+                    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ColorRow(color, { color = it; erase = false }, Modifier.weight(1f))
+                        val layer = project.layers.first { it.id == layerId }
+                        Row(
+                            Modifier.padding(start = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .clickable { showLayers = true }.semantics(mergeDescendants = true) { contentDescription = "Layers" }.padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(28.dp).clip(CircleShape).background(Color(colorToArgb(color)))
-                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                            Thumb(project, layerId, 32.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(MuseIcons.Layers, null, Modifier.size(20.dp))
+                            Text(" ${project.layers.indexOf(layer) + 1}/${project.layers.size}", style = MaterialTheme.typography.labelMedium)
                         }
-                        ToolButton(MuseIcons.Layers, "Layers") { showLayers = true }
                     }
                 }
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            DrawingCanvas(project, bitmap, split, cache, ruler, { ruler = it }, Modifier.fillMaxSize(),
-                liveStroke = { pts -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush) },
-                onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
-                val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
-                ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                    "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush)
+        Row(Modifier.padding(pad).fillMaxSize()) {
+            // the tool rail, Ibis Paint style: one tap picks a tool, tapping the active brush opens its options
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight().width(56.dp)) {
+                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ToolButton(MuseIcons.Brush, "Brush", !erase && !moving) { tool(false, false, "brush") }
+                    ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving) { tool(true, false, null) }
+                    ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
+                    ToolButton(if (ruler?.circle == true) MuseIcons.RadioButtonUnchecked else MuseIcons.Straighten,
+                        when { ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null) {
+                        val (w, h) = project.width.toFloat() to project.height.toFloat()
+                        ruler = when {
+                            ruler == null -> Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2)
+                            !ruler!!.circle -> Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2)
+                            else -> null
+                        }
+                    }
+                }
             }
-            if (!moving) Surface(
-                Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
-                shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), tonalElevation = 3.dp,
-            ) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    VerticalSlider("${size.roundToInt()}", "Size", size, 1f..200f) { size = it }
-                    Spacer(Modifier.height(12.dp))
-                    VerticalSlider("${(opacity * 100).roundToInt()}%", "Opacity", opacity, 0.05f..1f) { opacity = it }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                DrawingCanvas(project, bitmap, split, cache, ruler, { ruler = it }, Modifier.fillMaxSize(),
+                    liveStroke = { pts -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush) },
+                    onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
+                    val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
+                    ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
+                        "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush)
+                }
+                if (!moving) Surface(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                    shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
+                ) {
+                    Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        VerticalSlider("${size.roundToInt()}", "Size", size, 1f..200f) { size = it }
+                        Spacer(Modifier.height(12.dp))
+                        VerticalSlider("${(opacity * 100).roundToInt()}%", "Opacity", opacity, 0.05f..1f) { opacity = it }
+                    }
                 }
             }
         }
@@ -280,7 +290,7 @@ private fun DrawingCanvas(
 
     Canvas(
         modifier
-            .background(Color(0xFF2A2B2F))
+            .background(MaterialTheme.colorScheme.surfaceDim)
             .clipToBounds()
             .onSizeChanged { box = it }
             .pointerInput(project.id) {

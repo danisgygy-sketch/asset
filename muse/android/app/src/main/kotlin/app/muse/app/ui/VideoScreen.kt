@@ -99,11 +99,11 @@ fun VideoScreen(id: String, back: () -> Unit) {
                         layer != null -> OverlayPanel(project, layer, onEditText = { editText = it }) { selected = null }
                         audio != null -> AudioPanel(project, audio) { selected = null }
                         else -> {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AssistChip({ picker = AssetKind.CLIP }, { Text("+ Clip") })
-                                AssistChip({ addingText = true }, { Text("+ Text") }, enabled = duration > 0)
-                                AssistChip({ picker = AssetKind.IMAGE }, { Text("+ Sticker") }, enabled = duration > 0)
-                                AssistChip({ picker = AssetKind.AUDIO }, { Text("+ Audio") }, enabled = duration > 0)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                ToolItem(MuseIcons.Movie, "Clip") { picker = AssetKind.CLIP }
+                                ToolItem(MuseIcons.TextFields, "Text", duration > 0) { addingText = true }
+                                ToolItem(MuseIcons.EmojiEmotions, "Sticker", duration > 0) { picker = AssetKind.IMAGE }
+                                ToolItem(MuseIcons.MusicNote, "Audio", duration > 0) { picker = AssetKind.AUDIO }
                             }
                             Text("Tap a clip, overlay or audio bar to edit it. Drag the slider above to move the playhead.",
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,7 +143,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
             }
             Row(Modifier.weight(1f)) {
             Column(Modifier.weight(1f)) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF2A2B2F)).padding(12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceDim).padding(12.dp), contentAlignment = Alignment.Center) {
                 val pl = player
                 if (playing && pl != null) AndroidView({ SurfaceView(it) }, Modifier.aspectRatio(project.width.toFloat() / project.height), update = { pl.setVideoSurfaceView(it) })
                 else frame?.let { Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }

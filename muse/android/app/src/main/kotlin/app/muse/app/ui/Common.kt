@@ -165,3 +165,17 @@ fun Thumb(p: Project, layerId: String? = null, size: Dp = 56.dp) {
     androidx.compose.foundation.Image(img, null,
         Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
 }
+
+/** An icon with a short label under it, for editing toolbars. */
+@Composable
+fun ToolItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    Column(
+        Modifier.widthIn(min = 64.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, tint = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+    }
+}

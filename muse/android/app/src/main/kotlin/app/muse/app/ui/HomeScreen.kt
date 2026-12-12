@@ -2,7 +2,22 @@ package app.muse.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,78 +74,64 @@ fun HomeScreen(open: (Screen) -> Unit) {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Muse") }, actions = {
-            Box {
-                TextButton(onClick = { menu = true }, enabled = !busy) { Text("⋮") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Back up all projects…") }, onClick = { menu = false; backup.launch("muse-backup.muse.zip") })
-                    DropdownMenuItem(text = { Text("Restore from backup…") }, onClick = { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
-                }
-            }
-        })
-    }) { pad ->
-        if (busy) LinearProgressIndicator(Modifier.padding(pad).fillMaxWidth())
-        LazyColumn(Modifier.padding(pad).fillMaxSize().wrapContentWidth().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    WorkspaceCard("Drawing", "Brushes, layers and original artwork", Modifier.weight(1f)) { newKind = "drawing" }
-                    WorkspaceCard("Studio", "Posters, thumbnails and short videos", Modifier.weight(1f)) { newKind = "design" }
-                }
-            }
-            item {
-                OutlinedCard(onClick = { open(Screen.Agent) }, Modifier.fillMaxWidth()) {
-                    ListItem(
-                        headlineContent = { Text("AI agent") },
-                        supportingContent = {
-                            Text(
-                                when {
-                                    !running -> "Off. Let Claude Code in Termux create and edit projects."
-                                    connections > 0 -> "$connections agent(s) connected"
-                                    else -> "On, waiting for an agent to connect"
-                                }
-                            )
-                        },
-                        trailingContent = { Text(if (running) "ON" else "OFF", color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
-                    )
-                }
-            }
-            if (app.muse.unreadableProjects.isNotEmpty()) item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Text("Some project files could not be opened and were left untouched: " + app.muse.unreadableProjects.joinToString(), Modifier.padding(16.dp))
-                }
-            }
-            item { Text("Projects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            if (projects.isEmpty()) item {
-                Text("No projects yet. Start a drawing or a design above, or ask your AI agent to make one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(projects, key = { it.id }) { p ->
-                var menu by remember { mutableStateOf(false) }
-                ListItem(
-                    modifier = Modifier.clickable { open(screenFor(p)) },
-                    leadingContent = { Thumb(p) },
-                    headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = {
-                        Text(when (p) {
-                            is DrawingProject -> "Drawing · ${p.width}×${p.height} · ${p.layers.size} layer(s)"
-                            is DesignProject -> "Studio · ${p.width}×${p.height} · ${p.layers.size} layer(s)"
-                            is VideoProject -> "Video · ${p.width}×${p.height} · ${formatMs(p.durationMs)} · ${p.clips.size} clip(s)"
-                        })
-                    },
-                    trailingContent = {
-                        Box {
-                            IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "More for ${p.name}") }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p })
-                                DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; ctx.run("projects_duplicate", "projectId" to p.id) })
-                                DropdownMenuItem(text = { Text("Delete…") }, onClick = { menu = false; deleting = p })
-                            }
-                        }
-                    },
-                )
+    var tab by rememberSaveable { mutableIntStateOf(0) } // 0 home, 1 projects, 2 library
+    var creating by remember { mutableStateOf(false) }
+    val agentState = when { !running -> AgentState.OFF; connections > 0 -> AgentState.CONNECTED; else -> AgentState.WAITING }
+    val projectMenu: @Composable (Project) -> Unit = { p ->
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "More for ${p.name}") }
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p })
+                DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; ctx.run("projects_duplicate", "projectId" to p.id) })
+                DropdownMenuItem(text = { Text("Delete…") }, onClick = { menu = false; deleting = p })
             }
         }
     }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(listOf("Muse", "Projects", "Library")[tab], style = MaterialTheme.typography.headlineSmall) }, actions = {
+                Box {
+                    IconButton({ menu = true }, enabled = !busy) { Icon(MuseIcons.Settings, "Settings") }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Back up all projects…") }, onClick = { menu = false; backup.launch("muse-backup.muse.zip") })
+                        DropdownMenuItem(text = { Text("Restore from backup…") }, onClick = { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                    }
+                }
+            })
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(MuseIcons.Home, null) }, label = { Text("Home") })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(MuseIcons.Folder, null) }, label = { Text("Projects") })
+                NavigationBarItem(false, { creating = true }, {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                        Icon(MuseIcons.Add, null, tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }, label = { Text("Create") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(MuseIcons.PhotoLibrary, null) }, label = { Text("Library") })
+                NavigationBarItem(false, { open(Screen.Agent) }, {
+                    BadgedBox(badge = { Badge(containerColor = agentState.color) }) { Icon(MuseIcons.AutoAwesome, null) }
+                }, label = { Text("AI") })
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (app.muse.unreadableProjects.isNotEmpty()) Card(Modifier.padding(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text("Some project files could not be opened and were left untouched: " + app.muse.unreadableProjects.joinToString(), Modifier.padding(16.dp))
+            }
+            val content = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 840.dp)
+            when (tab) {
+                0 -> HomeTab(content, projects, agentState, tick, open = { open(screenFor(it)) }, create = { newKind = it }, agent = { open(Screen.Agent) }, seeAll = { tab = it })
+                1 -> ProjectsTab(content, projects, projectMenu) { open(screenFor(it)) }
+                else -> LibraryTab(content, tick)
+            }
+        }
+    }
+
+    if (creating) CreateSheet(onDismiss = { creating = false }) { creating = false; newKind = it }
 
     newKind?.let { kind ->
         NewProjectDialog(kind, onDismiss = { newKind = null }) { chosen, name, preset, w, h, template ->
@@ -157,16 +158,185 @@ fun HomeScreen(open: (Screen) -> Unit) {
     }
 }
 
+enum class AgentState(val label: String, val color: Color) {
+    OFF("Off", Color(0xFF8A8A8A)), WAITING("Waiting for an agent", Color(0xFFF59E0B)), CONNECTED("Connected", Color(0xFF22C55E))
+}
+
+private fun kindOf(p: Project) = when (p) { is DrawingProject -> "Drawing"; is DesignProject -> "Design"; is VideoProject -> "Video" }
+private fun detailsOf(p: Project) = when (p) {
+    is DrawingProject -> "${p.width}×${p.height} · ${p.layers.size} layer(s)"
+    is DesignProject -> "${p.width}×${p.height} · ${p.layers.size} layer(s)"
+    is VideoProject -> "${p.width}×${p.height} · ${formatMs(p.durationMs)} · ${p.clips.size} clip(s)"
+}
+
+@Composable
+private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) =
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (action != null) TextButton(onAction) { Text(action) }
+    }
+
+@Composable
+private fun HomeTab(
+    modifier: Modifier, projects: List<Project>, agentState: AgentState, tick: Long,
+    open: (Project) -> Unit, create: (String) -> Unit, agent: () -> Unit, seeAll: (Int) -> Unit,
+) {
+    val app = LocalContext.current.museApp
+    val lastAgent = remember(tick) { app.muse.operationLog().lastOrNull { it.actor != USER } }
+    val assets = remember(tick) { app.muse.assets.list().reversed().take(12) }
+    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item { Text("What will you make today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StartCard(MuseIcons.Brush, "Drawing", "Sketch, paint and ink", true, Modifier.weight(1f)) { create("drawing") }
+                StartCard(MuseIcons.VideoLibrary, "Studio", "Posters and short videos", false, Modifier.weight(1f)) { create("design") }
+            }
+        }
+        item {
+            Card(onClick = agent, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(MuseIcons.AutoAwesome, null, Modifier.size(28.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("AI assistant (MCP)", style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(agentState.color))
+                            Spacer(Modifier.width(6.dp))
+                            Text(agentState.label + if (agentState != AgentState.OFF) " · " + (if (app.agent.readOnly) "read only" else "can edit") else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(lastAgent?.let { "Last: " + it.tool.replace('_', ' ') } ?: "Let Claude Code in Termux create and edit projects",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(MuseIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item { SectionHeader("Recent", if (projects.isNotEmpty()) "See all" else null) { seeAll(1) } }
+        item {
+            if (projects.isEmpty()) Text("No projects yet. Tap Drawing or Studio above, or ask your AI agent to make one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(projects.take(10), key = { it.id }) { p ->
+                    Column(Modifier.width(132.dp).clip(RoundedCornerShape(12.dp)).clickable { open(p) }) {
+                        Thumb(p, size = 132.dp)
+                        Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        Text(kindOf(p), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item { SectionHeader("Library", "See all") { seeAll(2) } }
+        item {
+            if (assets.isEmpty()) Text("Images, videos and audio you import or send from Drawing collect here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(assets, key = { it.id }) { AssetTile(it, Modifier.width(88.dp)) } }
+        }
+    }
+}
+
+@Composable
+private fun StartCard(icon: ImageVector, title: String, subtitle: String, strong: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(onClick = onClick, modifier = modifier.height(156.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(
+        containerColor = if (strong) colors.primary else colors.surfaceContainerHighest,
+        contentColor = if (strong) colors.onPrimary else colors.onSurface,
+    )) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Icon(icon, null, Modifier.size(32.dp))
+            Spacer(Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).alpha(0.75f))
+                Icon(MuseIcons.Add, "New $title")
+            }
+        }
+    }
+}
+
+private val FILTERS = listOf("All", "Drawings", "Designs", "Videos")
+
+@Composable
+private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Composable (Project) -> Unit, open: (Project) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf("All") }
+    val shown = projects.filter {
+        when (filter) { "Drawings" -> it is DrawingProject; "Designs" -> it is DesignProject; "Videos" -> it is VideoProject; else -> true }
+    }
+    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FILTERS.forEach { f -> FilterChip(filter == f, { filter = f }, label = { Text(f) }) }
+            }
+        }
+        if (shown.isEmpty()) item { Text("Nothing here yet. Tap + to create one.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(shown, key = { it.id }) { p ->
+            Card(onClick = { open(p) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Thumb(p, size = 64.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${kindOf(p)} · ${detailsOf(p)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    menu(p)
+                }
+            }
+        }
+    }
+}
+
+private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio")
+
+@Composable
+private fun LibraryTab(modifier: Modifier, tick: Long) {
+    val ctx = LocalContext.current
+    val app = ctx.museApp
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    val assets = remember(tick, filter) { app.muse.assets.list().filter { filter == null || it.type == filter }.reversed() }
+    val (importing, import) = rememberImporter { ctx.toast("Added ${it.name}") }
+    LazyVerticalGrid(GridCells.Adaptive(104.dp), modifier, contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ASSET_FILTERS.forEach { (label, type) -> FilterChip(filter == type, { filter = type }, label = { Text(label) }) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${assets.size} item(s)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    if (importing) CircularProgressIndicator(Modifier.size(24.dp))
+                    else FilledTonalButton({ import(if (filter == "audio") AssetKind.AUDIO else AssetKind.CLIP) }) { Icon(MuseIcons.Add, null); Text("Import from phone") }
+                }
+            }
+        }
+        if (assets.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("Nothing here yet. Import from your phone, or send artwork from Drawing (⋮ → Send artwork to Asset Library).", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        gridItems(assets, key = { it.id }) { AssetTile(it) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkspaceCard(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
-    ElevatedCard(onClick = onClick, modifier = modifier.heightIn(min = 132.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(4.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            Text("New +", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+private fun CreateSheet(onDismiss: () -> Unit, pick: (String) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Create", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
+            listOf(
+                Triple("drawing", MuseIcons.Brush, "Drawing" to "A blank canvas with layers, brushes and rulers"),
+                Triple("design", MuseIcons.Palette, "Poster or image" to "Posters, thumbnails and social posts, from blank or a template"),
+                Triple("video", MuseIcons.Movie, "Short video" to "Reels and stories with text, stickers and music"),
+            ).forEach { (kind, icon, text) ->
+                Card(onClick = { pick(kind) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary)
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(text.first, style = MaterialTheme.typography.titleMedium)
+                            Text(text.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -175,8 +345,8 @@ private fun WorkspaceCard(title: String, subtitle: String, modifier: Modifier, o
 @Composable
 private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (kind: String, name: String, preset: String?, w: Int?, h: Int?, template: String?) -> Unit) {
     var chosen by remember { mutableStateOf(kind) }
-    var name by remember { mutableStateOf(if (kind == "drawing") "Untitled drawing" else "Untitled design") }
-    var preset by remember { mutableStateOf<String?>(if (kind == "drawing") null else "4:5") }
+    var name by remember { mutableStateOf(when (kind) { "drawing" -> "Untitled drawing"; "video" -> "Untitled video"; else -> "Untitled design" }) }
+    var preset by remember { mutableStateOf<String?>(when (kind) { "drawing" -> null; "video" -> "9:16"; else -> "4:5" }) }
     var w by remember { mutableStateOf("2048") }
     var h by remember { mutableStateOf("2048") }
     var template by remember { mutableStateOf<String?>(null) }

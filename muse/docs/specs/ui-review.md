@@ -58,3 +58,17 @@ Not yet:
 - Drag-to-reorder layers.
 - Size preview bubble.
 - Floating bottom bar.
+
+## Round 4: app-like shell and neutral theme (user feedback + mockup)
+
+- **Theme:** neutral black (dark) and white (light) colour schemes, replacing the dynamic/blue ones, so the artwork carries the colour.
+- **Home:** a real home page with a bottom navigation bar (Home, Projects, Create +, Library, AI).
+  - Large Drawing and Studio start cards.
+  - An AI assistant card with a status dot (off/waiting/connected), whether the agent can edit, and its last action.
+  - Recent projects and Library rows with thumbnails.
+- **Projects:** a tab with type filters and thumbnail cards.
+- **Library:** a tab with a filterable grid and phone import.
+- **Create:** a sheet with Drawing / Poster / Short video.
+- **Drawing:** an Ibis-style tool rail on the left; size/opacity sliders on the right; a bottom strip with colours and the current layer.
+- **Studio and Video:** icon+label toolbars.
+- Gemini image generation has no free-tier quota on this key, so no generated mockups were used.

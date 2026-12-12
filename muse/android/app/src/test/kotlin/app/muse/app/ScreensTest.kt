@@ -30,13 +30,14 @@ class ScreensTest {
         rule.onNodeWithText("No projects yet", substring = true).assertExists()
         f.poster()
         rule.onNodeWithText("Night Show poster").assertExists()
-        rule.onNodeWithText("Studio · 1080×1350 · 3 layer(s)").assertExists()
+        rule.onNodeWithText("Projects").performClick()
+        rule.onNodeWithText("Design · 1080×1350 · 3 layer(s)").assertExists()
     }
 
     @Test fun studioShowsTheAgentPosterAndEditsTheSelection() {
         val pid = f.poster()
         show { StudioScreen(pid, back = {}) }
-        rule.onNodeWithText("+ Rectangle").performClick()
+        rule.onNodeWithText("Rectangle").performClick()
         rule.onNodeWithText("Bigger").performClick()
         rule.onNodeWithText("Forward").assertIsNotEnabled() // the new shape is on top
         val shape = (app.muse.project(pid) as DesignProject).layers.last() as ShapeLayer

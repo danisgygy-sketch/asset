@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.muse.app.museApp
 import app.muse.core.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -91,12 +93,12 @@ fun StudioScreen(id: String, back: () -> Unit) {
     val wide = isWide()
     val tools: @Composable ColumnScope.() -> Unit = {
                     if (selected == null) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AssistChip({ addingText = true }, { Text("+ Text") })
-                            AssistChip({ ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "rect")?.let { selectedId = it.str("layerId") } }, { Text("+ Rectangle") })
-                            AssistChip({ ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "ellipse")?.let { selectedId = it.str("layerId") } }, { Text("+ Ellipse") })
-                            AssistChip({ showImages = true }, { Text("+ Image") })
-                            AssistChip({ showBackground = true }, { Text("Background") })
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
+                            ToolItem(MuseIcons.TextFields, "Text") { addingText = true }
+                            ToolItem(MuseIcons.CropSquare, "Rectangle") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "rect")?.let { selectedId = it.str("layerId") } }
+                            ToolItem(MuseIcons.RadioButtonUnchecked, "Ellipse") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "ellipse")?.let { selectedId = it.str("layerId") } }
+                            ToolItem(MuseIcons.Image, "Image") { showImages = true }
+                            ToolItem(MuseIcons.FormatColorFill, "Background") { showBackground = true }
                         }
                         Text("Tap a layer to select it, drag to move it, pinch to resize and turn it.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
@@ -104,18 +106,18 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             Text(selected.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             TextButton(onClick = { selectedId = null }) { Text("Done") }
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (selected is TextLayer) AssistChip({ editText = selected }, { Text("Edit text") })
-                            AssistChip({ grow(selected, 1 / 1.1f).let { update(*it) } }, { Text("Smaller") })
-                            AssistChip({ grow(selected, 1.1f).let { update(*it) } }, { Text("Bigger") })
-                            AssistChip({ update("rotation" to selected.rotation - 15) }, { Text("Rotate −15°") })
-                            AssistChip({ update("rotation" to selected.rotation + 15) }, { Text("Rotate +15°") })
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            if (selected is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { editText = selected }
+                            ToolItem(MuseIcons.ZoomOut, "Smaller") { grow(selected, 1 / 1.1f).let { update(*it) } }
+                            ToolItem(MuseIcons.ZoomIn, "Bigger") { grow(selected, 1.1f).let { update(*it) } }
+                            ToolItem(MuseIcons.RotateLeft, "−15°") { update("rotation" to selected.rotation - 15) }
+                            ToolItem(MuseIcons.RotateRight, "+15°") { update("rotation" to selected.rotation + 15) }
                             val index = project.layers.indexOf(selected)
-                            AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }, { Text("Forward") }, enabled = index < project.layers.size - 1)
-                            AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }, { Text("Backward") }, enabled = index > 0)
-                            AssistChip({ update("blend" to BLENDS.next(selected.blend)) }, { Text("Blend: ${selected.blend}") })
-                            AssistChip({ ctx.run("studio_duplicate_layer", "projectId" to id, "layerId" to selected.id)?.let { selectedId = it.str("layerId") } }, { Text("Duplicate") })
-                            AssistChip({ ctx.run("studio_delete_layer", "projectId" to id, "layerId" to selected.id); selectedId = null }, { Text("Delete") })
+                            ToolItem(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }
+                            ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
+                            ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
+                            ToolItem(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layer", "projectId" to id, "layerId" to selected.id)?.let { selectedId = it.str("layerId") } }
+                            ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to id, "layerId" to selected.id); selectedId = null }
                         }
                         when (selected) {
                             is TextLayer -> {
@@ -139,8 +141,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                 selected.gradient?.let { g -> ColorRow(g, { update("gradient" to it) }) }
                             }
                             is ImageLayer -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AssistChip({ showCrop = true }, { Text(if (selected.crop == null) "Crop" else "Crop (on)") })
-                                AssistChip({ showAdjust = true }, { Text(if (selected.adjust == null) "Adjust" else "Adjust (on)") })
+                                ToolItem(MuseIcons.Crop, if (selected.crop == null) "Crop" else "Crop (on)") { showCrop = true }
+                                ToolItem(MuseIcons.Tune, if (selected.adjust == null) "Adjust" else "Adjust (on)") { showAdjust = true }
                             }
                         }
                         var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
@@ -185,7 +187,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         val currentPinch by rememberUpdatedState(pinch)
 
         Canvas(
-            Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A2B2F)).clipToBounds().onSizeChanged { box = it }
+            Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceDim).clipToBounds().onSizeChanged { box = it }
                 .pointerInput(id) { detectTapGestures { selectedId = hitTest(current, toDoc(it))?.id } }
                 .pointerInput(id) {
                     // one finger drags a layer (with snapping); two fingers scale and rotate the selected one
@@ -372,15 +374,14 @@ enum class AssetKind(val types: Set<String>, val title: String) {
     IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), AUDIO(setOf("audio"), "Audio")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Import from the phone: returns whether an import is running and a launcher for [AssetKind]. */
 @Composable
-fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun rememberImporter(onImported: (Asset) -> Unit): Pair<Boolean, (AssetKind) -> Unit> {
     val ctx = LocalContext.current
     val app = ctx.museApp
-    val tick = rememberTick()
-    val assets = remember(tick, kind) { app.muse.assets.list().filter { it.type in kind.types }.reversed() }
     var importing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onImported)
     val onUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             importing = true
@@ -388,26 +389,50 @@ fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, o
                 // videos can be large: copy off the main thread
                 val r = withContext(Dispatchers.IO) { runCatching { importAsset(ctx, uri) } }
                 importing = false
-                r.onSuccess { a ->
-                    app.changes.update { it + 1 }
-                    if (a.type in kind.types) onPick(a.id) else ctx.toast("That is ${a.type}; pick ${kind.title.lowercase()}.")
-                }.onFailure { ctx.toast("Import failed: ${it.message}") }
+                r.onSuccess { a -> app.changes.update { it + 1 }; done(a) }.onFailure { ctx.toast("Import failed: ${it.message}") }
             }
         }
     }
     val visual = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), onUri)
     val audio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onUri)
+    return importing to { kind ->
+        when (kind) {
+            AssetKind.IMAGE -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            AssetKind.CLIP -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            AssetKind.AUDIO -> audio.launch("audio/*")
+        }
+    }
+}
+
+/** One asset as a square preview with its name below. */
+@Composable
+fun AssetTile(a: Asset, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val app = LocalContext.current.museApp
+    Column(modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
+        val bmp = remember(a.id) { if (a.type == "audio") null else app.renderer.frame(a.id, 0)?.asImageBitmap() }
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            if (bmp != null) Image(bmp, a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(MuseIcons.MusicNote, a.name, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        val sub = a.durationMs?.let { formatMs(it) } ?: if (a.sourceProjectId != null) "from Drawing" else a.type
+        Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.museApp
+    val tick = rememberTick()
+    val assets = remember(tick, kind) { app.muse.assets.list().filter { it.type in kind.types }.reversed() }
+    val (importing, import) = rememberImporter { a -> if (a.type in kind.types) onPick(a.id) else ctx.toast("That is ${a.type}; pick ${kind.title.lowercase()}.") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Asset Library · ${kind.title}", style = MaterialTheme.typography.titleMedium)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(enabled = !importing, onClick = {
-                    when (kind) {
-                        AssetKind.IMAGE -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        AssetKind.CLIP -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        AssetKind.AUDIO -> audio.launch("audio/*")
-                    }
-                }) { Text("Import from phone") }
+                Button(enabled = !importing, onClick = { import(kind) }) { Text("Import from phone") }
                 if (importing) CircularProgressIndicator(Modifier.size(24.dp))
             }
             if (assets.isEmpty()) Text(
@@ -415,18 +440,7 @@ fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, o
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(assets, key = { it.id }) { a ->
-                    Column(Modifier.width(104.dp).clickable { onPick(a.id) }) {
-                        val bmp = remember(a.id) { if (a.type == "audio") null else app.renderer.frame(a.id, 0)?.asImageBitmap() }
-                        Box(Modifier.size(104.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                            if (bmp != null) Image(bmp, a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                            else Text(if (a.type == "audio") "♪" else "?", style = MaterialTheme.typography.headlineMedium)
-                        }
-                        Text(a.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val sub = a.durationMs?.let { formatMs(it) } ?: if (a.sourceProjectId != null) "from Drawing" else null
-                        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                items(assets, key = { it.id }) { a -> AssetTile(a, Modifier.width(104.dp)) { onPick(a.id) } }
             }
         }
     }

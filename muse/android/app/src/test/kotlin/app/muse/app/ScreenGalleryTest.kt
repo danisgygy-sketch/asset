@@ -52,7 +52,7 @@ class ScreenGalleryTest {
         }
 
         shot("01-home-empty")
-        dialogShot("02-new-design-dialog") { rule.onAllNodes(androidx.compose.ui.test.hasText("New +"))[1].performClick() }
+        dialogShot("02-new-design-dialog") { tap("Studio") }
 
         // before any project exists, so the activity list holds no clock times or random ids
         show { AgentScreen(back = {}) }
@@ -61,6 +61,12 @@ class ScreenGalleryTest {
         val poster = f.poster(); val drawing = f.drawing(); val video = f.video()
         show { HomeScreen(open = {}) }
         shot("03-home-projects")
+        tap("Projects")
+        shot("19-projects-tab")
+        tap("Library")
+        shot("20-library-tab")
+        tap("Create")
+        shot("21-create-sheet")
 
         show { DrawingScreen(drawing, back = {}) }
         shot("04-drawing")
@@ -72,16 +78,15 @@ class ScreenGalleryTest {
         rule.onNodeWithContentDescription("Ruler: straight").performClick()
         shot("18-drawing-brush-ruler")
         show { DrawingScreen(drawing, back = {}) }
-        rule.onNodeWithContentDescription("Colour").performClick()
         rule.onNodeWithContentDescription("Custom color").performClick()
         shot("17-color-picker")
 
         show { StudioScreen(poster, back = {}) }
         shot("06-studio")
-        tap("+ Rectangle")
+        tap("Rectangle")
         shot("07-studio-shape")
         tap("Done")
-        tap("+ Image")
+        tap("Image")
         shot("08-asset-picker")
         rule.onAllNodes(androidx.compose.ui.test.hasText("Character"))[0].performClick()
         shot("09-studio-image")
@@ -89,7 +94,7 @@ class ScreenGalleryTest {
         shot("10-crop-sheet")
 
         show { StudioScreen(poster, back = {}) }
-        dialogShot("11-add-text-dialog") { tap("+ Text") }
+        dialogShot("11-add-text-dialog") { tap("Text") }
 
         show { StudioScreen(f.call("studio_create_from_template", "templateId" to "event-poster").str("projectId"), back = {}) }
         shot("16-template-poster")
