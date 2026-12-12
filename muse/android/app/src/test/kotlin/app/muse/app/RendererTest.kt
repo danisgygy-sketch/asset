@@ -116,4 +116,32 @@ class RendererTest {
         assertEquals(0x0000FF, b.rgb(50, 100))  // second clip
         assertEquals(0x0000FF, r.bitmap(p, 200, timeMs = 5000).rgb(50, 100)) // past the end holds the last frame
     }
+
+    @Test fun drawingCacheMatchesAFullRenderAndOnlyDrawsNewStrokes() {
+        var n = 0
+        fun stroke(x: Float, color: String, erase: Boolean = false) = Stroke("s${n++}", listOf(x, 10f, 1f, x, 90f, 0.5f), color, 12f, 0.8f, erase)
+        var p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(
+            DrawingLayer("a", "a", strokes = listOf(stroke(20f, "#FF0000FF"))),
+            DrawingLayer("b", "b", opacity = 0.6f, strokes = listOf(stroke(50f, "#FFFF0000"))),
+            DrawingLayer("c", "c", strokes = listOf(stroke(80f, "#FF00FF00"))),
+        ))
+        val cache = DrawingCache(r, 100)
+        fun check(label: String) {
+            val got = cache.render(p, "b"); val want = r.bitmap(p, 100)
+            for (x in 0 until 100) for (y in 0 until 100) {
+                val (g, w) = got.getPixel(x, y) to want.getPixel(x, y)
+                val d = listOf(Color.alpha(g) - Color.alpha(w), Color.red(g) - Color.red(w), Color.green(g) - Color.green(w), Color.blue(g) - Color.blue(w)).maxOf { kotlin.math.abs(it) }
+                assertTrue("$label: pixel $x,$y differs by $d", d <= 1) // allow 1/255 rounding between saveLayer and bitmap alpha
+            }
+        }
+        fun withB(f: (DrawingLayer) -> DrawingLayer) { p = p.copy(layers = p.layers.map { if (it.id == "b") f(it) else it }) }
+        check("first render")
+        val before = cache.strokesDrawn
+        withB { it.copy(strokes = it.strokes + stroke(55f, "#FF000000")) }; check("append")
+        withB { it.copy(strokes = it.strokes + stroke(50f, "#FF000000", erase = true)) }; check("append eraser")
+        assertEquals(before + 2, cache.strokesDrawn)
+        withB { it.copy(strokes = it.strokes.dropLast(1)) }; check("undo")
+        withB { it.copy(visible = false) }; check("hide")
+        p = p.copy(layers = p.layers.map { if (it.id == "c") it.copy(strokes = emptyList()) else it }); check("other layer changed")
+    }
 }

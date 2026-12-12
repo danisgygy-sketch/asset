@@ -91,6 +91,7 @@ class AgentServer(
             } catch (_: Exception) {
                 // client went away or sent an oversized line: just drop the connection
             } finally {
+                muse.endTransaction(agentActor(session)) // an agent that drops mid-task leaves an undoable whole
                 clients -= sock
                 onConnectionsChanged(clients.size)
             }

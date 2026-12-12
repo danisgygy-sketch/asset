@@ -40,7 +40,9 @@ class Muse(
     internal val newId: () -> String = { UUID.randomUUID().toString().replace("-", "").take(12) },
     internal val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private class Entry(val projectId: String, val tool: String, val actor: String, val before: Project?, val after: Project?)
+    /** [tx] groups an agent's changes made between begin and end of a transaction. */
+    private class Entry(val projectId: String, val tool: String, val actor: String, val before: Project?, val after: Project?, val tx: Tx?)
+    internal class Tx(val label: String)
 
     inner class Ctx(val actor: String) {
         val changed = LinkedHashSet<String>()
@@ -55,6 +57,7 @@ class Muse(
     private val log = ArrayDeque<LogEntry>()
     private var seq = 0L
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    private val openTx = HashMap<String, Tx>()
 
     val tools: List<Tool> = buildTools()
     private val toolMap = tools.associateBy { it.name }
@@ -129,7 +132,7 @@ class Muse(
     internal fun commit(ctx: Ctx, tool: String, before: Project?, after: Project?) {
         val id = (after ?: before ?: error("nothing to commit")).id
         apply(id, after)
-        history += Entry(id, tool, ctx.actor, before, after)
+        history += Entry(id, tool, ctx.actor, before, after, openTx[ctx.actor])
         if (history.size > MAX_HISTORY) history.removeAt(0)
         redoStack.removeAll { it.projectId == id }
         ctx.changed += id
@@ -155,13 +158,30 @@ class Muse(
         ctx.projectId = projectId
     }
 
-    /** Reverts the newest change made by any agent, unless someone changed that project since. */
+    internal fun beginTransaction(actor: String, label: String) {
+        if (!actor.isAgent) fail("Only agents use transactions; the user undoes with projects_undo.")
+        if (actor in openTx) fail("A transaction is already open; end it with projects_end_agent_transaction first.")
+        openTx[actor] = Tx(label)
+    }
+
+    /** Returns false when none was open. */
+    fun endTransaction(actor: String): Boolean = synchronized(lock) { openTx.remove(actor) != null }
+
+    /**
+     * Reverts the newest agent change, or its whole transaction (newest first), unless someone else
+     * changed a touched project since.
+     */
     internal fun undoAgent(ctx: Ctx): String {
-        val e = history.lastOrNull { it.actor.isAgent } ?: fail("There is no agent change to undo.")
-        if (history.last { it.projectId == e.projectId } !== e)
-            fail("Project '${e.projectId}' was changed after the agent's last edit. Undo those newer changes first with projects_undo.")
-        revert(ctx, e)
-        return "${e.tool} on ${e.projectId} by ${e.actor}"
+        val last = history.lastOrNull { it.actor.isAgent } ?: fail("There is no agent change to undo.")
+        val group = if (last.tx == null) listOf(last) else history.filter { it.tx === last.tx }
+        for (pid in group.map { it.projectId }.toSet()) {
+            val since = history.indexOfFirst { it.projectId == pid && it in group }
+            if (history.drop(since).any { it.projectId == pid && it !in group })
+                fail("Project '$pid' was changed after the agent's edit. Undo those newer changes first with projects_undo.")
+        }
+        group.asReversed().forEach { revert(ctx, it) }
+        openTx.entries.removeIf { it.value === last.tx } // undoing an open transaction closes it
+        return if (last.tx == null) "${last.tool} on ${last.projectId} by ${last.actor}" else "'${last.tx.label}' (${group.size} change(s)) by ${last.actor}"
     }
 
     private fun revert(ctx: Ctx, e: Entry) {

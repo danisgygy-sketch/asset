@@ -296,4 +296,33 @@ class MuseTest {
         val longClip = m.assets.add("long", "long", byteArrayOf(0), "video/mp4", 100, 100, null, 0, durationMs = Limits.MAX_VIDEO_MS)
         assertTrue("at most 10 minutes" in m.err("studio_add_video_clip", "projectId" to pid, "assetId" to longClip.id))
     }
+
+    @Test fun `an agent transaction is undone as a whole, and only if nobody edited since`() {
+        val m = muse()
+        val other = agentActor("s2")
+        val poster = m.ok("studio_create_design_project", "name" to "Old", "preset" to "1:1").s("projectId")
+        assertTrue("Only agents" in m.err("projects_begin_agent_transaction", "label" to "x"))
+        m.ok("projects_begin_agent_transaction", "label" to "Night show", actor = agent)
+        assertTrue("already open" in m.err("projects_begin_agent_transaction", "label" to "y", actor = agent))
+        val art = m.ok("drawing_create_document", "name" to "Art", "width" to 100, "height" to 100, actor = agent).s("projectId")
+        m.ok("studio_add_text_layer", "projectId" to poster, "text" to "A", actor = agent)
+        m.ok("projects_rename", "projectId" to poster, "name" to "New", actor = agent)
+        m.ok("studio_add_text_layer", "projectId" to poster, "text" to "lone", actor = other) // another agent, outside the transaction
+        m.ok("projects_end_agent_transaction", actor = agent)
+        assertTrue("No transaction" in m.err("projects_end_agent_transaction", actor = agent))
+
+        // the newest agent change is the lone one from s2: undone alone
+        assertTrue("studio_add_text_layer" in m.ok("projects_undo_last_agent_transaction").jsonObject["undone"]!!.jsonPrimitive.content)
+        // a user edit after the transaction blocks it, and nothing changes
+        m.ok("studio_set_background", "projectId" to poster, "background" to "#000000")
+        assertTrue("changed after" in m.err("projects_undo_last_agent_transaction"))
+        assertNotNull(m.project(art))
+        m.ok("projects_undo", "projectId" to poster)
+        val r = m.ok("projects_undo_last_agent_transaction").jsonObject["undone"]!!.jsonPrimitive.content
+        assertTrue("'Night show' (3 change(s))" in r, r)
+        assertNull(m.project(art))
+        assertEquals("Old", m.project(poster)!!.name)
+        assertEquals(0, (m.project(poster) as DesignProject).layers.size)
+        assertFalse(m.canUndoAgent())
+    }
 }

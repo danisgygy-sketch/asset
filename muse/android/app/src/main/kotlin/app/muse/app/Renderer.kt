@@ -119,9 +119,14 @@ class Renderer(private val assets: AssetStore) {
     private fun drawLayer(c: Canvas, l: DrawingLayer) {
         // an offscreen layer so the eraser only removes pixels of this layer
         val save = c.saveLayerAlpha(null, (l.opacity * 255).roundToInt())
+        drawLayerContent(c, l)
+        c.restoreToCount(save)
+    }
+
+    /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own. */
+    internal fun drawLayerContent(c: Canvas, l: DrawingLayer) {
         l.image?.let { im -> image(im.assetId)?.let { c.drawBitmap(it, null, RectF(im.x, im.y, im.x + im.width, im.y + im.height), Paint(Paint.FILTER_BITMAP_FLAG)) } }
         l.strokes.forEach { drawStroke(c, it) }
-        c.restoreToCount(save)
     }
 
     fun strokePaint(color: String, opacity: Float, erase: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -134,7 +139,7 @@ class Renderer(private val assets: AssetStore) {
         if (erase) { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT); this.color = android.graphics.Color.BLACK; alpha = (255 * opacity).roundToInt() }
     }
 
-    private fun drawStroke(c: Canvas, s: Stroke) {
+    internal fun drawStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
         if (n == 0) return
@@ -207,5 +212,61 @@ class Renderer(private val assets: AssetStore) {
         }
         val align = when (l.align) { "center" -> Layout.Alignment.ALIGN_CENTER; "end" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
         return StaticLayout.Builder.obtain(l.text, 0, l.text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).setLineSpacing(0f, l.lineSpacing).build()
+    }
+}
+
+/**
+ * Renders a drawing while it is being painted: the layers below the active one, the active layer and the
+ * layers above are kept as three rasters, so a new stroke costs one stroke, not the whole painting.
+ * Anything other than strokes appended to the active layer rebuilds what changed.
+ */
+class DrawingCache(private val r: Renderer, private val maxSize: Int) {
+    private var below: Bitmap? = null
+    private var active: Bitmap? = null
+    private var above: Bitmap? = null
+    private var others: List<DrawingLayer> = emptyList()
+    private var frame: List<Any> = emptyList()
+    private var activeLayer: DrawingLayer? = null
+    /** Strokes rasterized so far; tests use it to prove appends are incremental. */
+    var strokesDrawn = 0; private set
+
+    fun render(p: DrawingProject, activeId: String): Bitmap {
+        val i = p.layers.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: p.layers.lastIndex
+        val l = p.layers[i]
+        val s = minOf(1f, maxSize.toFloat() / maxOf(p.width, p.height))
+        val (w, h) = maxOf(1, (p.width * s).roundToInt()) to maxOf(1, (p.height * s).roundToInt())
+        fun canvas(b: Bitmap) = Canvas(b).apply { scale(s, s) }
+        fun blank() = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+
+        val newFrame = listOf(p.id, p.width, p.height, p.background, l.id, i, maxSize)
+        val sameOthers = newFrame == frame && others.size == p.layers.size - 1 &&
+            p.layers.filterIndexed { j, _ -> j != i }.withIndex().all { (j, o) -> o === others[j] }
+        if (!sameOthers) {
+            below = blank().also { b -> canvas(b).let { c -> r.draw(c, p.copy(layers = p.layers.take(i))) } }
+            above = blank().also { b -> canvas(b).let { c -> r.draw(c, p.copy(background = "#00000000", layers = p.layers.drop(i + 1))) } }
+            others = p.layers.filterIndexed { j, _ -> j != i }
+            frame = newFrame
+            activeLayer = null
+        }
+
+        val old = activeLayer
+        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size &&
+            old.strokes.indices.all { l.strokes[it] === old.strokes[it] }
+        if (appended) {
+            val c = canvas(active!!)
+            l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it); strokesDrawn++ }
+        } else if (old !== l) {
+            active = blank().also { r.drawLayerContent(canvas(it), l) }
+            strokesDrawn += l.strokes.size
+        }
+        activeLayer = l
+
+        val out = blank()
+        Canvas(out).apply {
+            drawBitmap(below!!, 0f, 0f, null)
+            if (l.visible) drawBitmap(active!!, 0f, 0f, Paint().apply { alpha = (l.opacity * 255).roundToInt() })
+            drawBitmap(above!!, 0f, 0f, null)
+        }
+        return out
     }
 }

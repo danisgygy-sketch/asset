@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.muse.app.DrawingCache
 import app.muse.app.Renderer
 import app.muse.app.museApp
 import app.muse.core.DrawingProject
@@ -62,8 +63,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
-    // shortcut: re-renders every stroke after each change; add per-layer raster caches when big paintings feel slow
-    val bitmap = remember(project) { app.renderer.bitmap(project, 2048).asImageBitmap() }
+    val cache = remember(id) { DrawingCache(app.renderer, 2048) }
+    val bitmap = remember(project, layerId) { cache.render(project, layerId).asImageBitmap() }
     // in Move mode the active layer is drawn separately so it can follow the finger before the change is committed
     val split = remember(project, layerId, moving) { if (moving) splitAt(app.renderer, project, layerId) else null }
 

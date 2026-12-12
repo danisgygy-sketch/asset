@@ -236,7 +236,15 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("projects_redo", "Redo the newest undone change to a project.", false, objectSchema(projectId, required = listOf("projectId"))) { a ->
         muse.redo(this, a.str("projectId")); buildJsonObject { put("redone", true) }
     },
-    Tool("projects_undo_last_agent_transaction", "Undo the newest change made by an AI agent (one tool call). Refused if the user edited that project afterwards.", false,
+    Tool("projects_begin_agent_transaction", "Group your next changes so the user can undo the whole task in one step. Call before a multi-step task (e.g. building a poster); end it with projects_end_agent_transaction.", false,
+        objectSchema("label" to sStr("Short description the user will see, e.g. 'Night show poster'."), required = listOf("label"))) { a ->
+        muse.beginTransaction(actor, a.name("label")); buildJsonObject { put("open", true) }
+    },
+    Tool("projects_end_agent_transaction", "Close the transaction opened with projects_begin_agent_transaction.", false, objectSchema()) {
+        if (!muse.endTransaction(actor)) fail("No transaction is open.")
+        buildJsonObject { put("open", false) }
+    },
+    Tool("projects_undo_last_agent_transaction", "Undo the newest AI agent change: its whole transaction if it was made inside one, otherwise that one tool call. Refused if the user edited a touched project afterwards.", false,
         objectSchema()) {
         val undone = muse.undoAgent(this)
         buildJsonObject { put("undone", undone) }
