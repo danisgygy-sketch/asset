@@ -1,0 +1,11 @@
+{
+  "name": "muse-bridge",
+  "version": "0.1.0",
+  "description": "MCP server that lets AI clients (Claude Code, etc.) drive the Muse Android app over a paired loopback socket",
+  "type": "module",
+  "bin": { "muse-bridge": "bin/muse-bridge.js" },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/bridge.test.js" },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2" },
+  "license": "MIT"
+}
