@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -65,6 +66,9 @@ class ScreenGalleryTest {
         shot("04-drawing")
         tap("Layers")
         shot("05-drawing-layers")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Custom color").performClick()
+        shot("17-color-picker")
 
         show { StudioScreen(poster, back = {}) }
         shot("06-studio")

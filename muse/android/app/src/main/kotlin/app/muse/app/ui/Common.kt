@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.Alignment
+import kotlin.math.roundToInt
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +84,7 @@ val PALETTE = listOf(
 @Composable
 fun ColorRow(selected: String?, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+        item { CustomColor(selected, onPick) } // first, so it is never scrolled out of sight
         items(PALETTE) { (hex, name) ->
             val isSel = hex.equals(selected, ignoreCase = true)
             Box(
@@ -90,6 +96,41 @@ fun ColorRow(selected: String?, onPick: (String) -> Unit, modifier: Modifier = M
                     .clickable { onPick(hex) }
                     .semantics { contentDescription = name; this.selected = isSel }
             )
+        }
+    }
+}
+
+/** The first swatch in a [ColorRow]: shows a picked custom color and opens the HSV picker. */
+@Composable
+private fun CustomColor(selected: String?, onPick: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val custom = selected?.takeIf { s -> PALETTE.none { it.first.equals(s, ignoreCase = true) } }
+    Box(
+        Modifier.size(40.dp).clip(CircleShape)
+            .background(custom?.let { Color(colorToArgb(it)) } ?: MaterialTheme.colorScheme.surfaceVariant)
+            .border(if (custom != null) 3.dp else 1.dp, if (custom != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+            .clickable { picking = true }
+            .semantics { contentDescription = "Custom color" },
+        contentAlignment = Alignment.Center,
+    ) { if (custom == null) Text("+", style = MaterialTheme.typography.titleMedium) }
+    if (picking) ColorPickerSheet(selected, onDismiss = { picking = false }, onPick = onPick)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ColorPickerSheet(initial: String?, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(colorToArgb(initial ?: "#FF000000"), it) }.toList().toMutableStateList() }
+    val hex = "#%08X".format(android.graphics.Color.HSVToColor(hsv.toFloatArray()))
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(Color(colorToArgb(hex))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                Text(hex.drop(3), style = MaterialTheme.typography.titleMedium) // RRGGBB; alpha is always opaque here
+            }
+            LabeledSlider("Hue ${hsv[0].roundToInt()}°", hsv[0], 0f..360f) { hsv[0] = it }
+            LabeledSlider("Saturation ${(hsv[1] * 100).roundToInt()}%", hsv[1], 0f..1f) { hsv[1] = it }
+            LabeledSlider("Brightness ${(hsv[2] * 100).roundToInt()}%", hsv[2], 0f..1f) { hsv[2] = it }
+            Row { Spacer(Modifier.weight(1f)); Button(onClick = { onPick(hex); onDismiss() }) { Text("Use color") } }
         }
     }
 }

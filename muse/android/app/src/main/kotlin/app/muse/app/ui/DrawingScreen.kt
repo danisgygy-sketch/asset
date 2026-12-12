@@ -1,5 +1,7 @@
 package app.muse.app.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ import app.muse.app.Renderer
 import app.muse.app.museApp
 import app.muse.core.DrawingProject
 import app.muse.core.colorToArgb
+import app.muse.core.smooth
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.min
@@ -59,6 +62,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var size by remember { mutableFloatStateOf(12f) }
     var opacity by remember { mutableFloatStateOf(1f) }
     var erase by remember { mutableStateOf(false) }
+    var brush by remember { mutableStateOf("round") }
+    var steady by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -121,6 +126,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
                         }
                     } else {
+                        if (!erase) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("round" to "Round", "pencil" to "Pencil", "marker" to "Marker", "airbrush" to "Airbrush").forEach { (b, label) ->
+                                FilterChip(brush == b, { brush = b }, label = { Text(label) })
+                            }
+                            // steadies shaky lines by averaging neighbouring points
+                            AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
+                        }
                         ColorRow(color, { color = it; erase = false })
                         LabeledSlider("Size ${size.roundToInt()} px", size, 1f..200f) { size = it }
                         LabeledSlider("Opacity ${(opacity * 100).roundToInt()}%", opacity, 0.05f..1f) { opacity = it }
@@ -129,16 +141,19 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             }
         },
     ) { pad ->
-        DrawingCanvas(project, bitmap, split, Modifier.padding(pad).fillMaxSize(), color, size, opacity, erase,
+        DrawingCanvas(project, bitmap, split, Modifier.padding(pad).fillMaxSize(), color, size, opacity, erase, steady,
             onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
-            val points = JsonArray(pts.chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
+            val points = JsonArray(smooth(pts, 3, steady).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
             ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase)
+                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush)
         }
     }
 
     if (showLayers) LayersSheet(project, layerId, { layerId = it }, onDismiss = { showLayers = false })
 }
+
+private val STEADY = listOf(0, 2, 4, 8)
+private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
 
 @Composable
 fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
@@ -167,7 +182,7 @@ private fun splitAt(r: Renderer, p: DrawingProject, layerId: String): Split {
 @Composable
 private fun DrawingCanvas(
     project: DrawingProject, bitmap: ImageBitmap, split: Split?, modifier: Modifier,
-    color: String, brush: Float, opacity: Float, erase: Boolean, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
+    color: String, brush: Float, opacity: Float, erase: Boolean, steady: Int, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
     val currentSplit by rememberUpdatedState(split)
@@ -234,7 +249,9 @@ private fun DrawingCanvas(
                 drawImage(split.above, dstSize = dst, filterQuality = FilterQuality.Medium)
             }
             if (live.isNotEmpty()) {
-                val path = Path().apply { moveTo(live[0].x, live[0].y); live.drop(1).forEach { lineTo(it.x, it.y) }; if (live.size == 1) lineTo(live[0].x + 0.01f, live[0].y) }
+                // shortcut: the live line is always round; the committed stroke shows the brush type
+                val l = smooth(live.flatMap { listOf(it.x, it.y) }, 2, steady).chunked(2)
+                val path = Path().apply { moveTo(l[0][0], l[0][1]); l.drop(1).forEach { lineTo(it[0], it[1]) }; if (l.size == 1) lineTo(l[0][0] + 0.01f, l[0][1]) }
                 val c = if (erase) Color(0x88888888) else Color(colorToArgb(color))
                 drawPath(path, c, alpha = if (erase) 1f else opacity, style = Stroke(width = brush, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }

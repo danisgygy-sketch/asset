@@ -78,7 +78,7 @@ class MuseTest {
         val lid = (m.project(pid) as DrawingProject).layers[0].id
         val before = m.project(pid)
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "color" to "blue"), "color")
-        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "brush" to 3), "Unknown argument")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "pen" to 3), "Unknown argument")
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid), "points")
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to "nope", "points" to pts(1f, 1f)), "No layer")
         val tooMany = JsonArray(List(Limits.MAX_POINTS + 1) { JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(1))) })
@@ -411,5 +411,20 @@ class MuseTest {
         assertEquals(VideoClip(clip, img.id, 0, 3000, adjust = Adjust(saturation = -1f), transition = "fade"), (m.project(vid) as VideoProject).clips[0])
         m.ok("studio_set_clip_look", "projectId" to vid, "clipId" to clip, "saturation" to 0)
         assertNull((m.project(vid) as VideoProject).clips[0].adjust) // back to neutral is stored as none
+    }
+
+    @Test fun `smoothing steadies the middle and keeps the ends and pressure`() {
+        val zigzag = listOf(0f, 0f, 1f, 10f, 10f, 0.5f, 20f, 0f, 1f, 30f, 10f, 1f, 40f, 0f, 1f)
+        val s = smooth(zigzag, 3, 1)
+        assertEquals(zigzag.take(3), s.take(3)); assertEquals(zigzag.takeLast(3), s.takeLast(3))
+        assertEquals(10f / 3, s[4], 1e-4f) // y of the 2nd point: (0 + 10 + 0) / 3
+        assertEquals(0.5f, s[5]) // pressure untouched
+        assertEquals(zigzag, smooth(zigzag, 3, 0))
+
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        m.ok("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(1f, 1f, 9f, 9f), "brush" to "airbrush")
+        assertEquals("airbrush", (m.project(d.s("projectId")) as DrawingProject).layers[0].strokes[0].brush)
+        assertTrue(m.err("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(1f, 1f), "brush" to "crayon").contains("must be one of"))
     }
 }

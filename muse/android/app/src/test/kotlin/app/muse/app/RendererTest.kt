@@ -186,4 +186,17 @@ class RendererTest {
         assertEquals(128.0, Color.red(r.bitmap(v, 10, timeMs = 800).getPixel(5, 5)).toDouble(), 3.0) // half way into the dip
         assertEquals(0x000000, r.bitmap(v, 10, timeMs = 1000).rgb(5, 5)) // the joint is black
     }
+
+    @Test fun eachBrushHasItsOwnLook() {
+        fun paint(brush: String) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",
+            strokes = listOf(Stroke("s", listOf(10f, 50f, 1f, 50f, 50f, 1f, 90f, 50f, 1f), "#FF000000", 20f, brush = brush))))), 100)
+        val round = paint("round"); val pencil = paint("pencil"); val marker = paint("marker"); val air = paint("airbrush")
+        assertEquals(0x000000, round.rgb(50, 50))
+        assertEquals(0xFFFFFF, round.rgb(99, 59))             // outside the round cap
+        assertEquals(77.0, Color.red(marker.getPixel(50, 50)).toDouble(), 4.0) // translucent ink
+        assertTrue(Color.red(marker.getPixel(99, 59)) < 255)   // square cap reaches the corner
+        assertTrue(Color.red(air.getPixel(50, 50)) > 0)        // soft, never fully dark
+        assertTrue(Color.red(air.getPixel(50, 64)) < 255)      // and spreads past the brush edge
+        assertTrue(!pencil.sameAs(round) && Color.red(pencil.getPixel(50, 50)) > 0)
+    }
 }

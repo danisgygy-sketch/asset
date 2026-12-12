@@ -61,6 +61,8 @@ data class Stroke(
     val size: Float,
     val opacity: Float = 1f,
     val erase: Boolean = false,
+    /** round, pencil, marker or airbrush; the eraser is always round. */
+    val brush: String = "round",
 )
 
 // ---------------------------------------------------------------- Creative Studio (design)

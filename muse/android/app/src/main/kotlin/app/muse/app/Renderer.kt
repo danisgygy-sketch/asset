@@ -2,10 +2,12 @@ package app.muse.app
 
 import android.graphics.Bitmap
 import android.graphics.BlendMode
+import android.graphics.BlurMaskFilter
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.DiscretePathEffect
 import android.graphics.LinearGradient
 import android.graphics.Rect
 import android.graphics.Shader
@@ -144,11 +146,20 @@ class Renderer(private val assets: AssetStore) {
         if (erase) { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT); this.color = android.graphics.Color.BLACK; alpha = (255 * opacity).roundToInt() }
     }
 
+    /** The look of each brush type; the same paint is used for every segment of a stroke. */
+    private fun Paint.brush(type: String, size: Float) {
+        when (type) {
+            "pencil" -> { alpha = alpha * 85 / 100; pathEffect = DiscretePathEffect(3f, maxOf(0.5f, size * 0.15f)) }
+            "marker" -> { alpha = alpha * 70 / 100; strokeCap = Paint.Cap.SQUARE; strokeJoin = Paint.Join.BEVEL }
+            "airbrush" -> { alpha = alpha * 60 / 100; maskFilter = BlurMaskFilter(maxOf(1f, size * 0.35f), BlurMaskFilter.Blur.NORMAL) }
+        }
+    }
+
     internal fun drawStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
         if (n == 0) return
-        val paint = strokePaint(s.color, s.opacity, s.erase)
+        val paint = strokePaint(s.color, s.opacity, s.erase).apply { if (!s.erase) brush(s.brush, s.size) }
         val uniform = (0 until n).all { pts[it * 3 + 2] == pts[2] }
         if (n == 1) { paint.strokeWidth = s.size * pts[2]; c.drawPoint(pts[0], pts[1], paint); return }
         if (uniform) {

@@ -353,12 +353,14 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "size" to sNum("Brush diameter in px, default 8.", 0.5, 1000),
             opacity,
             "erase" to sBool("Erase instead of paint. Default false."),
+            "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
             required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
-            a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, a.opt("erase") { bool(it) } ?: false)
+            a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, a.opt("erase") { bool(it) } ?: false,
+            a.opt("brush") { choice(it, BRUSHES) } ?: "round")
         muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id); put("points", s.points.size / 3) }
     },

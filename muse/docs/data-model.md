@@ -108,4 +108,4 @@ When the format changes:
 
 - `adjust: {brightness, contrast, saturation}` on image layers and video clips. Each value is -1..1, with 0 meaning unchanged and saturation -1 meaning grey. A missing value means no adjustment. The preview and the export use the same color matrix (`core/Effects.kt`).
 - `blend` on every design layer: `normal` (the default), `multiply`, `screen` or `overlay`. It applies in design projects only. Video overlays always draw normally, because the export composites them over the video as one picture.
-
+- Strokes have `brush`: `round` (the default), `pencil`, `marker` or `airbrush`. Eraser strokes are always round.
