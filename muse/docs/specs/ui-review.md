@@ -72,3 +72,5 @@ Not yet:
 - **Drawing:** an Ibis-style tool rail on the left; size/opacity sliders on the right; a bottom strip with colours and the current layer.
 - **Studio and Video:** icon+label toolbars.
 - Gemini image generation has no free-tier quota on this key, so no generated mockups were used.
+- Icons are now Phosphor Icons 2.1 "regular" (MIT licence, see THIRD_PARTY_NOTICES.md), replacing the copied Material icons and the hand-drawn eraser.
+- Gallery shots let animations settle and turn ripples off; a leftover press ripple had made `20-library-tab` flaky.

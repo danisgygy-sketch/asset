@@ -23,6 +23,7 @@ import org.robolectric.annotation.GraphicsMode
  * Every screen, dialog and sheet as a golden image in src/test/screenshots/<variant>/.
  * Record: ./gradlew :app:recordRoborazziDebug — check: ./gradlew :app:verifyRoborazziDebug.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -38,9 +39,10 @@ class ScreenGalleryTest {
     private fun gallery(variant: String) {
         val f = Fixtures(app)
         var screen by mutableStateOf<@Composable () -> Unit>({ HomeScreen(open = {}) })
-        rule.setContent { MuseTheme { screen() } }
+        // no ripples: a press ripple left behind by a tap fades on a timer the test clock does not drive
+        rule.setContent { MuseTheme { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) { screen() } } }
         fun capture(name: String) = captureScreenRoboImage("src/test/screenshots/$variant/$name.png")
-        fun shot(name: String) { rule.waitForIdle(); capture(name) }
+        fun shot(name: String) { rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); capture(name) } // let tab and ripple animations settle
         fun tap(text: String) = rule.onNodeWithText(text).performClick()
         fun show(s: @Composable () -> Unit) { screen = { }; rule.waitForIdle(); screen = s }
         /** A dialog with a text field never reports idle under Robolectric on phone sizes: open it on a stopped clock, shoot, close it. */
