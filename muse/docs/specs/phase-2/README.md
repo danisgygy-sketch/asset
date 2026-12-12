@@ -16,7 +16,7 @@ Source: PRD §13 Phase 2 and the README status table. The goal is for a beta tes
 
 Each step ships on its own.
 
-### 1. Agent transactions (brief)
+### 1. Agent transactions (brief): done, JVM test
 - **Context:** PRD §8.5 says to "keep an undo/rollback boundary around a sequence of agent changes". Today "Undo last AI change" reverts only one tool call, while a poster task takes 5 to 10 calls.
 - **Task:** add `projects_begin_agent_transaction(label)` and `projects_end_agent_transaction`.
   - Every change an agent makes between the two belongs to that transaction.
@@ -31,7 +31,7 @@ Each step ships on its own.
   2. One undo restores both projects.
   3. If a user edit happened afterwards, the undo is refused and nothing changes.
 
-### 2. Incremental drawing render (brief)
+### 2. Incremental drawing render (brief): done, Robolectric equivalence test
 - **Context:** every new stroke re-renders the whole painting (`shortcut:` in DrawingScreen). Large paintings get slower with each stroke.
 - **Task:**
   - Keep one raster per drawing layer.
@@ -42,7 +42,7 @@ Each step ships on its own.
   - A Robolectric test compares the cached composite with a full render after append, undo and erase.
   - Count the strokes actually drawn: it must be 1 per appended stroke.
 
-### 3. Pinch to resize and rotate in Studio (brief)
+### 3. Pinch to resize and rotate in Studio (brief): done, math test (gesture feel needs a device)
 - **Context:** resizing is only possible with the Bigger/Smaller chips. Every design app on a phone uses two fingers for this (mobile-design skill: native gestures).
 - **Task:**
   - With a layer selected, a two-finger gesture scales it around its centre and rotates it.
@@ -54,7 +54,7 @@ Each step ships on its own.
   - Unit test of the pure transform math: scale and rotation around the centre.
   - The screen test still passes.
 
-### 4. Real-time video preview (brief)
+### 4. Real-time video preview (brief): done, builds; untested on a device
 - **Context:** the preview is stills without sound.
 - **Task:** play the timeline with Media3 `CompositionPlayer`, the same composition the exporter builds, so preview and export cannot disagree.
 - **Constraints:**

@@ -97,45 +97,9 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
         }
     }
 
-    private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcessor().apply {
-        for (n in 1..2) putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(v))
-    }
-
-    private fun source(assetId: String): Pair<Asset, Uri> {
-        val a = assets.get(assetId) ?: error("A clip's file is missing from the Asset Library.")
-        return a to Uri.fromFile(assets.file(a))
-    }
-
     private fun run(p: VideoProject, fileName: String) {
         val out = File(context.cacheDir, "export-${p.id}.mp4").apply { delete() }
-        val fit = Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT)
-        val clips = p.clips.map { c ->
-            val (a, uri) = source(c.assetId)
-            val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build()
-            else MediaItem.Builder().setUri(uri).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.trimStartMs).setEndPositionMs(c.trimEndMs).build()
-            ).build()
-            EditedMediaItem.Builder(item)
-                .apply { if (a.type == "image") setFrameRate(p.fps) }
-                .setEffects(Effects(listOfNotNull(volume(c.volume)), listOf(fit)))
-                .build()
-        }
-        // audio and video together, so images and silent clips still get a (silent) audio track
-        val sequences = mutableListOf(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build())
-        p.audio.forEach { ac ->
-            val (_, uri) = source(ac.assetId)
-            val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(ac.trimStartMs).setEndPositionMs(ac.trimEndMs).build()
-            ).build()
-            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-                .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
-                .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
-                .build()
-        }
-        val composition = Composition.Builder(sequences)
-            .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Overlays(p, renderer))))))
-            .build()
-
+        val composition = composition(p, assets, renderer)
         val progress = ProgressHolder()
         lateinit var transformer: Transformer
         val poll = object : Runnable {
@@ -185,6 +149,46 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
         file.copyTo(f, overwrite = true)
         return f.path
     }
+}
+
+private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcessor().apply {
+    for (n in 1..2) putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(v))
+}
+
+/** The Media3 composition of a video project; export and live preview both use it, so they cannot disagree. */
+@OptIn(UnstableApi::class)
+fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Composition {
+    fun source(assetId: String): Pair<Asset, Uri> {
+        val a = assets.get(assetId) ?: error("A clip's file is missing from the Asset Library.")
+        return a to Uri.fromFile(assets.file(a))
+    }
+    val fit = Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT)
+    val clips = p.clips.map { c ->
+        val (a, uri) = source(c.assetId)
+        val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build()
+        else MediaItem.Builder().setUri(uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.trimStartMs).setEndPositionMs(c.trimEndMs).build()
+        ).build()
+        EditedMediaItem.Builder(item)
+            .apply { if (a.type == "image") setFrameRate(p.fps) }
+            .setEffects(Effects(listOfNotNull(volume(c.volume)), listOf(fit)))
+            .build()
+    }
+    // audio and video together, so images and silent clips still get a (silent) audio track
+    val sequences = mutableListOf(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build())
+    p.audio.forEach { ac ->
+        val (_, uri) = source(ac.assetId)
+        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(ac.trimStartMs).setEndPositionMs(ac.trimEndMs).build()
+        ).build()
+        sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+            .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
+            .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
+            .build()
+    }
+    return Composition.Builder(sequences)
+        .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Overlays(p, renderer))))))
+        .build()
 }
 
 /** Draws a video's overlays for each output frame; re-renders only when the set of visible overlays changes. */

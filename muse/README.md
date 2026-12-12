@@ -14,13 +14,13 @@ bridge            Node.js MCP stdio server that runs in Termux and forwards tool
 | Area | Done | Not yet |
 |---|---|---|
 | Foundation | Projects: create, rename, duplicate, delete (with confirmation, undoable). Saved on every change, written atomically. Asset Library holds images, video and audio. Undo/redo. PNG/JPEG/MP4 export. | Cloud sync, asset tags/folders, thumbnails cache |
-| Drawing | Presets/custom size, pan/zoom, brush/eraser with stylus pressure, size/opacity, palette, layers (add/hide/reorder/opacity/delete/clear), move/scale a layer, import image, publish artwork or a layer to the library | Free color picker, lasso selection, blend modes, custom brushes |
-| Studio poster | Presets, text/shape/image layers, move (drag with snap guides), resize, rotate, crop, reorder, duplicate, hide, opacity, fonts, line spacing, shadow, gradients | Pinch-resize handles, templates, more fonts, masks |
-| Studio video | Timeline with clips (video or image), trim, split, reorder, delete, timed text/image overlays, audio tracks with volume, scrub preview, MP4 export (Media3) | Real-time playback with sound, transitions, keyframes |
-| MCP | 42 tools over a paired loopback socket. Read-only mode, operation log, "undo last AI change", previews as images. The `muse-bridge` npm package runs in Termux. | Remote (phone-to-PC) connection |
+| Drawing | Presets/custom size, pan/zoom, incremental rendering (a stroke costs one stroke), brush/eraser with stylus pressure, size/opacity, palette, layers (add/hide/reorder/opacity/delete/clear), move/scale a layer, import image, publish artwork or a layer to the library | Free color picker, lasso selection, blend modes, custom brushes |
+| Studio poster | Presets, text/shape/image layers, move (drag with snap guides), pinch to resize and rotate, crop, reorder, duplicate, hide, opacity, fonts, line spacing, shadow, gradients | Pinch-resize handles, templates, more fonts, masks |
+| Studio video | Timeline with clips (video or image), trim, split, reorder, delete, timed text/image overlays, audio tracks with volume, scrub preview, playback with sound and MP4 export from the same Media3 composition | Transitions, keyframes |
+| MCP | 44 tools over a paired loopback socket. Read-only mode, operation log, agent transactions ("undo last AI change" reverts a whole multi-step task), previews as images. The `muse-bridge` npm package runs in Termux. | Remote (phone-to-PC) connection |
 
 **Not verified on a real phone yet.** The JVM tests (core, adapter, Robolectric pixel and screen tests) and the bridge tests pass, but some things can only run on a device:
-- Video import, scrub frames from real videos, and MP4 export.
+- Video import, scrub frames from real videos, playback, and MP4 export.
 - Touch and stylus feel.
 
 Try those first.

@@ -21,6 +21,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.view.SurfaceView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.CompositionPlayer
+import app.muse.app.composition
 import app.muse.app.museApp
 import app.muse.core.*
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +39,7 @@ private enum class Track { CLIP, OVERLAY, AUDIO }
 private val DP_PER_SECOND = 40.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun VideoScreen(id: String, back: () -> Unit) {
     val ctx = LocalContext.current
@@ -54,19 +61,26 @@ fun VideoScreen(id: String, back: () -> Unit) {
     val duration = project.durationMs
     if (playhead > duration) playhead = duration
 
-    // shortcut: preview is stills rendered off the main thread (no sound); use Media3 CompositionPlayer for real playback later
+    // paused: stills rendered off the main thread (fast scrubbing); playing: the export composition, with sound
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(project, playhead) {
-        frame = withContext(Dispatchers.IO) { app.renderer.bitmap(project, 720, timeMs = playhead).asImageBitmap() }
+        if (!playing) frame = withContext(Dispatchers.IO) { app.renderer.bitmap(project, 720, timeMs = playhead).asImageBitmap() }
     }
+    var player by remember { mutableStateOf<CompositionPlayer?>(null) } // created on first play: it needs a GPU
+    DisposableEffect(Unit) { onDispose { player?.release() } }
+    LaunchedEffect(project) { playing = false } // an edit stops playback so it never shows stale content
     LaunchedEffect(playing) {
-        var last = System.nanoTime()
+        if (!playing) { player?.pause(); return@LaunchedEffect }
+        val pl = player ?: CompositionPlayer.Builder(ctx).build().also { player = it }
+        runCatching {
+            pl.setComposition(composition(project, app.muse.assets, app.renderer))
+            pl.prepare(); pl.seekTo(playhead); pl.play()
+        }.onFailure { ctx.toast("Playback failed: ${it.message}"); playing = false; return@LaunchedEffect }
         while (playing) {
-            delay(120)
-            val now = System.nanoTime()
-            playhead = (playhead + (now - last) / 1_000_000).coerceAtMost(duration)
-            last = now
-            if (playhead >= duration) playing = false
+            delay(50)
+            playhead = pl.currentPosition.coerceIn(0, duration)
+            if (pl.playbackState == Player.STATE_ENDED || playhead >= duration) playing = false
+            pl.playerError?.let { ctx.toast("Playback failed: ${it.message}"); playing = false }
         }
     }
     LaunchedEffect(export.state) {
@@ -105,7 +119,9 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 Text("Exporting MP4… ${(export.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp))
             }
             Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF2A2B2F)).padding(12.dp), contentAlignment = Alignment.Center) {
-                frame?.let { Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                val pl = player
+                if (playing && pl != null) AndroidView({ SurfaceView(it) }, Modifier.aspectRatio(project.width.toFloat() / project.height), update = { pl.setVideoSurfaceView(it) })
+                else frame?.let { Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 if (project.clips.isEmpty()) Text("Add a clip to start", color = Color.White)
             }
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
