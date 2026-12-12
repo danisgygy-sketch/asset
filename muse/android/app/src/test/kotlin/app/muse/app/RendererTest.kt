@@ -1,0 +1,76 @@
+package app.muse.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import app.muse.core.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.nio.file.Files
+
+/** Pixel checks of the real android.graphics renderer (Robolectric native graphics). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class RendererTest {
+    private val assets = AssetStore(Files.createTempDirectory("assets").toFile())
+    private val r = Renderer(assets)
+
+    private fun Bitmap.rgb(x: Int, y: Int) = getPixel(x, y) and 0xFFFFFF
+
+    @Test fun designLayersDrawInOrderWithRotationAndOpacity() {
+        val p = DesignProject("p", "P", 200, 100, "#FFFF0000", listOf(
+            ShapeLayer("a", "a", 10f, 10f, 50f, 50f, fill = "#FF0000FF"),
+            ShapeLayer("b", "b", 40f, 10f, 50f, 50f, fill = "#FF00FF00"), // on top of a, overlapping x 40..60
+            ShapeLayer("c", "c", 120f, 10f, 60f, 20f, fill = "#FF000000", rotation = 90f), // becomes 20 wide, 60 tall around (150,20)
+            ShapeLayer("d", "d", 0f, 80f, 200f, 20f, fill = "#FFFFFFFF", opacity = 0.5f),
+        ))
+        val b = r.bitmap(p, 200)
+        assertEquals(0xFF0000, b.rgb(5, 5))     // background
+        assertEquals(0x0000FF, b.rgb(20, 30))   // a
+        assertEquals(0x00FF00, b.rgb(50, 30))   // b covers a
+        assertEquals(0x000000, b.rgb(150, 45))  // c rotated: now reaches y=50
+        assertEquals(0xFF0000, b.rgb(170, 20))  // ...and no longer x=170
+        val half = b.rgb(100, 90)                // d: white at 50% over red
+        assertTrue(Color.green(half) in 120..135 && Color.red(half) == 255)
+    }
+
+    @Test fun drawingStrokesEraseOnlyTheirOwnLayer() {
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(
+            DrawingLayer("l1", "under", strokes = listOf(Stroke("s1", listOf(10f, 50f, 1f, 90f, 50f, 1f), "#FF0000FF", 20f))),
+            DrawingLayer("l2", "over", strokes = listOf(
+                Stroke("s2", listOf(50f, 10f, 1f, 50f, 90f, 1f), "#FF00FF00", 20f),
+                Stroke("s3", listOf(50f, 40f, 1f, 50f, 60f, 1f), "#FF000000", 30f, erase = true),
+            )),
+        ))
+        val b = r.bitmap(p, 100)
+        assertEquals(0x0000FF, b.rgb(50, 50)) // green erased there, blue beneath survives
+        assertEquals(0x00FF00, b.rgb(50, 20))
+        assertEquals(0xFFFFFF, b.rgb(5, 5))
+        val layerOnly = r.bitmap(p, 100, onlyLayer = "l2")
+        assertEquals(0, Color.alpha(layerOnly.getPixel(5, 5))) // transparent background for a single layer
+    }
+
+    @Test fun textAndImagesRenderAndPngRoundTrips() {
+        val src = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        val bytes = java.io.ByteArrayOutputStream().also { src.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val a = assets.add("img", "img", bytes, "image/png", 4, 2, null, 0)
+        val p = DesignProject("p", "P", 300, 200, "#FFFFFFFF", listOf(
+            ImageLayer("i", "i", 0f, 0f, 100f, 50f, a.id),
+            TextLayer("t", "t", 0f, 100f, 300f, 100f, "WWWW", fontSize = 80f, color = "#FF000000", bold = true),
+        ))
+        val png = r.png(p, 150)
+        assertEquals(150, png.width); assertEquals(100, png.height)
+        val back = BitmapFactory.decodeByteArray(png.bytes, 0, png.bytes.size)
+        assertEquals(0xFF00FF, back.rgb(20, 10))
+        var dark = 0
+        for (x in 0 until 150) for (y in 50 until 100) if (back.rgb(x, y) == 0) dark++
+        assertTrue("text should paint pixels, got $dark", dark > 200)
+    }
+}

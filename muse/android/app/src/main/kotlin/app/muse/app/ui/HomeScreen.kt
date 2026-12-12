@@ -1,0 +1,156 @@
+package app.muse.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.muse.app.Screen
+import app.muse.app.museApp
+import app.muse.core.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(open: (Screen) -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.museApp
+    val tick = rememberTick()
+    val projects = remember(tick) { app.muse.projectList().reversed() }
+    val running by app.agent.running.collectAsState()
+    val connections by app.agent.connections.collectAsState()
+    var newKind by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<Project?>(null) }
+
+    fun screenFor(p: Project) = if (p is DrawingProject) Screen.Drawing(p.id) else Screen.Studio(p.id)
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Muse") }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WorkspaceCard("Drawing", "Brushes, layers and original artwork", Modifier.weight(1f)) { newKind = "drawing" }
+                    WorkspaceCard("Studio", "Posters, thumbnails and layouts", Modifier.weight(1f)) { newKind = "design" }
+                }
+            }
+            item {
+                OutlinedCard(onClick = { open(Screen.Agent) }, Modifier.fillMaxWidth()) {
+                    ListItem(
+                        headlineContent = { Text("AI agent") },
+                        supportingContent = {
+                            Text(
+                                when {
+                                    !running -> "Off. Let Claude Code in Termux create and edit projects."
+                                    connections > 0 -> "$connections agent(s) connected"
+                                    else -> "On, waiting for an agent to connect"
+                                }
+                            )
+                        },
+                        trailingContent = { Text(if (running) "ON" else "OFF", color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline) },
+                    )
+                }
+            }
+            if (app.muse.unreadableProjects.isNotEmpty()) item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Text("Some project files could not be opened and were left untouched: " + app.muse.unreadableProjects.joinToString(), Modifier.padding(16.dp))
+                }
+            }
+            item { Text("Projects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            if (projects.isEmpty()) item {
+                Text("No projects yet. Start a drawing or a design above, or ask your AI agent to make one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(projects, key = { it.id }) { p ->
+                var menu by remember { mutableStateOf(false) }
+                ListItem(
+                    modifier = Modifier.clickable { open(screenFor(p)) },
+                    headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = {
+                        val layers = when (p) { is DrawingProject -> p.layers.size; is DesignProject -> p.layers.size }
+                        Text("${if (p is DrawingProject) "Drawing" else "Studio"} · ${p.width}×${p.height} · $layers layer(s)")
+                    },
+                    trailingContent = {
+                        Box {
+                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p })
+                                DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; ctx.run("projects_duplicate", "projectId" to p.id) })
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    newKind?.let { kind ->
+        NewProjectDialog(kind, onDismiss = { newKind = null }) { name, preset, w, h ->
+            val tool = if (kind == "drawing") "drawing_create_document" else "studio_create_design_project"
+            val r = ctx.run(tool, "name" to name, "preset" to preset, "width" to w, "height" to h)
+            if (r != null) { newKind = null; open(if (kind == "drawing") Screen.Drawing(r.str("projectId")) else Screen.Studio(r.str("projectId"))) }
+        }
+    }
+    renaming?.let { p ->
+        TextDialog("Rename", p.name, onDismiss = { renaming = null }) { ctx.run("projects_rename", "projectId" to p.id, "name" to it); renaming = null }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkspaceCard(title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
+    ElevatedCard(onClick = onClick, modifier = modifier.heightIn(min = 132.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            Text("New +", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (name: String, preset: String?, w: Int?, h: Int?) -> Unit) {
+    var name by remember { mutableStateOf(if (kind == "drawing") "Untitled drawing" else "Untitled design") }
+    var preset by remember { mutableStateOf<String?>(if (kind == "drawing") null else "4:5") }
+    var w by remember { mutableStateOf("2048") }
+    var h by remember { mutableStateOf("2048") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (kind == "drawing") "New drawing" else "New design") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PRESETS.forEach { (k, v) -> FilterChip(preset == k, { preset = k }, label = { Text("$k  ${v.first}×${v.second}") }) }
+                    FilterChip(preset == null, { preset = null }, label = { Text("Custom") })
+                }
+                if (preset == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val num = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    OutlinedTextField(w, { w = it.filter(Char::isDigit).take(4) }, label = { Text("Width") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                    OutlinedTextField(h, { h = it.filter(Char::isDigit).take(4) }, label = { Text("Height") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCreate(name, preset, if (preset == null) w.toIntOrNull() else null, if (preset == null) h.toIntOrNull() else null) }) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun TextDialog(title: String, initial: String, singleLine: Boolean = true, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it }, singleLine = singleLine, minLines = if (singleLine) 1 else 3, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { onDone(text) }, enabled = text.isNotBlank()) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

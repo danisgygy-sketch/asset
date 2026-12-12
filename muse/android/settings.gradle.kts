@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "muse"
-include(":core", ":adapter")
+include(":core", ":adapter", ":app")

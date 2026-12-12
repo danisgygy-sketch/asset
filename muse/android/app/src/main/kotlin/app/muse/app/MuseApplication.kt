@@ -1,0 +1,99 @@
+package app.muse.app
+
+import android.app.Application
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
+import app.muse.adapter.AgentServer
+import app.muse.core.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import java.io.File
+
+class MuseApplication : Application() {
+    lateinit var muse: Muse; private set
+    lateinit var renderer: Renderer; private set
+    lateinit var agent: AgentController; private set
+
+    /** Bumped on every change, so Compose screens re-read the projects they show. */
+    val changes = MutableStateFlow(0L)
+
+    override fun onCreate() {
+        super.onCreate()
+        val assets = AssetStore(File(filesDir, "assets"))
+        renderer = Renderer(assets)
+        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer))
+        muse.addListener { changes.update { it + 1 } }
+        agent = AgentController(this, muse)
+        if (agent.enabled) agent.setEnabled(true) // resume after a restart
+    }
+}
+
+val Context.museApp get() = applicationContext as MuseApplication
+
+class AndroidPlatform(private val context: Context, private val renderer: Renderer) : Platform {
+    override fun renderPng(project: Project, maxSize: Int, layerId: String?) = renderer.png(project, maxSize, layerId)
+
+    override fun exportPng(fileName: String, png: ByteArray): String {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Muse")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: fail("The gallery refused the export.")
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(png) }
+            return "Pictures/Muse/$fileName"
+        }
+        // shortcut: before Android 10 we save to the app's own Pictures folder, upgrade if users on 8/9 need the gallery
+        val f = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), fileName)
+        f.writeBytes(png)
+        return f.path
+    }
+}
+
+/** Owns the loopback server, its settings (enabled, read-only, token) and the status the UI shows. */
+class AgentController(private val context: Context, muse: Muse) {
+    private val prefs = context.getSharedPreferences("agent", Context.MODE_PRIVATE)
+
+    val connections = MutableStateFlow(0)
+    val error = MutableStateFlow<String?>(null)
+    val running = MutableStateFlow(false)
+
+    var token: String = prefs.getString("token", null) ?: AgentServer.newToken().also { prefs.edit().putString("token", it).apply() }
+        private set
+    var readOnly: Boolean
+        get() = prefs.getBoolean("readOnly", false)
+        set(v) { prefs.edit().putBoolean("readOnly", v).apply() }
+    val enabled: Boolean get() = prefs.getBoolean("enabled", false)
+
+    val server = AgentServer(muse, { token }, { readOnly }, onConnectionsChanged = { connections.value = it })
+
+    val pairCommand get() = "muse-bridge pair $token" + if (server.port != AgentServer.DEFAULT_PORT) " --port ${server.port}" else ""
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit().putBoolean("enabled", on).apply()
+        val intent = Intent(context, AgentService::class.java)
+        if (on) ContextCompat.startForegroundService(context, intent) else context.stopService(intent)
+    }
+
+    /** Called by [AgentService]. */
+    internal fun startServer() {
+        try { server.start(); running.value = true; error.value = null }
+        catch (e: Exception) { running.value = false; error.value = "Could not open port ${server.port}: ${e.message}" }
+    }
+
+    internal fun stopServer() { server.stop(); running.value = false }
+
+    /** New token: every paired agent must pair again. */
+    fun rotateToken() {
+        token = AgentServer.newToken()
+        prefs.edit().putString("token", token).apply()
+        server.disconnectAll()
+    }
+}
