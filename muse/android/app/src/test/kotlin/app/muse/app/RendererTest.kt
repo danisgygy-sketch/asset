@@ -144,4 +144,12 @@ class RendererTest {
         withB { it.copy(visible = false) }; check("hide")
         p = p.copy(layers = p.layers.map { if (it.id == "c") it.copy(strokes = emptyList()) else it }); check("other layer changed")
     }
+
+    @Test fun pinchScalesAroundTheCentreAndTurns() {
+        val t = TextLayer("t", "t", 100f, 100f, 200f, 100f, "Hi", fontSize = 50f, rotation = 350f)
+        val p = app.muse.app.ui.pinched(t, 2f, 20f) as TextLayer
+        assertEquals(200f, p.x + p.width / 2); assertEquals(150f, p.y + p.height / 2) // same centre
+        assertEquals(400f, p.width); assertEquals(100f, p.fontSize)
+        assertEquals(10f, p.rotation) // 370 wraps to 10
+    }
 }

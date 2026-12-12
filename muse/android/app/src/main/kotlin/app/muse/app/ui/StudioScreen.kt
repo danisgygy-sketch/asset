@@ -8,7 +8,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -63,6 +66,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     val selected = project.layers.firstOrNull { it.id == selectedId }
     var drag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    /** Two-finger edit in progress: layer id, scale factor, added degrees. */
+    var pinch by remember { mutableStateOf<Triple<String, Float, Float>?>(null) }
     var editText by remember { mutableStateOf<TextLayer?>(null) }
     var addingText by remember { mutableStateOf(false) }
     var showImages by remember { mutableStateOf(false) }
@@ -72,7 +77,11 @@ fun StudioScreen(id: String, back: () -> Unit) {
 
     // while dragging, render the layer at its moved (and snapped) position; commit once on release
     val snapped = drag?.let { (lid, d) -> project.layers.firstOrNull { it.id == lid }?.let { snap(project, it, d) } }
-    val display = if (drag != null && snapped != null) project.copy(layers = project.layers.map { if (it.id == drag!!.first) it.withCommon(x = it.x + snapped.offset.x, y = it.y + snapped.offset.y) else it }) else project
+    val display = when {
+        drag != null && snapped != null -> project.copy(layers = project.layers.map { if (it.id == drag!!.first) it.withCommon(x = it.x + snapped.offset.x, y = it.y + snapped.offset.y) else it })
+        pinch != null -> pinch!!.let { (lid, f, r) -> project.copy(layers = project.layers.map { if (it.id == lid) pinched(it, f, r) else it }) }
+        else -> project
+    }
     val currentSnap by rememberUpdatedState(snapped)
     val bitmap = remember(display) { app.renderer.bitmap(display, 1600).asImageBitmap() }
 
@@ -111,7 +120,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             AssistChip({ showImages = true }, { Text("+ Image") })
                             AssistChip({ showBackground = true }, { Text("Background") })
                         }
-                        Text("Tap a layer to select it, drag to move it.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Tap a layer to select it, drag to move it, pinch to resize and turn it.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(selected.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -168,30 +177,51 @@ fun StudioScreen(id: String, back: () -> Unit) {
         val toDoc by rememberUpdatedState { p: Offset -> (p - origin) / fit }
         val current by rememberUpdatedState(project)
         val currentSelected by rememberUpdatedState(selectedId)
+        val currentPinch by rememberUpdatedState(pinch)
 
         Canvas(
             Modifier.padding(pad).fillMaxSize().background(Color(0xFF2A2B2F)).clipToBounds().onSizeChanged { box = it }
                 .pointerInput(id) { detectTapGestures { selectedId = hitTest(current, toDoc(it))?.id } }
                 .pointerInput(id) {
-                    detectDragGestures(
-                        onDragStart = { p ->
-                            val hit = hitTest(current, toDoc(p))
-                            val target = hit?.id ?: currentSelected
-                            if (hit != null) selectedId = hit.id
-                            drag = target?.let { it to Offset.Zero }
-                        },
-                        onDrag = { change, amount -> change.consume(); drag = drag?.let { (lid, d) -> lid to d + amount / fit } },
-                        onDragEnd = {
-                            val d = currentSnap?.offset
-                            drag?.let { (lid, _) ->
-                                current.layers.firstOrNull { it.id == lid }?.let { l ->
-                                    if (d != null && d != Offset.Zero) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, "x" to l.x + d.x, "y" to l.y + d.y)
+                    // one finger drags a layer (with snapping); two fingers scale and rotate the selected one
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dragging = false
+                        var pinching = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            val sel = currentSelected
+                            if (pressed.size > 1 && sel != null) {
+                                if (!pinching) { pinching = true; drag = null; pinch = Triple(sel, 1f, 0f) }
+                                pinch = pinch?.let { (lid, f, r) -> Triple(lid, f * ev.calculateZoom(), r + ev.calculateRotation()) }
+                                ev.changes.forEach { it.consume() }
+                            } else if (!pinching) {
+                                val c = pressed[0]
+                                if (!dragging && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    dragging = true
+                                    val hit = hitTest(current, toDoc(down.position))
+                                    if (hit != null) selectedId = hit.id
+                                    drag = (hit?.id ?: sel)?.let { it to Offset.Zero }
                                 }
+                                if (dragging) { drag = drag?.let { (lid, d) -> lid to d + (c.position - c.previousPosition) / fit }; c.consume() }
                             }
-                            drag = null
-                        },
-                        onDragCancel = { drag = null },
-                    )
+                        }
+                        val d = currentSnap?.offset
+                        drag?.let { (lid, _) ->
+                            current.layers.firstOrNull { it.id == lid }?.let { l ->
+                                if (d != null && d != Offset.Zero) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, "x" to l.x + d.x, "y" to l.y + d.y)
+                            }
+                        }
+                        currentPinch?.let { (lid, f, r) ->
+                            current.layers.firstOrNull { it.id == lid }?.let { l ->
+                                if (f != 1f || r != 0f) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, *layerArgs(pinched(l, f, r)))
+                            }
+                        }
+                        drag = null
+                        pinch = null
+                    }
                 }
         ) {
                 withTransform({ translate(origin.x, origin.y); scale(fit, fit, pivot = Offset.Zero) }) {
@@ -292,11 +322,19 @@ private fun hitTest(p: DesignProject, pt: Offset): DesignLayer? = p.layers.lastO
 }
 
 /** Scales a layer about its centre; text also scales its font. */
-private fun grow(l: DesignLayer, f: Float): Array<Pair<String, Any?>> {
-    val w = l.width * f
-    val h = l.height * f
-    val base = arrayOf<Pair<String, Any?>>("x" to l.x - (w - l.width) / 2, "y" to l.y - (h - l.height) / 2, "width" to w, "height" to h)
-    return if (l is TextLayer) base + ("fontSize" to (l.fontSize * f).coerceIn(1f, 1000f)) else base
+private fun grow(l: DesignLayer, f: Float) = layerArgs(pinched(l, f, 0f))
+
+/** [l] scaled by [f] around its centre and turned by [degrees]; text also scales its font. */
+internal fun pinched(l: DesignLayer, f: Float, degrees: Float): DesignLayer {
+    val w = (l.width * f).coerceIn(1f, Limits.MAX_COORD)
+    val h = (l.height * f).coerceIn(1f, Limits.MAX_COORD)
+    val n = l.withCommon(x = l.x - (w - l.width) / 2, y = l.y - (h - l.height) / 2, width = w, height = h, rotation = (l.rotation + degrees) % 360)
+    return if (n is TextLayer) n.copy(fontSize = (n.fontSize * f).coerceIn(1f, 1000f)) else n
+}
+
+private fun layerArgs(l: DesignLayer): Array<Pair<String, Any?>> {
+    val base = arrayOf<Pair<String, Any?>>("x" to l.x, "y" to l.y, "width" to l.width, "height" to l.height, "rotation" to l.rotation)
+    return if (l is TextLayer) base + ("fontSize" to l.fontSize) else base
 }
 
 /** Which files an [AssetPickerSheet] offers: images, images and videos (clips), or audio. */
