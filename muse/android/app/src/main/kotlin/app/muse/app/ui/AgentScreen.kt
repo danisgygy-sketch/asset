@@ -43,7 +43,7 @@ fun AgentScreen(back: () -> Unit) {
     val time = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("AI agent") }, navigationIcon = { BackButton(back) }) }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize().wrapContentWidth().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

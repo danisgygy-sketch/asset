@@ -14,6 +14,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.Alignment
 import kotlin.math.roundToInt
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -133,4 +138,18 @@ fun ColorPickerSheet(initial: String?, onDismiss: () -> Unit, onPick: (String) -
             Row { Spacer(Modifier.weight(1f)); Button(onClick = { onPick(hex); onDismiss() }) { Text("Use color") } }
         }
     }
+}
+
+/** Tablet or unfolded phone: tools go beside the canvas instead of under it. */
+@Composable
+fun isWide() = LocalConfiguration.current.screenWidthDp >= 840
+
+@Composable
+fun BottomTools(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
+    Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(spacing), content = tools)
+}
+
+@Composable
+fun SidePanel(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surface(Modifier.width(360.dp).fillMaxHeight(), tonalElevation = 3.dp) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(spacing), content = tools)
 }

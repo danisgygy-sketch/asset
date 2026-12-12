@@ -73,6 +73,35 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     // in Move mode the active layer is drawn separately so it can follow the finger before the change is committed
     val split = remember(project, layerId, moving) { if (moving) splitAt(app.renderer, project, layerId) else null }
 
+    val wide = isWide()
+    val tools: @Composable ColumnScope.() -> Unit = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!erase && !moving, { erase = false; moving = false }, label = { Text("Brush") })
+                        FilterChip(erase && !moving, { erase = true; moving = false }, label = { Text("Eraser") })
+                        FilterChip(moving, { moving = true }, label = { Text("Move") })
+                        Spacer(Modifier.weight(1f))
+                        Text(project.layers.first { it.id == layerId }.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    if (moving) {
+                        Text("Drag to move this layer. Two fingers still pan and zoom.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1 / 1.1f) }, { Text("Smaller") })
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
+                        }
+                    } else {
+                        if (!erase) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("round" to "Round", "pencil" to "Pencil", "marker" to "Marker", "airbrush" to "Airbrush").forEach { (b, label) ->
+                                FilterChip(brush == b, { brush = b }, label = { Text(label) })
+                            }
+                            // steadies shaky lines by averaging neighbouring points
+                            AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
+                        }
+                        ColorRow(color, { color = it; erase = false })
+                        LabeledSlider("Size ${size.roundToInt()} px", size, 1f..200f) { size = it }
+                        LabeledSlider("Opacity ${(opacity * 100).roundToInt()}%", opacity, 0.05f..1f) { opacity = it }
+                    }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -109,43 +138,16 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 },
             )
         },
-        bottomBar = {
-            Surface(tonalElevation = 3.dp) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!erase && !moving, { erase = false; moving = false }, label = { Text("Brush") })
-                        FilterChip(erase && !moving, { erase = true; moving = false }, label = { Text("Eraser") })
-                        FilterChip(moving, { moving = true }, label = { Text("Move") })
-                        Spacer(Modifier.weight(1f))
-                        Text(project.layers.first { it.id == layerId }.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                    if (moving) {
-                        Text("Drag to move this layer. Two fingers still pan and zoom.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1 / 1.1f) }, { Text("Smaller") })
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
-                        }
-                    } else {
-                        if (!erase) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("round" to "Round", "pencil" to "Pencil", "marker" to "Marker", "airbrush" to "Airbrush").forEach { (b, label) ->
-                                FilterChip(brush == b, { brush = b }, label = { Text(label) })
-                            }
-                            // steadies shaky lines by averaging neighbouring points
-                            AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
-                        }
-                        ColorRow(color, { color = it; erase = false })
-                        LabeledSlider("Size ${size.roundToInt()} px", size, 1f..200f) { size = it }
-                        LabeledSlider("Opacity ${(opacity * 100).roundToInt()}%", opacity, 0.05f..1f) { opacity = it }
-                    }
-                }
-            }
-        },
+        bottomBar = { if (!wide) BottomTools(4.dp, tools) },
     ) { pad ->
-        DrawingCanvas(project, bitmap, split, Modifier.padding(pad).fillMaxSize(), color, size, opacity, erase, steady,
+        Row(Modifier.padding(pad).fillMaxSize()) {
+        DrawingCanvas(project, bitmap, split, Modifier.weight(1f).fillMaxHeight(), color, size, opacity, erase, steady,
             onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
             val points = JsonArray(smooth(pts, 3, steady).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
             ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
                 "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush)
+        }
+        if (wide) SidePanel(4.dp, tools)
         }
     }
 

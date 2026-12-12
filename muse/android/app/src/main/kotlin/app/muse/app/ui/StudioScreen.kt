@@ -88,31 +88,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
 
     fun update(vararg p: Pair<String, Any?>) = selected?.let { ctx.run("studio_update_layer", "projectId" to id, "layerId" to it.id, *p) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BackButton(back) },
-                actions = {
-                    TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
-                    TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
-                    Box {
-                        TextButton(onClick = { exportMenu = true }) { Text("Export") }
-                        DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
-                            listOf("png" to "PNG (keeps transparency)", "jpeg" to "JPEG (smaller file)").forEach { (f, label) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    exportMenu = false
-                                    ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
-                                })
-                            }
-                        }
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val wide = isWide()
+    val tools: @Composable ColumnScope.() -> Unit = {
                     if (selected == null) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AssistChip({ addingText = true }, { Text("+ Text") })
@@ -172,10 +149,33 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("opacity" to op) })
                         }
                     }
-                }
-            }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton(back) },
+                actions = {
+                    TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
+                    TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
+                    Box {
+                        TextButton(onClick = { exportMenu = true }) { Text("Export") }
+                        DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
+                            listOf("png" to "PNG (keeps transparency)", "jpeg" to "JPEG (smaller file)").forEach { (f, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    exportMenu = false
+                                    ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                                })
+                            }
+                        }
+                    }
+                },
+            )
         },
+        bottomBar = { if (!wide) BottomTools(6.dp, tools) },
     ) { pad ->
+        Row(Modifier.padding(pad).fillMaxSize()) {
         var box by remember { mutableStateOf(IntSize.Zero) }
         val fit = if (box.width == 0) 1f else min(box.width.toFloat() / project.width, box.height.toFloat() / project.height) * 0.94f
         val origin = Offset((box.width - project.width * fit) / 2, (box.height - project.height * fit) / 2)
@@ -185,7 +185,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         val currentPinch by rememberUpdatedState(pinch)
 
         Canvas(
-            Modifier.padding(pad).fillMaxSize().background(Color(0xFF2A2B2F)).clipToBounds().onSizeChanged { box = it }
+            Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A2B2F)).clipToBounds().onSizeChanged { box = it }
                 .pointerInput(id) { detectTapGestures { selectedId = hitTest(current, toDoc(it))?.id } }
                 .pointerInput(id) {
                     // one finger drags a layer (with snapping); two fingers scale and rotate the selected one
@@ -242,6 +242,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
                     s.guidesY.forEach { y -> drawLine(guide, Offset(0f, y), Offset(project.width.toFloat(), y), strokeWidth = 2f / fit) }
                 }
             }
+        }
+        if (wide) SidePanel(6.dp, tools)
         }
     }
 

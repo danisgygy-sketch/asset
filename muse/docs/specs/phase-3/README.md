@@ -22,7 +22,7 @@ Every feature follows the same pattern:
 
 ## Sequence
 
-### 1. Templates
+### 1. Templates: done
 - **Task:**
   - Bundle 6 starting points in core (`Templates.kt`): event poster 4:5, YouTube thumbnail 16:9, quote 1:1, story 9:16, reel intro (video) and lower-third (video).
   - Add tools `templates_list` and `studio_create_from_template(templateId, name?)`.
@@ -32,7 +32,7 @@ Every feature follows the same pattern:
   - Every created project is a normal, editable project.
 - **Verify:** a JVM test builds every template and round-trips it through JSON. A gallery shot shows the dialog.
 
-### 2. Keyframes and animation
+### 2. Keyframes and animation: done
 - **Task:**
   - Add `VideoProject.keyframes: Map<layerId, List<Keyframe>>`, where `Keyframe(atMs, x, y, scale, rotation, opacity, easing)`.
   - The values are relative to the layer's own properties: offsets and multipliers. That way moving a layer keeps its animation.
@@ -44,7 +44,7 @@ Every feature follows the same pattern:
   - JVM: interpolation at a key, between keys and past the last key.
   - Robolectric: a faded overlay is half transparent at the midpoint.
 
-### 3. Richer effects
+### 3. Richer effects: done
 - **Task:**
   - Add `adjust` (brightness, contrast, saturation) to image layers and video clips.
   - Add `blend` (normal, multiply, screen, overlay) to design layers.
@@ -54,7 +54,7 @@ Every feature follows the same pattern:
 - **Verify:** Robolectric pixel tests for each adjust and blend mode.
 - **Device-only:** the effect in the actual MP4.
 
-### 4. Brush customization
+### 4. Brush customization: done
 - **Task:**
   - Add `Stroke.brush` (round, pencil, marker, airbrush). It is rendered in `Renderer.drawStroke`, so the drawing cache stays correct.
   - Add a stabilizer slider (moving-average input smoothing).
@@ -62,10 +62,10 @@ Every feature follows the same pattern:
   - `drawing_draw_stroke` gets `brush`.
 - **Verify:** a Robolectric test that each brush leaves a different pixel signature. The cache-equivalence test still passes.
 
-### 5. Tablet layouts
+### 5. Tablet layouts: done, tablet goldens
 - **Task:**
   - At a width of 840dp or more, Drawing and Studio tools go in a right side panel, and the canvas gets the rest.
-  - Home shows its cards and projects in two columns.
+  - Home and Agent become one centered column, at most 840dp wide. This was chosen over two columns: there are only 2 cards and a list, so a second column would stay mostly empty.
   - The video timeline fills the width.
 - **Verify:** the tablet goldens.
 

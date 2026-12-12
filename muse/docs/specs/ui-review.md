@@ -25,7 +25,7 @@ Review lenses: Material 3 / mobile-design, design critique, and WCAG 2.1 AA (con
 
 ## Open (P2, or Phase 3)
 
-- Tablet: content is stretched. There are wide empty canvases, a narrow timeline, and a single-column Home. Phase 3 "tablet layouts" will fix this.
+- ~~Tablet: content is stretched.~~ Fixed in Phase 3: side tool panels at ≥840dp, a timeline that fills the width, and centered Home/Agent.
 - Layer names come from the tool ("rect", "ellipse"), so the selected-layer header reads "rect". A friendlier default name belongs in core.
 - In the Layers sheet, the ▲ ▼ glyph buttons are small and faint at 1×. Their touch-target size was not measured.
 - On phones, the bottom chip rows scroll sideways with no visible hint beyond the clipped last chip. This is acceptable for now.

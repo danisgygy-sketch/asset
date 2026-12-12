@@ -88,6 +88,29 @@ fun VideoScreen(id: String, back: () -> Unit) {
         if (export.projectId == id && export.state == "failed") ctx.toast("Export failed: ${export.error}")
     }
 
+    val wide = isWide()
+    val tools: @Composable ColumnScope.() -> Unit = {
+                    val sel = selected
+                    val clip = sel?.takeIf { it.first == Track.CLIP }?.let { s -> project.clips.firstOrNull { it.id == s.second } }
+                    val layer = sel?.takeIf { it.first == Track.OVERLAY }?.let { s -> project.layers.firstOrNull { it.id == s.second } }
+                    val audio = sel?.takeIf { it.first == Track.AUDIO }?.let { s -> project.audio.firstOrNull { it.id == s.second } }
+                    when {
+                        clip != null -> ClipPanel(project, clip, playhead) { selected = null }
+                        layer != null -> OverlayPanel(project, layer, onEditText = { editText = it }) { selected = null }
+                        audio != null -> AudioPanel(project, audio) { selected = null }
+                        else -> {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AssistChip({ picker = AssetKind.CLIP }, { Text("+ Clip") })
+                                AssistChip({ addingText = true }, { Text("+ Text") }, enabled = duration > 0)
+                                AssistChip({ picker = AssetKind.IMAGE }, { Text("+ Sticker") }, enabled = duration > 0)
+                                AssistChip({ picker = AssetKind.AUDIO }, { Text("+ Audio") }, enabled = duration > 0)
+                            }
+                            Text("Tap a clip, overlay or audio bar to edit it. Drag the slider above to move the playhead.",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -118,6 +141,8 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 LinearProgressIndicator({ export.progress }, Modifier.fillMaxWidth())
                 Text("Exporting MP4… ${(export.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp))
             }
+            Row(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
             Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF2A2B2F)).padding(12.dp), contentAlignment = Alignment.Center) {
                 val pl = player
                 if (playing && pl != null) AndroidView({ SurfaceView(it) }, Modifier.aspectRatio(project.width.toFloat() / project.height), update = { pl.setVideoSurfaceView(it) })
@@ -130,28 +155,9 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium)
             }
             Timeline(project, playhead, selected, onSelect = { selected = it })
-            Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 96.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val sel = selected
-                    val clip = sel?.takeIf { it.first == Track.CLIP }?.let { s -> project.clips.firstOrNull { it.id == s.second } }
-                    val layer = sel?.takeIf { it.first == Track.OVERLAY }?.let { s -> project.layers.firstOrNull { it.id == s.second } }
-                    val audio = sel?.takeIf { it.first == Track.AUDIO }?.let { s -> project.audio.firstOrNull { it.id == s.second } }
-                    when {
-                        clip != null -> ClipPanel(project, clip, playhead) { selected = null }
-                        layer != null -> OverlayPanel(project, layer, onEditText = { editText = it }) { selected = null }
-                        audio != null -> AudioPanel(project, audio) { selected = null }
-                        else -> {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AssistChip({ picker = AssetKind.CLIP }, { Text("+ Clip") })
-                                AssistChip({ addingText = true }, { Text("+ Text") }, enabled = duration > 0)
-                                AssistChip({ picker = AssetKind.IMAGE }, { Text("+ Sticker") }, enabled = duration > 0)
-                                AssistChip({ picker = AssetKind.AUDIO }, { Text("+ Audio") }, enabled = duration > 0)
-                            }
-                            Text("Tap a clip, overlay or audio bar to edit it. Drag the slider above to move the playhead.",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+            if (!wide) BottomTools(4.dp, tools)
+            }
+            if (wide) SidePanel(4.dp, tools)
             }
         }
     }
@@ -185,8 +191,11 @@ fun VideoScreen(id: String, back: () -> Unit) {
 @Composable
 private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, String>?, onSelect: (Pair<Track, String>?) -> Unit) {
     val total = maxOf(p.durationMs, 5000L)
-    fun Long.dp(): Dp = DP_PER_SECOND * (this / 1000f)
     val app = LocalContext.current.museApp
+    // short videos stretch to fill a wide screen; long ones scroll
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val perSecond = maxOf(DP_PER_SECOND, (maxWidth - 48.dp) / (total / 1000f))
+    fun Long.dp(): Dp = perSecond * (this / 1000f)
     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(Modifier.width(total.dp() + 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().height(20.dp).clickable { onSelect(null) }) {
@@ -213,6 +222,7 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
         }
         // playhead
         Box(Modifier.offset(x = playhead.dp()).width(2.dp).height(20.dp + 36.dp * 3 + 12.dp).background(Color(0xFFFF3EA5)))
+    }
     }
 }
 
