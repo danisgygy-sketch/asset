@@ -124,6 +124,21 @@ class Muse(
         "$k=" + if (s.length > 40) s.take(37) + "…" else s
     }
 
+    /** Adds restored projects as the user's change (undoable one by one); an id already in use gets a new one. Returns how many were renamed. */
+    internal fun addImported(list: List<Project>): Int {
+        var renamed = 0
+        synchronized(lock) {
+            val ctx = Ctx(USER)
+            for (p in list) {
+                val q = if (p.id !in projects) p else { renamed++; newId().let { id -> when (p) { is DrawingProject -> p.copy(id = id); is DesignProject -> p.copy(id = id); is VideoProject -> p.copy(id = id) } } }
+                commit(ctx, "projects_import_bundle", null, q)
+            }
+        }
+        addLog(LogEntry(0, clock(), USER, "projects_import_bundle", true, null, "${list.size} project(s)"))
+        listeners.forEach { it() }
+        return renamed
+    }
+
     // ------------------------------------------------ used by tool handlers (always under lock)
 
     internal fun get(id: String): Project = projects[id] ?: fail("No project with id '$id'. Call projects_list.")

@@ -427,4 +427,34 @@ class MuseTest {
         assertEquals("airbrush", (m.project(d.s("projectId")) as DrawingProject).layers[0].strokes[0].brush)
         assertTrue(m.err("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(1f, 1f), "brush" to "crayon").contains("must be one of"))
     }
+
+    @Test fun `a backup restores everything, never overwrites, and a bad zip changes nothing`() {
+        val a = muse()
+        val img = a.assets.add("im1", "logo", byteArrayOf(7, 8, 9), "image/png", 5, 5, null, 0)
+        val poster = a.ok("studio_create_design_project", "name" to "Poster", "preset" to "4:5").s("projectId")
+        a.ok("studio_add_image_layer", "projectId" to poster, "assetId" to img.id)
+        a.ok("drawing_create_document", "name" to "Sketch", "preset" to "1:1")
+        val zip = java.io.ByteArrayOutputStream().also { a.exportBundle(it) }.toByteArray()
+
+        val dir2 = Files.createTempDirectory("muse2").toFile()
+        val b = Muse(ProjectStore(File(dir2, "projects")), AssetStore(File(dir2, "assets")), FakePlatform(), newId = { "b${++n}" }, clock = { 1000L })
+        assertEquals(ImportResult(2, 1, 0), b.importBundle(zip.inputStream(), dir2))
+        assertEquals(a.projectList().toSet(), b.projectList().toSet())
+        assertContentEquals(byteArrayOf(7, 8, 9), b.assets.file(b.assets.get("im1")!!).readBytes())
+
+        assertEquals(ImportResult(2, 0, 2), b.importBundle(zip.inputStream(), dir2)) // again: copies with new ids
+        assertEquals(4, b.projectList().size)
+        assertEquals(poster, b.project(poster)!!.id) // the original is untouched
+
+        fun zipOf(vararg entries: Pair<String, String>) = java.io.ByteArrayOutputStream().also { o ->
+            java.util.zip.ZipOutputStream(o).use { z -> entries.forEach { (k, v) -> z.putNextEntry(java.util.zip.ZipEntry(k)); z.write(v.toByteArray()); z.closeEntry() } }
+        }.toByteArray()
+        fun refused(zip: ByteArray) = assertFailsWith<CommandException> { b.importBundle(zip.inputStream(), dir2) }.message!!
+        assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "../evil.txt" to "x")), "unexpected file")
+        assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "projects/x.json" to "{broken")), "damaged")
+        assertContains(refused(zipOf("muse-bundle.json" to """{"format":9}""")), "newer Muse")
+        assertContains(refused(zipOf("projects/x.json" to "{}")), "muse-bundle.json")
+        assertEquals(4, b.projectList().size)
+        assertTrue(dir2.listFiles()!!.none { it.name.startsWith("import-") }) // scratch cleaned up
+    }
 }

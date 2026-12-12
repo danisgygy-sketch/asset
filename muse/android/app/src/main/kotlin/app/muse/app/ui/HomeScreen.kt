@@ -1,5 +1,7 @@
 package app.muse.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import app.muse.app.Screen
 import app.muse.app.museApp
 import app.muse.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,7 +37,40 @@ fun HomeScreen(open: (Screen) -> Unit) {
 
     fun screenFor(p: Project) = when (p) { is DrawingProject -> Screen.Drawing(p.id); is DesignProject -> Screen.Studio(p.id); is VideoProject -> Screen.Video(p.id) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Muse") }) }) { pad ->
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    /** Runs a backup or restore off the main thread and reports the outcome. */
+    fun io(work: () -> String) {
+        busy = true
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) { try { work() } catch (e: Exception) { e.message ?: "Failed: ${e.javaClass.simpleName}" } }
+            busy = false
+            ctx.toast(msg)
+        }
+    }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) io { ctx.contentResolver.openOutputStream(uri)!!.use { app.muse.exportBundle(it) }; "Backed up ${app.muse.projectList().size} project(s)" }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) io {
+            val r = ctx.contentResolver.openInputStream(uri)!!.use { app.muse.importBundle(it, ctx.cacheDir) }
+            "Restored ${r.projects} project(s) and ${r.assets} new asset(s)" + if (r.renamed > 0) "; ${r.renamed} already here were added as copies" else ""
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Muse") }, actions = {
+            Box {
+                TextButton(onClick = { menu = true }, enabled = !busy) { Text("⋮") }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Back up all projects…") }, onClick = { menu = false; backup.launch("muse-backup.muse.zip") })
+                    DropdownMenuItem(text = { Text("Restore from backup…") }, onClick = { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                }
+            }
+        })
+    }) { pad ->
+        if (busy) LinearProgressIndicator(Modifier.padding(pad).fillMaxWidth())
         LazyColumn(Modifier.padding(pad).fillMaxSize().wrapContentWidth().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

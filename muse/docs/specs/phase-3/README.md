@@ -69,18 +69,18 @@ Every feature follows the same pattern:
   - The video timeline fills the width.
 - **Verify:** the tablet goldens.
 
-### 6. Cloud sync, scoped to backup and restore
+### 6. Cloud sync, scoped to backup and restore: done, JVM round-trip test
 - **Context:** real sync needs accounts and a server. This repo has neither, and the PRD keeps data on the device.
 - **Task:**
   - Home gets "Back up" and "Restore". Back up writes a `.muse.zip` (projects plus their assets) through the Storage Access Framework, so Google Drive and other providers work with no code of ours.
-  - Add core tools `projects_export_bundle` and `projects_import_bundle`. Both are user-only, like `projects_delete`.
+  - In core, add `Muse.exportBundle` and `Muse.importBundle`. They are not MCP tools: an agent would be refused anyway (user-only, like `projects_delete`), and a tool cannot hand over a SAF file.
 - **Constraints:**
   - Import never overwrites. A project whose id already exists gets a new id.
   - A malformed or oversized zip is refused whole.
 - **Verify:** JVM round trip (export, wipe, import, equal) and the id-collision case.
 - **Deferred:** live sync, until there is a server.
 
-### 7. Additional platforms
+### 7. Additional platforms: done, ADR-007
 - "Based on usage data": none exists yet. Record the options in ADR-007 (Compose Multiplatform reusing the pure Kotlin `core` and `adapter`). No code.
 
 ## Blocked / device-only
