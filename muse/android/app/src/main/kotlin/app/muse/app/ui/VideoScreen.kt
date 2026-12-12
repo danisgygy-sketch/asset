@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private enum class Track { CLIP, OVERLAY, AUDIO }
-private val DP_PER_SECOND = 40.dp
+private val DP_PER_SECOND = 64.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -105,7 +106,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                                 ToolItem(MuseIcons.EmojiEmotions, "Sticker", duration > 0) { picker = AssetKind.IMAGE }
                                 ToolItem(MuseIcons.MusicNote, "Audio", duration > 0) { picker = AssetKind.AUDIO }
                             }
-                            Text("Tap a clip, overlay or audio bar to edit it. Drag the slider above to move the playhead.",
+                            Text("Swipe the timeline to move through the video. Tap a bar to edit it.",
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -117,10 +118,8 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(back) },
                 actions = {
-                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
-                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
-                    Box {
-                        TextButton(onClick = { exportMenu = true }, enabled = export.state != "running") { Text("Export") }
+                    Box(Modifier.padding(end = 8.dp)) {
+                        Button(onClick = { exportMenu = true }, enabled = export.state != "running") { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
                             DropdownMenuItem(text = { Text("MP4 video") }, onClick = {
                                 exportMenu = false
@@ -149,14 +148,18 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 else frame?.let { Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 if (project.clips.isEmpty()) Text("Add a clip to start", color = Color.White)
             }
-            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton({ if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0, modifier = Modifier.size(48.dp)) {
+            // time on the left, play in the middle, undo and redo on the right, right above the timeline
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterStart))
+                FilledTonalIconButton({ if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0, modifier = Modifier.size(48.dp).align(Alignment.Center)) {
                     Icon(if (playing) MuseIcons.Pause else MuseIcons.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(28.dp))
                 }
-                Slider(playhead.toFloat(), { playing = false; playhead = it.roundToLong() }, valueRange = 0f..maxOf(1f, duration.toFloat()), modifier = Modifier.weight(1f))
-                Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
+                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
+                }
             }
-            Timeline(project, playhead, selected, onSelect = { selected = it })
+            Timeline(project, playhead, selected, onSelect = { selected = it }, onScrub = { playing = false; playhead = it.coerceIn(0, duration) }) { picker = AssetKind.CLIP }
             if (!wide) BottomTools(4.dp, tools)
             }
             if (wide) SidePanel(4.dp, tools)
@@ -189,58 +192,83 @@ fun VideoScreen(id: String, back: () -> Unit) {
     }
 }
 
-/** Three tracks drawn to scale: clips one after another, overlays and audio at their times. */
+/**
+ * Three tracks drawn to scale under a playhead fixed in the middle, as in phone video editors:
+ * swiping the tracks moves through time, and the tracks follow the playhead while playing.
+ */
 @Composable
-private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, String>?, onSelect: (Pair<Track, String>?) -> Unit) {
-    val total = maxOf(p.durationMs, 5000L)
+private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, String>?, onSelect: (Pair<Track, String>?) -> Unit, onScrub: (Long) -> Unit, onAddClip: () -> Unit) {
+    val total = maxOf(p.durationMs, 1000L)
     val app = LocalContext.current.museApp
-    // short videos stretch to fill a wide screen; long ones scroll
+    fun Long.dp(): Dp = DP_PER_SECOND * (this / 1000f)
+    val pxPerMs = with(LocalDensity.current) { DP_PER_SECOND.toPx() } / 1000f
+    val scroll = rememberScrollState()
+    val scrub by rememberUpdatedState(onScrub)
+    LaunchedEffect(playhead) { if (!scroll.isScrollInProgress) scroll.scrollTo((playhead * pxPerMs).roundToInt()) }
+    LaunchedEffect(scroll) {
+        // only a finger on the timeline moves the playhead; our own scrollTo above must not feed back
+        snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (v, moving) -> if (moving) scrub((v / pxPerMs).roundToLong()) }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val perSecond = maxOf(DP_PER_SECOND, (maxWidth - 48.dp) / (total / 1000f))
-    fun Long.dp(): Dp = perSecond * (this / 1000f)
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.width(total.dp() + 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.fillMaxWidth().height(20.dp).clickable { onSelect(null) }) {
-                for (s in 0..total / 1000) Text("${s}s", Modifier.offset(x = (s * 1000).dp()), style = MaterialTheme.typography.labelSmall)
-            }
-            TrackRow {
-                p.clips.zip(p.clipStarts()).forEach { (c, start) ->
-                    val asset = app.muse.assets.get(c.assetId)
-                    Bar(start.dp(), c.lengthMs.dp(), asset?.name ?: "missing", Color(0xFF3D5AFE), selected == Track.CLIP to c.id) { onSelect(Track.CLIP to c.id) }
+        val half = maxWidth / 2
+        Box(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = half, vertical = 4.dp)) {
+            Column(Modifier.width(total.dp() + 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.fillMaxWidth().height(20.dp).clickable { onSelect(null) }) {
+                    for (s in 0..total / 1000) Text("${s}s", Modifier.offset(x = (s * 1000).dp()), style = MaterialTheme.typography.labelSmall)
                 }
-            }
-            TrackRow {
-                p.layers.forEach { l ->
-                    val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
-                    val label = if (l is TextLayer) "T " + l.text.lineSequence().first() else l.name
-                    Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, Color(0xFFC43E00), selected == Track.OVERLAY to l.id) { onSelect(Track.OVERLAY to l.id) }
+                TrackRow(48.dp) {
+                    var end = 0L
+                    p.clips.zip(p.clipStarts()).forEach { (c, start) ->
+                        val asset = app.muse.assets.get(c.assetId)
+                        // shortcut: the filmstrip repeats the clip's first frame; sample frames along the clip if users ask
+                        val thumb = remember(c.assetId) { asset?.let { app.renderer.frame(it.id, 0)?.asImageBitmap() } }
+                        Bar(start.dp(), c.lengthMs.dp(), asset?.name ?: "missing", Color(0xFF3D5AFE), selected == Track.CLIP to c.id, thumb) { onSelect(Track.CLIP to c.id) }
+                        end = start + c.lengthMs
+                    }
+                    Box(
+                        Modifier.offset(x = end.dp() + 4.dp).size(40.dp).align(Alignment.CenterStart).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primary).clickable(onClick = onAddClip),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(MuseIcons.Add, "Add clip", tint = MaterialTheme.colorScheme.onPrimary) }
                 }
-            }
-            TrackRow {
-                p.audio.forEach { a ->
-                    Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (app.muse.assets.get(a.assetId)?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id) { onSelect(Track.AUDIO to a.id) }
+                TrackRow {
+                    p.layers.forEach { l ->
+                        val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
+                        val label = if (l is TextLayer) "T " + l.text.lineSequence().first() else l.name
+                        Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, Color(0xFFC43E00), selected == Track.OVERLAY to l.id) { onSelect(Track.OVERLAY to l.id) }
+                    }
+                }
+                TrackRow {
+                    p.audio.forEach { a ->
+                        Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (app.muse.assets.get(a.assetId)?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id) { onSelect(Track.AUDIO to a.id) }
+                    }
                 }
             }
         }
-        // playhead
-        Box(Modifier.offset(x = playhead.dp()).width(2.dp).height(20.dp + 36.dp * 3 + 12.dp).background(Color(0xFFFF3EA5)))
-    }
+        // the playhead stays put; the tracks move under it
+        Box(Modifier.align(Alignment.TopCenter).width(2.dp).height(20.dp + 48.dp + 32.dp * 2 + 20.dp).background(MaterialTheme.colorScheme.onSurface))
     }
 }
 
 @Composable
-private fun TrackRow(content: @Composable BoxScope.() -> Unit) =
-    Box(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), content = content)
+private fun TrackRow(height: Dp = 32.dp, content: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), content = content)
 
 @Composable
-private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
+private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, thumb: ImageBitmap? = null, onClick: () -> Unit) {
     Box(
         Modifier.offset(x = x).width(maxOf(w, 8.dp)).fillMaxHeight().padding(1.dp).clip(RoundedCornerShape(5.dp))
             .background(color)
             .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(5.dp)) else Modifier)
             .clickable(onClick = onClick).padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    ) {
+        if (thumb != null) Row(Modifier.matchParentSize().padding(start = 0.dp)) {
+            repeat((w / 40.dp).toInt() + 1) { Image(thumb, null, Modifier.fillMaxHeight().width(40.dp), contentScale = ContentScale.Crop) }
+        }
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = if (thumb != null) Modifier.background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp) else Modifier)
+    }
 }
 
 @Composable

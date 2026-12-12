@@ -85,3 +85,17 @@ Not yet:
   - Clip panel: Split, Earlier, Later, Adjust, Delete as icon+label.
   - Overlay panel: Edit text, Top, Middle, Bottom, Delete as icon+label.
   - Audio panel: delete as an icon.
+
+## Round 6: layout patterns from CapCut, Alight Motion and Ibis Paint
+
+These are layout patterns only, with no art, branding or specific look copied.
+
+- **Video (CapCut/AM):**
+  - The preview sits on top.
+  - A transport row sits under the preview: time on the left, a 48dp Play in the centre, Undo/Redo on the right.
+  - The timeline scrolls under a fixed centre playhead. Swiping it scrubs, and playback scrolls it.
+  - Clips show a filmstrip thumbnail.
+  - A "+" sits at the end of the clip track.
+  - The bottom bar swaps to clip/overlay tools when something is selected.
+- **Export:** a filled primary button in the top-right corner, in both Video and Studio.
+- **Drawing (Ibis):** this round changes nothing. The left tool rail, the quick size/opacity sliders and the bottom colour/layers strip are already in place.

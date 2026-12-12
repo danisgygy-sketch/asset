@@ -162,7 +162,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                     IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
                     IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
                     Box {
-                        TextButton(onClick = { exportMenu = true }) { Text("Export") }
+                        Button(onClick = { exportMenu = true }, modifier = Modifier.padding(end = 8.dp)) { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
                             listOf("png" to "PNG (keeps transparency)", "jpeg" to "JPEG (smaller file)").forEach { (f, label) ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = {
