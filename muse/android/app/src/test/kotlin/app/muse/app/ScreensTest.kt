@@ -1,5 +1,6 @@
 package app.muse.app
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -49,10 +50,26 @@ class ScreensTest {
     @Test fun drawingLayersSheetAddsLayers() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
-        rule.onNodeWithText("Brush").assertExists()
-        rule.onNodeWithText("Layers").performClick()
-        rule.onNodeWithText("+ Add layer").performClick()
+        rule.onNodeWithContentDescription("Brush").assertExists()
+        rule.onNodeWithContentDescription("Layers").performClick()
+        rule.onNodeWithContentDescription("Add layer").performClick()
         assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
+    }
+
+    @Test fun straightRulerKeepsAWobblyStrokeOnOneLine() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Ruler: off").performClick()
+        rule.onNodeWithContentDescription("Ruler: straight").assertExists()
+        rule.onRoot().performTouchInput {
+            down(Offset(width * 0.55f, height * 0.35f))
+            moveTo(Offset(width * 0.7f, height * 0.38f)); moveTo(Offset(width * 0.85f, height * 0.33f))
+            up()
+        }
+        val pts = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last().points
+        val ys = pts.filterIndexed { i, _ -> i % 3 == 1 }
+        assertEquals(3, ys.size)
+        ys.forEach { assertEquals(ys[0], it, 0.01f) } // the ruler is horizontal, so every point keeps the start's height
     }
 
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {

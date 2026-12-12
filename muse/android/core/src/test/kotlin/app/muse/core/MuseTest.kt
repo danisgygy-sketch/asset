@@ -413,6 +413,14 @@ class MuseTest {
         assertNull((m.project(vid) as VideoProject).clips[0].adjust) // back to neutral is stored as none
     }
 
+    @Test fun `rulers snap a wobbly stroke onto a parallel line or a concentric circle`() {
+        val wobbly = listOf(0f, 10f, 1f, 5f, 12f, 0.5f, 10f, 9f, 1f)
+        val line = snap(wobbly, 3, Ruler(false, 0f, 0f, 100f, 0f)) // horizontal ruler: y stays at the start's 10
+        assertEquals(listOf(0f, 10f, 1f, 5f, 10f, 0.5f, 10f, 10f, 1f), line)
+        val ring = snap(listOf(10f, 0f, 1f, 0f, 20f, 1f), 3, Ruler(true, 0f, 0f, 50f, 0f)) // radius taken from the start: 10
+        assertEquals(0f, ring[3], 1e-4f); assertEquals(10f, ring[4], 1e-4f)
+    }
+
     @Test fun `smoothing steadies the middle and keeps the ends and pressure`() {
         val zigzag = listOf(0f, 0f, 1f, 10f, 10f, 0.5f, 20f, 0f, 1f, 30f, 10f, 1f, 40f, 0f, 1f)
         val s = smooth(zigzag, 3, 1)

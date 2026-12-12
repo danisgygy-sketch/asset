@@ -36,3 +36,10 @@ Review lenses: Material 3 / mobile-design, design critique, and WCAG 2.1 AA (con
 - Robolectric draws with its own font set. On a real device, Roboto and emoji fallback can differ slightly.
 - Dialogs with a text field never report idle under Robolectric at phone sizes, so the gallery shoots them on a stopped clock.
 - No TalkBack run was done. It needs a device.
+
+## Round 2: feedback from drawing on a real phone
+
+- **Text-heavy, cramped layout** → Drawing now uses a single row of icons (Brush, Eraser, Move, Ruler, Colour, Layers) and a 48dp top bar with Undo/Redo/⋮. Size and opacity are slim vertical sliders on the canvas edge. Brush types and colours open only when you tap the active brush or the colour. Tablets use the same layout.
+- **Eraser showed a grey block** → the stroke in progress is now drawn by the real renderer (`DrawingCache.drawLive`), so the eraser removes pixels live and each brush type looks right while drawing.
+- **Rulers** → the Ruler button cycles off → straight → circle. Strokes snap to the line parallel to the ruler (or the circle concentric with it) through the point where the stroke starts. Drag the handles to move the ruler (`snap` in core).
+- Icons are copied from material-icons 1.7.8 (Apache 2.0) into `ui/Icons.kt`. The eraser icon is our own.

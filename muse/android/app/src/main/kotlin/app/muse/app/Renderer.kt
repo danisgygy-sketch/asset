@@ -289,6 +289,24 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         }
         return out
     }
+
+    /**
+     * Draws the last [render] in document units onto [c] with [stroke] painted into the active layer,
+     * so a stroke in progress (an erase included) looks as it will once committed.
+     */
+    fun drawLive(c: Canvas, width: Int, height: Int, stroke: Stroke) {
+        val l = activeLayer ?: return
+        val dst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val f = Paint(Paint.FILTER_BITMAP_FLAG)
+        c.drawBitmap(below!!, null, dst, f)
+        if (l.visible) {
+            val save = c.saveLayerAlpha(dst, (l.opacity * 255).roundToInt())
+            c.drawBitmap(active!!, null, dst, f)
+            r.drawStroke(c, stroke)
+            c.restoreToCount(save)
+        }
+        c.drawBitmap(above!!, null, dst, f)
+    }
 }
 
 /** PorterDuff's MULTIPLY clears wherever the layer is transparent, so API 29+ uses the true blend modes. */

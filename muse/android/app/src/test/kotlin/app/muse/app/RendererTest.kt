@@ -126,8 +126,8 @@ class RendererTest {
             DrawingLayer("c", "c", strokes = listOf(stroke(80f, "#FF00FF00"))),
         ))
         val cache = DrawingCache(r, 100)
-        fun check(label: String) {
-            val got = cache.render(p, "b"); val want = r.bitmap(p, 100)
+        fun check(label: String, got: android.graphics.Bitmap = cache.render(p, "b")) {
+            val want = r.bitmap(p, 100)
             for (x in 0 until 100) for (y in 0 until 100) {
                 val (g, w) = got.getPixel(x, y) to want.getPixel(x, y)
                 val d = listOf(Color.alpha(g) - Color.alpha(w), Color.red(g) - Color.red(w), Color.green(g) - Color.green(w), Color.blue(g) - Color.blue(w)).maxOf { kotlin.math.abs(it) }
@@ -143,6 +143,13 @@ class RendererTest {
         withB { it.copy(strokes = it.strokes.dropLast(1)) }; check("undo")
         withB { it.copy(visible = false) }; check("hide")
         p = p.copy(layers = p.layers.map { if (it.id == "c") it.copy(strokes = emptyList()) else it }); check("other layer changed")
+
+        // a stroke in progress, here an erase, is shown exactly as it will look once committed
+        withB { it.copy(visible = true) }; cache.render(p, "b")
+        val live = stroke(50f, "#FF000000", erase = true)
+        val shown = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        cache.drawLive(android.graphics.Canvas(shown), 100, 100, live)
+        withB { it.copy(strokes = it.strokes + live) }; check("live erase", shown)
     }
 
     @Test fun pinchScalesAroundTheCentreAndTurns() {

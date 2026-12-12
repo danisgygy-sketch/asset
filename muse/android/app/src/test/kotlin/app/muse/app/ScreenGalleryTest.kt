@@ -64,9 +64,15 @@ class ScreenGalleryTest {
 
         show { DrawingScreen(drawing, back = {}) }
         shot("04-drawing")
-        tap("Layers")
+        rule.onNodeWithContentDescription("Layers").performClick()
         shot("05-drawing-layers")
         show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Brush").performClick() // the active brush: opens its options
+        rule.onNodeWithContentDescription("Ruler: off").performClick()
+        rule.onNodeWithContentDescription("Ruler: straight").performClick()
+        shot("18-drawing-brush-ruler")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Colour").performClick()
         rule.onNodeWithContentDescription("Custom color").performClick()
         shot("17-color-picker")
 

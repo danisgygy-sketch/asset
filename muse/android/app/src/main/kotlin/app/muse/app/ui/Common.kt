@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.Alignment
 import kotlin.math.roundToInt
@@ -40,7 +41,7 @@ import kotlinx.serialization.json.*
 /** A 48dp arrow instead of a "← Back" text button, so titles keep their room at large font sizes. */
 @Composable
 fun BackButton(back: () -> Unit) = IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
-    Text("←", style = MaterialTheme.typography.titleLarge)
+    Icon(MuseIcons.ArrowBack, null)
 }
 
 fun jsonArgs(vararg p: Pair<String, Any?>) = buildJsonObject {
