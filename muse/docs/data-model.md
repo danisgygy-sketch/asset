@@ -70,6 +70,7 @@ The kind is `video`. Shared fields come first, then `fps` (24/25/30/60). Video w
   - Clip length is `trimEndMs - trimStartMs`, at least 100 ms. The whole video is at most 10 minutes.
 - `layers: DesignLayer[]` are overlays: the same text, shape and image layers as a design.
   - `timing: {layerId: {startMs, endMs}}` says when each overlay is visible. A layer with no timing entry shows for the whole video.
+  - Clips have `adjust` (see below) and `transition`: `cut`, or `fade`, a 400 ms dip through black from the previous clip.
   - `keyframes: {layerId: [{atMs, dx, dy, scale, rotation, opacity, easing}]}` animates an overlay. `atMs` counts from when the overlay appears. The values are relative to the layer (offset, size multiplier around the centre, added degrees, opacity multiplier), so moving the layer keeps its animation. Between keys the values ease (`linear`, `ease_in`, `ease_out`, `ease_in_out`); outside them they hold. Missing in older files means no animation.
 - `audio: AudioClip[]` holds up to 20 clips.
   - AudioClip: `id, assetId, startMs` (timeline position)`, trimStartMs, trimEndMs, volume`.
@@ -102,3 +103,9 @@ When the format changes:
 1. Bump `FORMAT_VERSION`.
 2. Add a step in `ProjectStore.loadAll` that upgrades older files when they are read.
 3. Add a test with a saved v(N-1) file.
+
+## Effects (Phase 3)
+
+- `adjust: {brightness, contrast, saturation}` on image layers and video clips. Each value is -1..1, with 0 meaning unchanged and saturation -1 meaning grey. A missing value means no adjustment. The preview and the export use the same color matrix (`core/Effects.kt`).
+- `blend` on every design layer: `normal` (the default), `multiply`, `screen` or `overlay`. It applies in design projects only. Video overlays always draw normally, because the export composites them over the video as one picture.
+

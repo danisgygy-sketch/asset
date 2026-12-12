@@ -163,4 +163,27 @@ class RendererTest {
         assertEquals(0x000000, mid.rgb(5, 10))
         assertEquals(0xFFFFFF, r.bitmap(p, 100, timeMs = 2500).rgb(70, 10)) // held at the last key
     }
+
+    @Test fun blendModesAdjustmentsAndClipFades() {
+        val blend = DesignProject("p", "P", 100, 100, "#FFFF0000", listOf(
+            ShapeLayer("m", "m", 0f, 0f, 50f, 100f, fill = "#FF00FF00", blend = "multiply"),
+            ShapeLayer("s", "s", 50f, 0f, 50f, 100f, fill = "#FF00FF00", blend = "screen"),
+        ))
+        val b = r.bitmap(blend, 100)
+        assertEquals(0x000000, b.rgb(25, 50)) // red × green
+        assertEquals(0xFFFF00, b.rgb(75, 50)) // red screen green
+
+        val red = assets.add("r", "r", java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray(), "image/png", 10, 10, null, 0)
+        val grey = r.bitmap(DesignProject("g", "G", 10, 10, "#FFFFFFFF", listOf(ImageLayer("i", "i", 0f, 0f, 10f, 10f, red.id, adjust = Adjust(saturation = -1f)))), 10)
+        val px = grey.getPixel(5, 5)
+        assertEquals(Color.red(px), Color.green(px)); assertEquals(Color.red(px), Color.blue(px)) // red without colour is a grey
+        assertEquals(54.0, Color.red(px).toDouble(), 2.0) // 0.2126 × 255
+
+        val v = VideoProject("v", "V", 10, 10, "#FF000000", clips = listOf(VideoClip("a", red.id, 0, 1000), VideoClip("b", red.id, 0, 1000, transition = "fade")))
+        assertEquals(0xFF0000, r.bitmap(v, 10, timeMs = 300).rgb(5, 5))
+        assertEquals(128.0, Color.red(r.bitmap(v, 10, timeMs = 800).getPixel(5, 5)).toDouble(), 3.0) // half way into the dip
+        assertEquals(0x000000, r.bitmap(v, 10, timeMs = 1000).rgb(5, 5)) // the joint is black
+    }
 }

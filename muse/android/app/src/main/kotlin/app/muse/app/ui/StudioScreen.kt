@@ -73,6 +73,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var showImages by remember { mutableStateOf(false) }
     var showBackground by remember { mutableStateOf(false) }
     var showCrop by remember { mutableStateOf(false) }
+    var showAdjust by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
 
     // while dragging, render the layer at its moved (and snapped) position; commit once on release
@@ -135,6 +136,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             val index = project.layers.indexOf(selected)
                             AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }, { Text("Forward") }, enabled = index < project.layers.size - 1)
                             AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }, { Text("Backward") }, enabled = index > 0)
+                            AssistChip({ update("blend" to BLENDS.next(selected.blend)) }, { Text("Blend: ${selected.blend}") })
                             AssistChip({ ctx.run("studio_duplicate_layer", "projectId" to id, "layerId" to selected.id)?.let { selectedId = it.str("layerId") } }, { Text("Duplicate") })
                             AssistChip({ ctx.run("studio_delete_layer", "projectId" to id, "layerId" to selected.id); selectedId = null }, { Text("Delete") })
                         }
@@ -159,7 +161,10 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                 }
                                 selected.gradient?.let { g -> ColorRow(g, { update("gradient" to it) }) }
                             }
-                            is ImageLayer -> AssistChip({ showCrop = true }, { Text(if (selected.crop == null) "Crop" else "Crop (on)") })
+                            is ImageLayer -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AssistChip({ showCrop = true }, { Text(if (selected.crop == null) "Crop" else "Crop (on)") })
+                                AssistChip({ showAdjust = true }, { Text(if (selected.adjust == null) "Adjust" else "Adjust (on)") })
+                            }
                         }
                         var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +260,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         text = { ColorRow(project.background, { ctx.run("studio_set_background", "projectId" to id, "background" to it) }) },
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
+    if (showAdjust && selected is ImageLayer) AdjustSheet(selected.adjust, onDismiss = { showAdjust = false }) { update(*it) }
     if (showCrop && selected is ImageLayer) CropSheet(selected, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
     if (showImages) AssetPickerSheet(onDismiss = { showImages = false }) { assetId ->
         ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId)?.let { selectedId = it.str("layerId") }
@@ -303,6 +309,28 @@ private fun CropSheet(l: ImageLayer, onDismiss: () -> Unit, onApply: (List<Float
                 TextButton(onClick = { onApply(listOf(0f, 0f, 0f, 0f)); onDismiss() }) { Text("Reset") }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = { onApply(c.toList()); onDismiss() }) { Text("Apply") }
+            }
+        }
+    }
+}
+
+/** Brightness, contrast and saturation sliders; [onApply] gets the tool arguments. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AdjustSheet(adjust: Adjust?, onDismiss: () -> Unit, onApply: (Array<Pair<String, Any?>>) -> Unit) {
+    val a = adjust ?: Adjust()
+    val v = remember { mutableStateListOf(a.brightness, a.contrast, a.saturation) }
+    val keys = listOf("brightness", "contrast", "saturation")
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Adjust", style = MaterialTheme.typography.titleMedium)
+            listOf("Brightness", "Contrast", "Saturation").forEachIndexed { i, label ->
+                LabeledSlider("$label ${(v[i] * 100).roundToInt()}", v[i], -1f..1f) { v[i] = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onApply(keys.map { it to 0f }.toTypedArray()); onDismiss() }) { Text("Reset") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { onApply(keys.zip(v.toList()).toTypedArray()); onDismiss() }) { Text("Apply") }
             }
         }
     }

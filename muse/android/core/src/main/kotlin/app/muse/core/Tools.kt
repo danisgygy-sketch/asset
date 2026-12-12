@@ -479,21 +479,23 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_add_image_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
-    Tool("studio_update_layer", "Move, resize, rotate or restyle a design layer. Give only what changes. text, fontSize, color, bold, align, font, lineSpacing, shadow apply to text layers; fill, cornerRadius, strokeColor, strokeWidth, gradient, gradientAngle, removeGradient to shapes; crop to images.", false,
+    Tool("studio_update_layer", "Move, resize, rotate or restyle a design layer. Give only what changes. text, fontSize, color, bold, align, font, lineSpacing, shadow apply to text layers; fill, cornerRadius, strokeColor, strokeWidth, gradient, gradientAngle, removeGradient to shapes; crop, brightness, contrast, saturation to images; blend to any layer of a design project.", false,
         objectSchema(projectId, layerId, "name" to sStr("Name."), "x" to coord("Left."), "y" to coord("Top."), "width" to size("Width."), "height" to size("Height."),
             "rotation" to sNum("Degrees clockwise around the centre.", -3600, 3600), opacity, "visible" to sBool("Show or hide."),
             "text" to sStr("Text."), "fontSize" to sNum("Font size in px.", 1, 1000), "color" to sColor("Text color."), "bold" to sBool("Bold."),
             "align" to sEnum("Alignment.", "start", "center", "end"),
             "fill" to sColor("Shape fill."), "cornerRadius" to sNum("Rounded corners.", 0, Limits.MAX_COORD),
             "strokeColor" to sColor("Shape outline color."), "strokeWidth" to sNum("Shape outline width.", 0, 1000),
-            *textStyle, *gradientProps, "removeGradient" to sBool("Make the fill flat again."), cropProp, *timingProps,
+            *textStyle, *gradientProps, "removeGradient" to sBool("Make the fill flat again."), cropProp, *adjustProps,
+            "blend" to sEnum("How the layer mixes with what is under it (design projects only).", *BLENDS.toTypedArray()), *timingProps,
             required = listOf("projectId", "layerId"))) { a ->
         val p = layered(a)
         val l = p.layer(a.str("layerId"))
         val m = Limits.MAX_COORD
         val textKeys = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow")
         val shapeKeys = listOf("fill", "cornerRadius", "strokeColor", "strokeWidth", "gradient", "gradientAngle", "removeGradient")
-        if (l !is ImageLayer && a.has("crop")) fail("'crop' only applies to image layers.")
+        if (l !is ImageLayer) (listOf("crop") + ADJUST_KEYS).firstOrNull { a.has(it) }?.let { fail("'$it' only applies to image layers.") }
+        if (a.has("blend") && p is VideoProject) fail("Blend modes work in design projects only; video overlays always draw normally.")
         if (l !is TextLayer) textKeys.firstOrNull { a.has(it) }?.let { fail("'$it' only applies to text layers; '${l.id}' is ${l.javaClass.simpleName}.") }
         if (l !is ShapeLayer) shapeKeys.firstOrNull { a.has(it) }?.let { fail("'$it' only applies to shape layers; '${l.id}' is ${l.javaClass.simpleName}.") }
         var n = l.withCommon(
@@ -521,6 +523,10 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             n = n.copy(crop = c)
             // keep the picture undistorted: same width, height from the new visible aspect
             if (!a.has("height")) muse.assets.get(n.assetId)?.croppedSize(c)?.let { s -> n = n.withCommon(height = n.width * s.height / s.width) }
+        }
+        if (n is ImageLayer && ADJUST_KEYS.any { a.has(it) }) n = n.copy(adjust = a.adjust(n.adjust))
+        a.opt("blend") { choice(it, BLENDS) }?.let { b ->
+            n = when (val x = n) { is TextLayer -> x.copy(blend = b); is ShapeLayer -> x.copy(blend = b); is ImageLayer -> x.copy(blend = b) }
         }
         var after = p.withLayer(n)
         if (a.has("startMs") || a.has("endMs")) {
@@ -567,6 +573,15 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps)
         muse.commit(this, "studio_create_video_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
+    },
+    Tool("studio_set_clip_look", "Color-adjust a clip on the main track and choose how it starts: cut, or fade (dip through black from the previous clip).", false,
+        objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), *adjustProps,
+            "transition" to sEnum("How this clip follows the previous one.", *TRANSITIONS.toTypedArray()), required = listOf("projectId", "clipId"))) { a ->
+        val p = video(a)
+        val c = p.clips.firstOrNull { it.id == a.str("clipId") } ?: fail("No clip '${a.str("clipId")}'.")
+        val n = c.copy(adjust = if (ADJUST_KEYS.any { a.has(it) }) a.adjust(c.adjust) else c.adjust, transition = a.opt("transition") { choice(it, TRANSITIONS) } ?: c.transition)
+        muse.commit(this, "studio_set_clip_look", p, p.copy(clips = p.clips.map { if (it.id == c.id) n else it }))
+        buildJsonObject { put("clipId", c.id) }
     },
     Tool("studio_set_keyframe", "Animate a video overlay: set its look at a moment, relative to when the overlay appears. Between keys it changes smoothly; before the first and after the last it holds. Values are relative to the layer, so moving it keeps the animation. A key at the same atMs is replaced.", false,
         objectSchema(projectId, layerId, "atMs" to ms("Milliseconds after the overlay appears."),
@@ -725,6 +740,17 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
 
 // ---------------------------------------------------------------- video helpers
 
+private val ADJUST_KEYS = listOf("brightness", "contrast", "saturation")
+private val adjustProps = arrayOf(
+    "brightness" to sNum("-1..1, 0 = unchanged.", -1, 1), "contrast" to sNum("-1..1, 0 = unchanged.", -1, 1),
+    "saturation" to sNum("-1..1, 0 = unchanged, -1 = black and white.", -1, 1),
+)
+/** [old] with the adjust values given in this call; null when everything is back to 0. */
+private fun Args.adjust(old: Adjust?): Adjust? {
+    val o = old ?: Adjust()
+    val n = Adjust(opt("brightness") { float(it, -1f, 1f) } ?: o.brightness, opt("contrast") { float(it, -1f, 1f) } ?: o.contrast, opt("saturation") { float(it, -1f, 1f) } ?: o.saturation)
+    return n.takeIf { it != Adjust() }
+}
 private fun Args.ms(k: String): Long = int(k, 0, Limits.MAX_VIDEO_MS.toInt()).toLong()
 private val ms = { d: String -> sInt("$d In milliseconds.", 0, Limits.MAX_VIDEO_MS.toInt()) }
 private val timingProps = arrayOf(

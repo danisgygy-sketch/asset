@@ -252,6 +252,13 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
         AssistChip({ ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }, { Text("Later ▶") }, enabled = index < p.clips.size - 1)
         AssistChip({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id); onDone() }, { Text("Delete") })
     }
+    var adjusting by remember { mutableStateOf(false) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        AssistChip({ adjusting = true }, { Text(if (c.adjust == null) "Adjust" else "Adjust (on)") })
+        FilterChip(c.transition == "fade", { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, "transition" to if (c.transition == "fade") "cut" else "fade") },
+            { Text("Fade in from previous") }, enabled = index > 0)
+    }
+    if (adjusting) AdjustSheet(c.adjust, onDismiss = { adjusting = false }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
     if (asset?.type == "video") {
         val len = (asset.durationMs ?: c.trimEndMs).toFloat()
         var range by remember(c) { mutableStateOf(c.trimStartMs.toFloat()..c.trimEndMs.toFloat()) }

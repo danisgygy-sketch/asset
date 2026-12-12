@@ -1,8 +1,11 @@
 package app.muse.app
 
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Rect
 import android.graphics.Shader
@@ -12,6 +15,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -102,11 +106,12 @@ class Renderer(private val assets: AssetStore) {
                 val i = starts.indices.lastOrNull { starts[it] <= timeMs } ?: -1
                 if (i >= 0) {
                     val clip = p.clips[i]
-                    val local = clip.trimStartMs + (timeMs - starts[i]).coerceIn(0, clip.lengthMs - 1)
-                    frame(clip.assetId, local)?.let { f ->
+                    val inClip = (timeMs - starts[i]).coerceIn(0, clip.lengthMs - 1)
+                    frame(clip.assetId, clip.trimStartMs + inClip)?.let { f ->
                         val s = minOf(p.width.toFloat() / f.width, p.height.toFloat() / f.height)
                         val (w, h) = f.width * s to f.height * s
-                        c.drawBitmap(f, null, RectF((p.width - w) / 2, (p.height - h) / 2, (p.width + w) / 2, (p.height + h) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                        c.drawBitmap(f, null, RectF((p.width - w) / 2, (p.height - h) / 2, (p.width + w) / 2, (p.height + h) / 2),
+                            Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) })
                     }
                 }
                 overlaysAt(p, timeMs).forEach { drawLayer(c, it) }
@@ -170,7 +175,11 @@ class Renderer(private val assets: AssetStore) {
     // ------------------------------------------------ design layers
 
     private fun drawLayer(c: Canvas, l: DesignLayer) {
-        val save = if (l.opacity < 1f) c.saveLayerAlpha(null, (l.opacity * 255).roundToInt()) else c.save()
+        val save = when {
+            l.blend != "normal" -> c.saveLayer(null, Paint().apply { alpha = (l.opacity * 255).roundToInt(); blend(l.blend) })
+            l.opacity < 1f -> c.saveLayerAlpha(null, (l.opacity * 255).roundToInt())
+            else -> c.save()
+        }
         c.rotate(l.rotation, l.x + l.width / 2, l.y + l.height / 2)
         val box = RectF(l.x, l.y, l.x + l.width, l.y + l.height)
         when (l) {
@@ -195,7 +204,7 @@ class Renderer(private val assets: AssetStore) {
             }
             is ImageLayer -> image(l.assetId)?.let { bmp ->
                 val src = l.crop?.let { (cl, ct, cr, cb) -> Rect((bmp.width * cl).roundToInt(), (bmp.height * ct).roundToInt(), (bmp.width * (1 - cr)).roundToInt(), (bmp.height * (1 - cb)).roundToInt()) }
-                c.drawBitmap(bmp, src, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+                c.drawBitmap(bmp, src, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { colorFilter = filter(colorMatrix(l.adjust)) })
             }
                 ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
         }
@@ -270,3 +279,13 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         return out
     }
 }
+
+/** PorterDuff's MULTIPLY clears wherever the layer is transparent, so API 29+ uses the true blend modes. */
+private fun Paint.blend(name: String) {
+    if (Build.VERSION.SDK_INT >= 29) blendMode = mapOf("multiply" to BlendMode.MULTIPLY, "screen" to BlendMode.SCREEN, "overlay" to BlendMode.OVERLAY).getValue(name)
+    // shortcut: Android 8–9 draws multiply as darken (close, not exact); drop when minSdk reaches 29
+    else xfermode = PorterDuffXfermode(mapOf("multiply" to PorterDuff.Mode.DARKEN, "screen" to PorterDuff.Mode.SCREEN, "overlay" to PorterDuff.Mode.OVERLAY).getValue(name))
+}
+
+/** [m] from [colorMatrix] as a paint filter; Android's matrix takes offsets in 0..255. */
+private fun filter(m: FloatArray?) = m?.let { ColorMatrixColorFilter(ColorMatrix(it.copyOf().apply { for (r in 0..3) this[r * 5 + 4] *= 255f })) }

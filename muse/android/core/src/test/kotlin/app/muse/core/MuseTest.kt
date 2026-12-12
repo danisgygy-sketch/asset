@@ -380,4 +380,36 @@ class MuseTest {
         // projects saved before keyframes existed still load
         assertEquals(emptyMap(), museJson.decodeFromString<Project>("""{"kind":"video","id":"a","name":"a","width":2,"height":2}""").let { (it as VideoProject).keyframes })
     }
+
+    @Test fun `color matrix, fades and the effect tools`() {
+        assertNull(colorMatrix(null))
+        assertNull(colorMatrix(Adjust()))
+        val grey = colorMatrix(Adjust(saturation = -1f))!!
+        assertEquals(grey[0], grey[5], 1e-6f) // every channel takes the same luminance mix
+        assertEquals(0.7152f, grey[1], 1e-4f)
+        assertTrue(colorMatrix(null, fade = 0f)!!.take(15).all { it == 0f }) // fully faded is black
+        assertEquals(0.2f, colorMatrix(Adjust(brightness = 0.2f))!![4], 1e-6f)
+
+        val v = VideoProject("v", "v", 2, 2, clips = listOf(VideoClip("a", "x", 0, 2000), VideoClip("b", "x", 0, 2000, transition = "fade")))
+        assertEquals(1f, v.fadeAt(0, 0))
+        assertEquals(0.5f, v.fadeAt(0, 1800), 1e-4f)
+        assertEquals(0f, v.fadeAt(1, 0))
+        assertEquals(1f, v.fadeAt(1, 1000))
+
+        val m = muse()
+        val vid = m.ok("studio_create_video_project", "name" to "V", "preset" to "9:16").s("projectId")
+        val text = m.ok("studio_add_text_layer", "projectId" to vid, "text" to "Hi").s("layerId")
+        assertTrue(m.err("studio_update_layer", "projectId" to vid, "layerId" to text, "blend" to "multiply").contains("design projects only"))
+        assertTrue(m.err("studio_update_layer", "projectId" to vid, "layerId" to text, "brightness" to 0.2).contains("image layers"))
+        val des = m.ok("studio_create_design_project", "name" to "D", "preset" to "1:1").s("projectId")
+        val shape = m.ok("studio_add_shape_layer", "projectId" to des, "shape" to "rect").s("layerId")
+        m.ok("studio_update_layer", "projectId" to des, "layerId" to shape, "blend" to "screen")
+        assertEquals("screen", (m.project(des) as DesignProject).layers[0].blend)
+        val img = m.assets.add("im", "logo", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val clip = m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to img.id).s("clipId")
+        m.ok("studio_set_clip_look", "projectId" to vid, "clipId" to clip, "saturation" to -1, "transition" to "fade")
+        assertEquals(VideoClip(clip, img.id, 0, 3000, adjust = Adjust(saturation = -1f), transition = "fade"), (m.project(vid) as VideoProject).clips[0])
+        m.ok("studio_set_clip_look", "projectId" to vid, "clipId" to clip, "saturation" to 0)
+        assertNull((m.project(vid) as VideoProject).clips[0].adjust) // back to neutral is stored as none
+    }
 }

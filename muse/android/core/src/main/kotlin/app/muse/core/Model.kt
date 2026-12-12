@@ -91,6 +91,8 @@ sealed interface DesignLayer {
     val width: Float
     val height: Float
     val rotation: Float
+    /** normal, multiply, screen or overlay: how the layer mixes with what is under it (design projects). */
+    val blend: String
 }
 
 @Serializable
@@ -116,6 +118,7 @@ data class TextLayer(
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
+    override val blend: String = "normal",
 ) : DesignLayer
 
 @Serializable
@@ -139,6 +142,7 @@ data class ShapeLayer(
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
+    override val blend: String = "normal",
 ) : DesignLayer
 
 @Serializable
@@ -156,6 +160,9 @@ data class ImageLayer(
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
+    override val blend: String = "normal",
+    /** Color adjustment, null = none. */
+    val adjust: Adjust? = null,
 ) : DesignLayer
 
 // ---------------------------------------------------------------- Creative Studio (video)
@@ -197,6 +204,10 @@ data class VideoProject(
     fun clipStarts(): List<Long> = clips.runningFold(0L) { t, c -> t + c.lengthMs }.dropLast(1)
 }
 
+/** Brightness, contrast and saturation, each -1..1 with 0 = unchanged (-1 saturation = grey). */
+@Serializable
+data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f)
+
 @Serializable
 data class TimeRange(val startMs: Long, val endMs: Long)
 
@@ -218,7 +229,12 @@ data class Keyframe(
 
 /** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
 @Serializable
-data class VideoClip(val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f) {
+data class VideoClip(
+    val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f,
+    val adjust: Adjust? = null,
+    /** cut, or fade: dip through black from the previous clip into this one. */
+    val transition: String = "cut",
+) {
     val lengthMs get() = trimEndMs - trimStartMs
 }
 

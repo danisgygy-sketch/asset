@@ -20,6 +20,7 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -187,8 +188,24 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             .build()
     }
     return Composition.Builder(sequences)
-        .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Overlays(p, renderer))))))
+        .setEffects(Effects(emptyList(), listOfNotNull(clipLook(p), OverlayEffect(listOf(Overlays(p, renderer))))))
         .build()
+}
+
+/** Clip color adjustments and fades, applied before the overlays; null when no clip has any. */
+@OptIn(UnstableApi::class)
+private fun clipLook(p: VideoProject): RgbMatrix? {
+    if (p.clips.none { it.adjust != null || it.transition == "fade" }) return null
+    val starts = p.clipStarts()
+    val identity = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+    return RgbMatrix { us, _ ->
+        // composition time, like the overlays; shortcut: assumes Media3 passes timeline time here, check on a device
+        val ms = us / 1000
+        val i = starts.indices.lastOrNull { starts[it] <= ms } ?: return@RgbMatrix identity
+        val m = colorMatrix(p.clips[i].adjust, p.fadeAt(i, ms - starts[i])) ?: return@RgbMatrix identity
+        // 4×5 row-major to Media3's 4×4 column-major; the offsets ride on alpha (1 for video)
+        FloatArray(16).apply { for (r in 0..3) { for (c in 0..3) this[c * 4 + r] = if (c == 3) m[r * 5 + 4] else m[r * 5 + c] }; this[15] = 1f }
+    }
 }
 
 /** Draws a video's overlays for each output frame; re-renders only when what is visible changes (a new overlay, or an animation step). */
