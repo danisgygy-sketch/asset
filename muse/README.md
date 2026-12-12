@@ -5,9 +5,25 @@ Muse is an Android app that combines a drawing studio and a design studio. An AI
 ```
 android/core      pure Kotlin: project model, stores, every command (the tool catalog), undo
 android/adapter   pure Kotlin: loopback TCP server (127.0.0.1:47615) with a pairing token
-android/app       Jetpack Compose app: Home, Drawing, Studio, AI agent screens; renderer; foreground service
+android/app       Jetpack Compose app: Home, Drawing, Studio (poster), Video, AI agent screens; renderer; Media3 export; foreground service
 bridge            Node.js MCP stdio server that runs in Termux and forwards tools to the app
 ```
+
+## Status (v0.1, about 20% of the full product)
+
+| Area | Done | Not yet |
+|---|---|---|
+| Foundation | Projects: create, rename, duplicate, delete (with confirmation, undoable). Saved on every change, written atomically. Asset Library holds images, video and audio. Undo/redo. PNG/JPEG/MP4 export. | Cloud sync, asset tags/folders, thumbnails cache |
+| Drawing | Presets/custom size, pan/zoom, brush/eraser with stylus pressure, size/opacity, palette, layers (add/hide/reorder/opacity/delete/clear), move/scale a layer, import image, publish artwork or a layer to the library | Free color picker, lasso selection, blend modes, custom brushes |
+| Studio poster | Presets, text/shape/image layers, move (drag with snap guides), resize, rotate, crop, reorder, duplicate, hide, opacity, fonts, line spacing, shadow, gradients | Pinch-resize handles, templates, more fonts, masks |
+| Studio video | Timeline with clips (video or image), trim, split, reorder, delete, timed text/image overlays, audio tracks with volume, scrub preview, MP4 export (Media3) | Real-time playback with sound, transitions, keyframes |
+| MCP | 42 tools over a paired loopback socket. Read-only mode, operation log, "undo last AI change", previews as images. The `muse-bridge` npm package runs in Termux. | Remote (phone-to-PC) connection |
+
+**Not verified on a real phone yet.** The JVM tests (core, adapter, Robolectric pixel and screen tests) and the bridge tests pass, but some things can only run on a device:
+- Video import, scrub frames from real videos, and MP4 export.
+- Touch and stylus feel.
+
+Try those first.
 
 ## Try it on a phone
 
