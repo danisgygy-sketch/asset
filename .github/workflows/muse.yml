@@ -19,7 +19,7 @@ jobs:
         run: npm install && npm test
       - name: Kotlin tests and debug APK
         working-directory: muse/android
-        run: ./gradlew --no-daemon :core:test :adapter:test :app:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon :core:test :adapter:test :app:verifyRoborazziDebug :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: muse-debug-apk
@@ -27,5 +27,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: muse-screenshots
-          path: muse/android/app/build/screenshots
+          name: muse-screenshot-diffs
+          path: muse/android/app/build/outputs/roborazzi
+          if-no-files-found: ignore

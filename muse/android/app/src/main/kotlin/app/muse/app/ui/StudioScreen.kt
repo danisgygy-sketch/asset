@@ -91,7 +91,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = back) { Text("← Back") } },
+                navigationIcon = { BackButton(back) },
                 actions = {
                     TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
                     TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
@@ -110,7 +110,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 3.dp) {
+            Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (selected == null) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,8 +130,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             if (selected is TextLayer) AssistChip({ editText = selected }, { Text("Edit text") })
                             AssistChip({ grow(selected, 1 / 1.1f).let { update(*it) } }, { Text("Smaller") })
                             AssistChip({ grow(selected, 1.1f).let { update(*it) } }, { Text("Bigger") })
-                            AssistChip({ update("rotation" to selected.rotation - 15) }, { Text("⟲ 15°") })
-                            AssistChip({ update("rotation" to selected.rotation + 15) }, { Text("⟳ 15°") })
+                            AssistChip({ update("rotation" to selected.rotation - 15) }, { Text("Rotate −15°") })
+                            AssistChip({ update("rotation" to selected.rotation + 15) }, { Text("Rotate +15°") })
                             val index = project.layers.indexOf(selected)
                             AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }, { Text("Forward") }, enabled = index < project.layers.size - 1)
                             AssistChip({ ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }, { Text("Backward") }, enabled = index > 0)

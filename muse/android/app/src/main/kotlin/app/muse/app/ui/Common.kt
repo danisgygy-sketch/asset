@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +26,12 @@ import app.muse.core.Project
 import app.muse.core.USER
 import app.muse.core.colorToArgb
 import kotlinx.serialization.json.*
+
+/** A 48dp arrow instead of a "← Back" text button, so titles keep their room at large font sizes. */
+@Composable
+fun BackButton(back: () -> Unit) = IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
+    Text("←", style = MaterialTheme.typography.titleLarge)
+}
 
 fun jsonArgs(vararg p: Pair<String, Any?>) = buildJsonObject {
     p.forEach { (k, v) ->

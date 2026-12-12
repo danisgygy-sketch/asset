@@ -92,7 +92,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = back) { Text("← Back") } },
+                navigationIcon = { BackButton(back) },
                 actions = {
                     TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
                     TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
@@ -130,7 +130,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium)
             }
             Timeline(project, playhead, selected, onSelect = { selected = it })
-            Surface(tonalElevation = 3.dp) {
+            Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 96.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val sel = selected
                     val clip = sel?.takeIf { it.first == Track.CLIP }?.let { s -> project.clips.firstOrNull { it.id == s.second } }
@@ -202,12 +202,12 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
                 p.layers.forEach { l ->
                     val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
                     val label = if (l is TextLayer) "T " + l.text.lineSequence().first() else l.name
-                    Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, Color(0xFFFF6D00), selected == Track.OVERLAY to l.id) { onSelect(Track.OVERLAY to l.id) }
+                    Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, Color(0xFFC43E00), selected == Track.OVERLAY to l.id) { onSelect(Track.OVERLAY to l.id) }
                 }
             }
             TrackRow {
                 p.audio.forEach { a ->
-                    Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (app.muse.assets.get(a.assetId)?.name ?: "missing"), Color(0xFF00897B), selected == Track.AUDIO to a.id) { onSelect(Track.AUDIO to a.id) }
+                    Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (app.muse.assets.get(a.assetId)?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id) { onSelect(Track.AUDIO to a.id) }
                 }
             }
         }
@@ -224,8 +224,8 @@ private fun TrackRow(content: @Composable BoxScope.() -> Unit) =
 private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.offset(x = x).width(maxOf(w, 8.dp)).fillMaxHeight().padding(1.dp).clip(RoundedCornerShape(5.dp))
-            .background(color.copy(alpha = if (selected) 1f else 0.7f))
-            .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(5.dp)) else Modifier)
+            .background(color)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(5.dp)) else Modifier)
             .clickable(onClick = onClick).padding(horizontal = 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) { Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }

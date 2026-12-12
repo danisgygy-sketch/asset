@@ -24,7 +24,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AgentScreen(back: () -> Unit) {
     val ctx = LocalContext.current
@@ -42,10 +42,10 @@ fun AgentScreen(back: () -> Unit) {
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { /* the service runs either way */ }
     val time = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("AI agent") }, navigationIcon = { TextButton(onClick = back) { Text("← Back") } }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("AI agent") }, navigationIcon = { BackButton(back) }) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Card {
+                Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Allow AI agent", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -74,12 +74,14 @@ fun AgentScreen(back: () -> Unit) {
                 }
             }
             item {
-                Card {
+                Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Pair Termux", style = MaterialTheme.typography.titleMedium)
                         Text("Run this once in Termux (or your proot shell). Keep it private: it lets an app edit your projects.", style = MaterialTheme.typography.bodySmall)
-                        SelectionContainer { Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // the token stays hidden on screen (screen sharing, screenshots) unless asked for
+                        var reveal by remember { mutableStateOf(false) }
+                        SelectionContainer { Text(if (reveal) command else command.replace(agent.token, "••••••••"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 val clip = ClipData.newPlainText("Muse pairing", command)
                                 if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
@@ -87,12 +89,13 @@ fun AgentScreen(back: () -> Unit) {
                                 ctx.toast("Copied")
                             }) { Text("Copy pairing command") }
                             OutlinedButton(onClick = { agent.rotateToken(); command = agent.pairCommand; ctx.toast("New token. Pair again in Termux.") }) { Text("New token") }
+                            TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") }
                         }
                     }
                 }
             }
             item {
-                Card {
+                Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Set up once in Termux", style = MaterialTheme.typography.titleMedium)
                         listOf(

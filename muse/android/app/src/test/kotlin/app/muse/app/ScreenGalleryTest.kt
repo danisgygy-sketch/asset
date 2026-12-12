@@ -1,0 +1,90 @@
+package app.muse.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import app.muse.app.ui.*
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Every screen, dialog and sheet as a golden image in src/test/screenshots/<variant>/.
+ * Record: ./gradlew :app:recordRoborazziDebug — check: ./gradlew :app:verifyRoborazziDebug.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+class ScreenGalleryTest {
+    @get:Rule val rule = createComposeRule()
+    private val app get() = ApplicationProvider.getApplicationContext<MuseApplication>()
+
+    @Test fun phone() = gallery("phone")
+    @Config(qualifiers = "+night") @Test fun phoneDark() = gallery("phone-dark")
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi") @Test fun tablet() = gallery("tablet")
+    @Test fun phoneLargeFont() { RuntimeEnvironment.setFontScale(1.3f); gallery("phone-font130") }
+
+    private fun gallery(variant: String) {
+        val f = Fixtures(app)
+        var screen by mutableStateOf<@Composable () -> Unit>({ HomeScreen(open = {}) })
+        rule.setContent { MuseTheme { screen() } }
+        fun capture(name: String) = captureScreenRoboImage("src/test/screenshots/$variant/$name.png")
+        fun shot(name: String) { rule.waitForIdle(); capture(name) }
+        fun tap(text: String) = rule.onNodeWithText(text).performClick()
+        fun show(s: @Composable () -> Unit) { screen = { }; rule.waitForIdle(); screen = s }
+        /** A dialog with a text field never reports idle under Robolectric on phone sizes: open it on a stopped clock, shoot, close it. */
+        fun dialogShot(name: String, open: () -> Unit) {
+            rule.waitForIdle(); rule.mainClock.autoAdvance = false
+            open(); rule.mainClock.advanceTimeBy(2_000); capture(name)
+            val back = screen; screen = { }; rule.mainClock.advanceTimeBy(500)
+            rule.mainClock.autoAdvance = true; screen = back
+        }
+
+        shot("01-home-empty")
+        dialogShot("02-new-design-dialog") { rule.onAllNodes(androidx.compose.ui.test.hasText("New +"))[1].performClick() }
+
+        // before any project exists, so the activity list holds no clock times or random ids
+        show { AgentScreen(back = {}) }
+        shot("15-agent")
+
+        val poster = f.poster(); val drawing = f.drawing(); val video = f.video()
+        show { HomeScreen(open = {}) }
+        shot("03-home-projects")
+
+        show { DrawingScreen(drawing, back = {}) }
+        shot("04-drawing")
+        tap("Layers")
+        shot("05-drawing-layers")
+
+        show { StudioScreen(poster, back = {}) }
+        shot("06-studio")
+        tap("+ Rectangle")
+        shot("07-studio-shape")
+        tap("Done")
+        tap("+ Image")
+        shot("08-asset-picker")
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Character"))[0].performClick()
+        shot("09-studio-image")
+        tap("Crop")
+        shot("10-crop-sheet")
+
+        show { StudioScreen(poster, back = {}) }
+        dialogShot("11-add-text-dialog") { tap("+ Text") }
+
+        show { VideoScreen(video, back = {}) }
+        rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Preview", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shot("13-video")
+        tap("T SUMMER")
+        shot("14-video-overlay")
+    }
+}

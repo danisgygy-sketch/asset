@@ -72,7 +72,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = back) { Text("← Back") } },
+                navigationIcon = { BackButton(back) },
                 actions = {
                     TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
                     TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
