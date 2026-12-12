@@ -45,6 +45,9 @@ class ProjectStore(private val dir: File) {
     fun save(p: Project) = writeAtomically(File(dir, "${p.id}.json"), museJson.encodeToString(Project.serializer(), p).toByteArray())
 
     fun delete(id: String) { File(dir, "$id.json").delete() }
+
+    /** When the project was last saved, in ms since the epoch (0 if never). */
+    fun modified(id: String) = File(dir, "$id.json").lastModified()
 }
 
 @Serializable

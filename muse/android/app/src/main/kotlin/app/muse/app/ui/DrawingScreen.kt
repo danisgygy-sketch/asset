@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -381,16 +383,41 @@ private fun DrawingCanvas(
 private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val id = project.id
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var rowHeight by remember { mutableIntStateOf(1) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Layers (top first)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("Layers (top first)", style = MaterialTheme.typography.titleMedium)
+                    Text("Long-press a layer and drag to reorder", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 IconButton({ ctx.run("drawing_add_layer", "projectId" to id)?.let { onSelect(it.str("layerId")) } }) { Icon(MuseIcons.Add, "Add layer") }
             }
+            val n = project.layers.size
             project.layers.withIndex().reversed().forEach { (index, l) ->
                 val isSel = l.id == selected
+                val dragging = dragId == l.id
                 Row(
-                    Modifier.fillMaxWidth().clickable { onSelect(l.id) }
+                    Modifier.fillMaxWidth()
+                        .onSizeChanged { rowHeight = it.height }
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragY else 0f; shadowElevation = if (dragging) 8f else 0f }
+                        .pointerInput(l.id, index, n) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dragId = l.id; dragY = 0f },
+                                onDragEnd = {
+                                    // the list shows the top layer first, so dragging down lowers the index
+                                    val target = (index - (dragY / rowHeight).roundToInt()).coerceIn(0, n - 1)
+                                    if (target != index) ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to target)
+                                    dragId = null
+                                },
+                                onDragCancel = { dragId = null },
+                                onDrag = { change, d -> change.consume(); dragY += d.y },
+                            )
+                        }
+                        .clickable { onSelect(l.id) }
                         .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,

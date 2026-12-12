@@ -43,7 +43,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.museApp
     val tick = rememberTick()
-    val projects = remember(tick) { app.muse.projectList().reversed() }
+    val projects = remember(tick) { app.muse.projectList().reversed().sortedByDescending { app.muse.modifiedAt(it.id) } } // newest edit first
     val running by app.agent.running.collectAsState()
     val connections by app.agent.connections.collectAsState()
     var newKind by remember { mutableStateOf<String?>(null) }
@@ -162,6 +162,12 @@ enum class AgentState(val label: String, val color: Color) {
     OFF("Off", Color(0xFF8A8A8A)), WAITING("Waiting for an agent", Color(0xFFF59E0B)), CONNECTED("Connected", Color(0xFF22C55E))
 }
 
+/** "just now", "12 min ago", "3 h ago", "2 d ago". */
+fun ago(t: Long, now: Long = System.currentTimeMillis()): String {
+    val min = (now - t) / 60_000
+    return when { t <= 0 -> ""; min < 5 -> "just now"; min < 60 -> "$min min ago"; min < 24 * 60 -> "${min / 60} h ago"; else -> "${min / (24 * 60)} d ago" }
+}
+
 private fun kindOf(p: Project) = when (p) { is DrawingProject -> "Drawing"; is DesignProject -> "Design"; is VideoProject -> "Video" }
 private fun detailsOf(p: Project) = when (p) {
     is DrawingProject -> "${p.width}×${p.height} · ${p.layers.size} layer(s)"
@@ -185,7 +191,7 @@ private fun HomeTab(
     val lastAgent = remember(tick) { app.muse.operationLog().lastOrNull { it.actor != USER } }
     val assets = remember(tick) { app.muse.assets.list().reversed().take(12) }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("What will you make today?", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Hero(projects.firstOrNull(), open = open, create = { create("drawing") }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StartCard(MuseIcons.Brush, "Drawing", "Sketch, paint and ink", true, Modifier.weight(1f)) { create("drawing") }
@@ -233,6 +239,24 @@ private fun HomeTab(
     }
 }
 
+/** The top of Home: carry on with the newest project, or start the first one. */
+@Composable
+private fun Hero(latest: Project?, open: (Project) -> Unit, create: () -> Unit) {
+    val app = LocalContext.current.museApp
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (latest != null) { Thumb(latest, size = 104.dp); Spacer(Modifier.width(16.dp)) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (latest == null) "Your canvas is waiting" else "Continue", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(latest?.name ?: "Draw, design and edit, with an AI agent when you want one.", style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (latest != null) Text("${kindOf(latest)} · edited ${ago(app.muse.modifiedAt(latest.id))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = { if (latest != null) open(latest) else create() }) { Text(if (latest == null) "Start drawing" else "Open") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun StartCard(icon: ImageVector, title: String, subtitle: String, strong: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -275,6 +299,7 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${kindOf(p)} · ${detailsOf(p)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Edited ${ago(LocalContext.current.museApp.muse.modifiedAt(p.id))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     menu(p)
                 }

@@ -74,3 +74,14 @@ Not yet:
 - Gemini image generation has no free-tier quota on this key, so no generated mockups were used.
 - Icons are now Phosphor Icons 2.1 "regular" (MIT licence, see THIRD_PARTY_NOTICES.md), replacing the copied Material icons and the hand-drawn eraser.
 - Gallery shots let animations settle and turn ripples off; a leftover press ripple had made `20-library-tab` flaky.
+
+## Round 5: the rest of the list
+
+- **Home** opens with a *Continue* card: the newest project, large, with an Open button, or "Start drawing" when there is none.
+- Projects are sorted by **last edit** and show "Edited just now / 12 min ago / 3 h ago". The time is the project file's save time, so the data model is unchanged.
+- **Thumbnails** are cached per project version (projects are immutable, so the same instance means no change).
+- **Layers:** long-press a layer and drag it to reorder. The ↑/↓ buttons stay as an accessible alternative.
+- **Video panels:**
+  - Clip panel: Split, Earlier, Later, Adjust, Delete as icon+label.
+  - Overlay panel: Edit text, Top, Middle, Bottom, Delete as icon+label.
+  - Audio panel: delete as an icon.

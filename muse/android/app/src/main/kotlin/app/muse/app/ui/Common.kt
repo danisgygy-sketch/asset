@@ -156,12 +156,18 @@ fun SidePanel(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surface(
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(spacing), content = tools)
 }
 
+private val THUMBS = android.util.LruCache<String, Pair<Project, androidx.compose.ui.graphics.ImageBitmap>>(120)
+
 /** A small preview of [p] (or of one of its layers) for lists. */
 @Composable
 fun Thumb(p: Project, layerId: String? = null, size: Dp = 56.dp) {
     val r = LocalContext.current.museApp.renderer
-    // shortcut: rendered on the main thread at 160px, uncached; move to a background cache if long lists stutter
-    val img = remember(p, layerId) { r.bitmap(p, 160, layerId).asImageBitmap() }
+    // shortcut: a missing thumbnail renders on the main thread at 160px; move rendering off it if long lists stutter
+    val img = remember(p, layerId) {
+        val key = p.id + "/" + layerId
+        THUMBS[key]?.takeIf { it.first === p }?.second // projects are immutable: the same instance means nothing changed
+            ?: r.bitmap(p, 160, layerId).asImageBitmap().also { THUMBS.put(key, p to it) }
+    }
     androidx.compose.foundation.Image(img, null,
         Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
 }

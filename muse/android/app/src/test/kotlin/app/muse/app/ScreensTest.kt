@@ -29,7 +29,7 @@ class ScreensTest {
         show { HomeScreen(open = {}) }
         rule.onNodeWithText("No projects yet", substring = true).assertExists()
         f.poster()
-        rule.onNodeWithText("Night Show poster").assertExists()
+        rule.onAllNodesWithText("Night Show poster").assertCountEquals(2) // the Continue card and the Recent row
         rule.onNodeWithText("Projects").performClick()
         rule.onNodeWithText("Design · 1080×1350 · 3 layer(s)").assertExists()
     }
@@ -55,6 +55,30 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
         assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
+    }
+
+    @Test fun layersReorderByLongPressAndDrag() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Layers").performClick()
+        rule.onNodeWithContentDescription("Add layer").performClick()
+        val top = (app.muse.project(pid) as DrawingProject).layers.last()
+        rule.onNodeWithText(top.name).performTouchInput {
+            down(center)
+            moveBy(Offset.Zero, delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(0f, 400f)) // far below the last row: clamps to the bottom
+            up()
+        }
+        assertEquals(top.id, (app.muse.project(pid) as DrawingProject).layers.first().id)
+    }
+
+    @Test fun agoIsShortAndHuman() {
+        val now = 10L * 24 * 3_600_000
+        assertEquals("just now", ago(now - 60_000, now))
+        assertEquals("12 min ago", ago(now - 12 * 60_000, now))
+        assertEquals("3 h ago", ago(now - 3 * 3_600_000, now))
+        assertEquals("2 d ago", ago(now - 2 * 24 * 3_600_000, now))
+        assertEquals("", ago(0, now))
     }
 
     @Test fun straightRulerKeepsAWobblyStrokeOnOneLine() {
@@ -94,7 +118,7 @@ class ScreensTest {
         assertEquals(1920 * 0.85f - t.height, t.y, 0.5f)
         rule.onNodeWithText("Done").performClick()
         rule.onAllNodesWithText("sky.png")[0].performClick()
-        rule.onNodeWithText("Later ▶").performClick()
+        rule.onNodeWithText("Later").performClick()
         rule.onNodeWithText("Delete").performClick()
         assertEquals(1, (app.muse.project(pid) as VideoProject).clips.size)
         assertEquals(3000, (app.muse.project(pid) as VideoProject).durationMs)

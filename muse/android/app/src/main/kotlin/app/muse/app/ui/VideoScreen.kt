@@ -258,15 +258,15 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
     val asset = ctx.museApp.muse.assets.get(c.assetId)
     val index = p.clips.indexOf(c)
     PanelHeader("${asset?.name ?: "Clip"} · ${formatMs(c.lengthMs)}", onDone)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        AssistChip({ ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) }, { Text("Split at playhead") })
-        AssistChip({ ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) }, { Text("◀ Earlier") }, enabled = index > 0)
-        AssistChip({ ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }, { Text("Later ▶") }, enabled = index < p.clips.size - 1)
-        AssistChip({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id); onDone() }, { Text("Delete") })
-    }
     var adjusting by remember { mutableStateOf(false) }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        AssistChip({ adjusting = true }, { Text(if (c.adjust == null) "Adjust" else "Adjust (on)") })
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        ToolItem(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) }
+        ToolItem(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) }
+        ToolItem(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }
+        ToolItem(MuseIcons.Tune, if (c.adjust == null) "Adjust" else "Adjust (on)") { adjusting = true }
+        ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id); onDone() }
+    }
+    Row {
         FilterChip(c.transition == "fade", { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, "transition" to if (c.transition == "fade") "cut" else "fade") },
             { Text("Fade in from previous") }, enabled = index > 0)
     }
@@ -298,12 +298,12 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer
     val ctx = LocalContext.current
     fun update(vararg a: Pair<String, Any?>) = ctx.run("studio_update_layer", "projectId" to p.id, "layerId" to l.id, *a)
     PanelHeader(if (l is TextLayer) "Text overlay" else l.name, onDone)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (l is TextLayer) AssistChip({ onEditText(l) }, { Text("Edit text") })
-        listOf("Top" to 0.08f, "Middle" to 0.5f, "Bottom" to 0.85f).forEach { (label, f) ->
-            AssistChip({ update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }, { Text(label) })
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        if (l is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { onEditText(l) }
+        listOf(Triple("Top", 0.08f, MuseIcons.AlignTop), Triple("Middle", 0.5f, MuseIcons.AlignMiddle), Triple("Bottom", 0.85f, MuseIcons.AlignBottom)).forEach { (label, f, icon) ->
+            ToolItem(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
         }
-        AssistChip({ ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }, { Text("Delete") })
+        ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Animate", style = MaterialTheme.typography.labelMedium)
@@ -327,7 +327,7 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val asset = ctx.museApp.muse.assets.get(a.assetId)
     fun update(vararg x: Pair<String, Any?>) = ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to a.id, *x)
-    PanelHeader("♪ ${asset?.name ?: "Audio"} · ${formatMs(a.lengthMs)}", onDone)
+    PanelHeader("${asset?.name ?: "Audio"} · ${formatMs(a.lengthMs)}", onDone)
     var start by remember(a) { mutableFloatStateOf(a.startMs.toFloat()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Starts ${formatMs(start.toLong())}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
@@ -342,6 +342,6 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, onDone: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
         Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("volume" to vol) })
-        TextButton(onClick = { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id); onDone() }) { Text("Delete") }
+        IconButton({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id); onDone() }) { Icon(MuseIcons.Delete, "Delete") }
     }
 }

@@ -75,6 +75,7 @@ class Muse(
 
     fun project(id: String): Project? = synchronized(lock) { projects[id] }
     fun projectList(): List<Project> = synchronized(lock) { projects.values.toList() }
+    fun modifiedAt(projectId: String) = store.modified(projectId)
     fun operationLog(): List<LogEntry> = synchronized(lock) { log.toList() }
     fun canUndo(projectId: String) = synchronized(lock) { history.lastOrNull { it.projectId == projectId }?.before != null }
     fun canRedo(projectId: String) = synchronized(lock) { redoStack.any { it.projectId == projectId } }
