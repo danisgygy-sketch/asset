@@ -152,4 +152,15 @@ class RendererTest {
         assertEquals(400f, p.width); assertEquals(100f, p.fontSize)
         assertEquals(10f, p.rotation) // 370 wraps to 10
     }
+
+    @Test fun keyframedOverlayFadesAndMoves() {
+        val box = ShapeLayer("s", "s", 0f, 0f, 20f, 20f, fill = "#FFFFFFFF")
+        val p = VideoProject("v", "V", 100, 100, "#FF000000", layers = listOf(box), timing = mapOf("s" to TimeRange(1000, 3000)),
+            keyframes = mapOf("s" to listOf(Keyframe(0, opacity = 0f), Keyframe(1000, dx = 60f))))
+        assertEquals(0x000000, r.bitmap(p, 100, timeMs = 1000).rgb(10, 10)) // invisible at its first key
+        val mid = r.bitmap(p, 100, timeMs = 1500) // half way: half opaque, 30 px along
+        assertEquals(128.0, Color.red(mid.getPixel(40, 10)).toDouble(), 3.0)
+        assertEquals(0x000000, mid.rgb(5, 10))
+        assertEquals(0xFFFFFF, r.bitmap(p, 100, timeMs = 2500).rgb(70, 10)) // held at the last key
+    }
 }

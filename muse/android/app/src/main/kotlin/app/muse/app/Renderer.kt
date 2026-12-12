@@ -68,8 +68,8 @@ class Renderer(private val assets: AssetStore) {
         }
     }
 
-    /** Overlays of [p] shown at [ms], bottom to top. */
-    fun overlaysAt(p: VideoProject, ms: Long) = p.layers.filter { l -> l.visible && p.timing[l.id].let { it == null || ms in it.startMs until it.endMs } }
+    /** Overlays of [p] shown at [ms], bottom to top, as their keyframes place them. */
+    fun overlaysAt(p: VideoProject, ms: Long) = p.layers.filter { l -> l.visible && p.timing[l.id].let { it == null || ms in it.startMs until it.endMs } }.map { p.animated(it, ms) }
 
     /** Renders to a bitmap whose longest side is at most [maxSize]. [onlyLayer] renders one drawing layer on transparency; a video renders the frame at [timeMs]. */
     fun bitmap(p: Project, maxSize: Int, onlyLayer: String? = null, timeMs: Long = 0): Bitmap {

@@ -286,6 +286,13 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer
         }
         AssistChip({ ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }, { Text("Delete") })
     }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Animate", style = MaterialTheme.typography.labelMedium)
+        listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").forEach { (id, label) ->
+            AssistChip({ ctx.run("studio_apply_animation", "projectId" to p.id, "layerId" to l.id, "animation" to id) }, { Text(label) })
+        }
+        AssistChip({ ctx.run("studio_clear_keyframes", "projectId" to p.id, "layerId" to l.id) }, { Text("None") }, enabled = p.keyframes[l.id] != null)
+    }
     val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
     var range by remember(l.id, t) { mutableStateOf(t.startMs.toFloat()..t.endMs.toFloat()) }
     Text("Shown ${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)

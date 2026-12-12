@@ -191,18 +191,17 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         .build()
 }
 
-/** Draws a video's overlays for each output frame; re-renders only when the set of visible overlays changes. */
+/** Draws a video's overlays for each output frame; re-renders only when what is visible changes (a new overlay, or an animation step). */
 @OptIn(UnstableApi::class)
 private class Overlays(private val p: VideoProject, private val renderer: Renderer) : BitmapOverlay() {
-    private var key: List<String>? = null
+    private var key: List<DesignLayer>? = null
     private var bitmap: Bitmap? = null
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val visible = renderer.overlaysAt(p, presentationTimeUs / 1000)
-        val k = visible.map { it.id }
-        if (k != key || bitmap == null) {
+        if (visible != key || bitmap == null) {
             bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height))
-            key = k
+            key = visible
         }
         return bitmap!!
     }

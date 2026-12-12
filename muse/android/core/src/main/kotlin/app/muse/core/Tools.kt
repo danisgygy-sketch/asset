@@ -20,6 +20,7 @@ object Limits {
     const val MAX_EXPORT = 8192
     const val MAX_CLIPS = 100
     const val MAX_AUDIO = 20
+    const val MAX_KEYFRAMES = 50
     const val MAX_VIDEO_MS = 10 * 60 * 1000L
     const val MIN_CLIP_MS = 100L
     val FPS = listOf(24, 25, 30, 60)
@@ -544,7 +545,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.layer(a.str("layerId"))
         val c = l.withCommon(id = muse.newId(), name = "${l.name} copy".take(100), x = l.x + 24, y = l.y + 24)
         var after = p.withLayers(p.layers.toMutableList().apply { add(indexOf(l) + 1, c) })
-        if (after is VideoProject) after.timing[l.id]?.let { t -> after = (after as VideoProject).let { v -> v.copy(timing = v.timing + (c.id to t)) } }
+        if (after is VideoProject) after = (after as VideoProject).let { v ->
+            v.copy(timing = v.timing + listOfNotNull(v.timing[l.id]?.let { c.id to it }), keyframes = v.keyframes + listOfNotNull(v.keyframes[l.id]?.let { c.id to it }))
+        }
         muse.commit(this, "studio_duplicate_layer", p, after)
         buildJsonObject { put("layerId", c.id) }
     },
@@ -564,6 +567,40 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps)
         muse.commit(this, "studio_create_video_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
+    },
+    Tool("studio_set_keyframe", "Animate a video overlay: set its look at a moment, relative to when the overlay appears. Between keys it changes smoothly; before the first and after the last it holds. Values are relative to the layer, so moving it keeps the animation. A key at the same atMs is replaced.", false,
+        objectSchema(projectId, layerId, "atMs" to ms("Milliseconds after the overlay appears."),
+            "dx" to coord("Horizontal offset in px, default 0."), "dy" to coord("Vertical offset in px, default 0."),
+            "scale" to sNum("Size multiplier around the centre, default 1.", 0.01, 20), "rotation" to sNum("Added degrees, default 0.", -3600, 3600),
+            "opacity" to sNum("Opacity multiplier, default 1.", 0, 1), "easing" to sEnum("How it changes from the previous key, default linear.", *EASINGS.toTypedArray()),
+            required = listOf("projectId", "layerId", "atMs"))) { a ->
+        val p = video(a)
+        val l = p.layer(a.str("layerId"))
+        val keys = p.keyframes[l.id].orEmpty()
+        val k = Keyframe(a.ms("atMs"), a.opt("dx") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: 0f, a.opt("dy") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: 0f,
+            a.opt("scale") { float(it, 0.01f, 20f) } ?: 1f, a.opt("rotation") { float(it, -3600f, 3600f) } ?: 0f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
+            a.opt("easing") { choice(it, EASINGS) } ?: "linear")
+        val next = (keys.filter { it.atMs != k.atMs } + k).sortedBy { it.atMs }
+        if (next.size > Limits.MAX_KEYFRAMES) fail("An overlay can have at most ${Limits.MAX_KEYFRAMES} keyframes.")
+        muse.commit(this, "studio_set_keyframe", p, p.copy(keyframes = p.keyframes + (l.id to next)))
+        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+    },
+    Tool("studio_apply_animation", "Add a ready-made animation to a video overlay: fade_in, fade_out, slide_up or pop. Presets combine (e.g. pop then fade_out).", false,
+        objectSchema(projectId, layerId, "animation" to sEnum("Preset.", *ANIMATIONS.toTypedArray()), "durationMs" to ms("How long it takes, default 500."),
+            required = listOf("projectId", "layerId", "animation"))) { a ->
+        val p = video(a)
+        val l = p.layer(a.str("layerId"))
+        val w = p.window(l.id)
+        val next = animationKeys(a.choice("animation", ANIMATIONS), p.keyframes[l.id].orEmpty(), w.endMs - w.startMs, a.opt("durationMs") { ms(it) } ?: 500, p.height)
+        if (next.size > Limits.MAX_KEYFRAMES) fail("An overlay can have at most ${Limits.MAX_KEYFRAMES} keyframes.")
+        muse.commit(this, "studio_apply_animation", p, p.copy(keyframes = p.keyframes + (l.id to next)))
+        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+    },
+    Tool("studio_clear_keyframes", "Remove all animation from a video overlay.", false, objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
+        val p = video(a)
+        val l = p.layer(a.str("layerId"))
+        muse.commit(this, "studio_clear_keyframes", p, p.copy(keyframes = p.keyframes - l.id))
+        buildJsonObject { put("layerId", l.id) }
     },
     Tool("templates_list", "List bundled templates (posters, thumbnails, video titles) to start a project from.", true, objectSchema()) {
         buildJsonObject {

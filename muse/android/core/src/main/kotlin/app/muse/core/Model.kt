@@ -184,10 +184,14 @@ data class VideoProject(
     /** layerId → when the overlay is visible. */
     val timing: Map<String, TimeRange> = emptyMap(),
     val audio: List<AudioClip> = emptyList(),
+    /** layerId → animation keys, sorted by [Keyframe.atMs]. */
+    val keyframes: Map<String, List<Keyframe>> = emptyMap(),
     override val formatVersion: Int = FORMAT_VERSION,
 ) : LayeredProject {
-    /** Also drops the timing of overlays that no longer exist. */
-    override fun withLayers(layers: List<DesignLayer>) = copy(layers = layers, timing = timing.filterKeys { k -> layers.any { it.id == k } })
+    /** Also drops the timing and keyframes of overlays that no longer exist. */
+    override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
+        copy(layers = layers, timing = timing.filterKeys { it in ids }, keyframes = keyframes.filterKeys { it in ids })
+    }
     val durationMs: Long get() = clips.sumOf { it.lengthMs }
     /** Where each clip starts on the timeline. */
     fun clipStarts(): List<Long> = clips.runningFold(0L) { t, c -> t + c.lengthMs }.dropLast(1)
@@ -195,6 +199,22 @@ data class VideoProject(
 
 @Serializable
 data class TimeRange(val startMs: Long, val endMs: Long)
+
+/**
+ * One animation key of an overlay, [atMs] after the overlay appears. Values are relative to the layer, so moving or
+ * resizing it keeps its animation: offset [dx]/[dy] in px, [scale] around the centre, added [rotation], [opacity] multiplier.
+ * [easing] shapes the change from the previous key to this one.
+ */
+@Serializable
+data class Keyframe(
+    val atMs: Long,
+    val dx: Float = 0f,
+    val dy: Float = 0f,
+    val scale: Float = 1f,
+    val rotation: Float = 0f,
+    val opacity: Float = 1f,
+    val easing: String = "linear",
+)
 
 /** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
 @Serializable

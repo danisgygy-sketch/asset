@@ -343,4 +343,41 @@ class MuseTest {
         }
         assertTrue(m.err("studio_create_from_template", "templateId" to "nope").contains("must be one of"))
     }
+
+    @Test fun `keyframes ease between keys, hold outside them and follow the overlay window`() {
+        val keys = listOf(Keyframe(0, opacity = 0f), Keyframe(1000, dx = 100f, scale = 2f))
+        assertEquals(0f, keyAt(keys, -50)!!.opacity)
+        assertEquals(0.5f, keyAt(keys, 500)!!.opacity, 1e-4f)
+        assertEquals(50f, keyAt(keys, 500)!!.dx, 1e-4f)
+        assertEquals(100f, keyAt(keys, 5000)!!.dx)
+        assertEquals(0.25f, keyAt(listOf(Keyframe(0), Keyframe(1000, dx = 1f, easing = "ease_in")), 500)!!.dx, 1e-4f)
+
+        val l = ShapeLayer("s", "s", 100f, 100f, 200f, 100f)
+        val v = VideoProject("v", "v", 1080, 1920, layers = listOf(l), timing = mapOf("s" to TimeRange(2000, 4000)), keyframes = mapOf("s" to keys))
+        assertSame(l, v.copy(keyframes = emptyMap()).animated(l, 2500))
+        val mid = v.animated(l, 2500) // 500 ms into the window
+        assertEquals(300f, mid.width, 1e-3f)
+        assertEquals(100f + 50f - 50f, mid.x, 1e-3f) // offset 50, grown 100 around the centre
+        assertEquals(0.5f, mid.opacity, 1e-4f)
+    }
+
+    @Test fun `animation tools write, combine and clear keyframes and deleting the overlay drops them`() {
+        val m = muse()
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        val lid = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "Hi", "startMs" to 0, "endMs" to 3000).s("layerId")
+        m.ok("studio_apply_animation", "projectId" to pid, "layerId" to lid, "animation" to "pop", "durationMs" to 1000)
+        m.ok("studio_apply_animation", "projectId" to pid, "layerId" to lid, "animation" to "fade_out")
+        val keys = (m.project(pid) as VideoProject).keyframes[lid]!!
+        assertEquals(listOf(0L, 700L, 1000L, 2499L, 2999L), keys.map { it.atMs })
+        m.ok("studio_set_keyframe", "projectId" to pid, "layerId" to lid, "atMs" to 700, "scale" to 1.2)
+        assertEquals(1.2f, (m.project(pid) as VideoProject).keyframes[lid]!!.first { it.atMs == 700L }.scale, 1e-4f)
+        assertTrue(m.err("studio_apply_animation", "projectId" to pid, "layerId" to lid, "animation" to "spin").contains("must be one of"))
+        m.ok("studio_clear_keyframes", "projectId" to pid, "layerId" to lid)
+        assertNull((m.project(pid) as VideoProject).keyframes[lid])
+        m.ok("studio_apply_animation", "projectId" to pid, "layerId" to lid, "animation" to "fade_in")
+        m.ok("studio_delete_layer", "projectId" to pid, "layerId" to lid)
+        assertTrue((m.project(pid) as VideoProject).keyframes.isEmpty())
+        // projects saved before keyframes existed still load
+        assertEquals(emptyMap(), museJson.decodeFromString<Project>("""{"kind":"video","id":"a","name":"a","width":2,"height":2}""").let { (it as VideoProject).keyframes })
+    }
 }

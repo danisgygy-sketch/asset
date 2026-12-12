@@ -70,6 +70,7 @@ The kind is `video`. Shared fields come first, then `fps` (24/25/30/60). Video w
   - Clip length is `trimEndMs - trimStartMs`, at least 100 ms. The whole video is at most 10 minutes.
 - `layers: DesignLayer[]` are overlays: the same text, shape and image layers as a design.
   - `timing: {layerId: {startMs, endMs}}` says when each overlay is visible. A layer with no timing entry shows for the whole video.
+  - `keyframes: {layerId: [{atMs, dx, dy, scale, rotation, opacity, easing}]}` animates an overlay. `atMs` counts from when the overlay appears. The values are relative to the layer (offset, size multiplier around the centre, added degrees, opacity multiplier), so moving the layer keeps its animation. Between keys the values ease (`linear`, `ease_in`, `ease_out`, `ease_in_out`); outside them they hold. Missing in older files means no animation.
 - `audio: AudioClip[]` holds up to 20 clips.
   - AudioClip: `id, assetId, startMs` (timeline position)`, trimStartMs, trimEndMs, volume`.
   - When added, music is trimmed to end with the video by default.
