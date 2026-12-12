@@ -1,0 +1,178 @@
+package app.muse.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Bump on every incompatible change to the project format, and add a migration in [ProjectStore]. */
+const val FORMAT_VERSION = 1
+
+val museJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    classDiscriminator = "kind"
+}
+
+/** A native, editable project. Colors are strings "#AARRGGBB" (see [normalizeColor]). */
+@Serializable
+sealed interface Project {
+    val id: String
+    val name: String
+    val width: Int
+    val height: Int
+    val background: String
+    val formatVersion: Int
+}
+
+// ---------------------------------------------------------------- Drawing Studio
+
+@Serializable
+@SerialName("drawing")
+data class DrawingProject(
+    override val id: String,
+    override val name: String,
+    override val width: Int,
+    override val height: Int,
+    override val background: String = "#FFFFFFFF",
+    val layers: List<DrawingLayer> = emptyList(),
+    override val formatVersion: Int = FORMAT_VERSION,
+) : Project
+
+@Serializable
+data class DrawingLayer(
+    val id: String,
+    val name: String,
+    val visible: Boolean = true,
+    val opacity: Float = 1f,
+    val strokes: List<Stroke> = emptyList(),
+    /** An imported picture under the strokes, e.g. for tracing. Erasing on this layer erases it too. */
+    val image: PlacedImage? = null,
+)
+
+@Serializable
+data class PlacedImage(val assetId: String, val x: Float, val y: Float, val width: Float, val height: Float)
+
+/** A brush stroke. [points] is flat: x0, y0, pressure0, x1, y1, pressure1, ... in canvas pixels. */
+@Serializable
+data class Stroke(
+    val id: String,
+    val points: List<Float>,
+    val color: String,
+    val size: Float,
+    val opacity: Float = 1f,
+    val erase: Boolean = false,
+)
+
+// ---------------------------------------------------------------- Creative Studio (design)
+
+@Serializable
+@SerialName("design")
+data class DesignProject(
+    override val id: String,
+    override val name: String,
+    override val width: Int,
+    override val height: Int,
+    override val background: String = "#FFFFFFFF",
+    val layers: List<DesignLayer> = emptyList(),
+    override val formatVersion: Int = FORMAT_VERSION,
+) : Project
+
+/** A layer in a design. Position is its top-left corner; rotation (degrees) turns it around its centre. */
+@Serializable
+sealed interface DesignLayer {
+    val id: String
+    val name: String
+    val visible: Boolean
+    val opacity: Float
+    val x: Float
+    val y: Float
+    val width: Float
+    val height: Float
+    val rotation: Float
+}
+
+@Serializable
+@SerialName("text")
+data class TextLayer(
+    override val id: String,
+    override val name: String,
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    val text: String,
+    val fontSize: Float = 64f,
+    val color: String = "#FF111111",
+    val bold: Boolean = false,
+    /** start, center or end */
+    val align: String = "start",
+    override val rotation: Float = 0f,
+    override val visible: Boolean = true,
+    override val opacity: Float = 1f,
+) : DesignLayer
+
+@Serializable
+@SerialName("shape")
+data class ShapeLayer(
+    override val id: String,
+    override val name: String,
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    /** rect or ellipse */
+    val shape: String = "rect",
+    val fill: String = "#FF4F8CFF",
+    val cornerRadius: Float = 0f,
+    val strokeColor: String = "#FF000000",
+    val strokeWidth: Float = 0f,
+    override val rotation: Float = 0f,
+    override val visible: Boolean = true,
+    override val opacity: Float = 1f,
+) : DesignLayer
+
+@Serializable
+@SerialName("image")
+data class ImageLayer(
+    override val id: String,
+    override val name: String,
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    val assetId: String,
+    override val rotation: Float = 0f,
+    override val visible: Boolean = true,
+    override val opacity: Float = 1f,
+) : DesignLayer
+
+/** Copies the fields every design layer shares, keeping the subtype. */
+fun DesignLayer.withCommon(
+    name: String = this.name,
+    x: Float = this.x,
+    y: Float = this.y,
+    width: Float = this.width,
+    height: Float = this.height,
+    rotation: Float = this.rotation,
+    visible: Boolean = this.visible,
+    opacity: Float = this.opacity,
+    id: String = this.id,
+): DesignLayer = when (this) {
+    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
+    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
+    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
+}
+
+val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design" }
+
+private val COLOR = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+/** "#RRGGBB" or "#AARRGGBB" → "#AARRGGBB" upper case, or null when invalid. */
+fun normalizeColor(s: String): String? {
+    if (!COLOR.matches(s)) return null
+    val hex = s.substring(1).uppercase()
+    return "#" + if (hex.length == 6) "FF$hex" else hex
+}
+
+/** "#AARRGGBB" → packed ARGB int, as android.graphics.Color expects. */
+fun colorToArgb(s: String): Int = (normalizeColor(s) ?: "#FF000000").substring(1).toLong(16).toInt()

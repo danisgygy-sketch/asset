@@ -1,0 +1,179 @@
+package app.muse.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+
+const val APP_VERSION = "0.1.0"
+const val USER = "user"
+fun agentActor(session: String) = "agent:$session"
+val String.isAgent get() = startsWith("agent:")
+
+class CommandException(message: String) : Exception(message)
+fun fail(message: String): Nothing = throw CommandException(message)
+
+/** A tool: one typed operation, callable by the UI and by agents through the same path. */
+class Tool(
+    val name: String,
+    val description: String,
+    val readOnly: Boolean,
+    val inputSchema: JsonObject,
+    val handler: Muse.Ctx.(Args) -> JsonElement,
+) {
+    val allowedKeys: Set<String> = inputSchema["properties"]!!.jsonObject.keys
+    val requiredKeys: List<String> = inputSchema["required"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+}
+
+@Serializable
+data class LogEntry(val seq: Long, val time: Long, val actor: String, val tool: String, val ok: Boolean, val projectId: String?, val summary: String)
+
+/**
+ * The command API. Holds the open projects, applies tools, records undo history and an operation log,
+ * and persists every change before it becomes visible.
+ */
+class Muse(
+    private val store: ProjectStore,
+    val assets: AssetStore,
+    internal val platform: Platform,
+    internal val newId: () -> String = { UUID.randomUUID().toString().replace("-", "").take(12) },
+    internal val clock: () -> Long = System::currentTimeMillis,
+) {
+    private class Entry(val projectId: String, val tool: String, val actor: String, val before: Project?, val after: Project?)
+
+    inner class Ctx(val actor: String) {
+        val changed = LinkedHashSet<String>()
+        internal var projectId: String? = null
+        val muse get() = this@Muse
+    }
+
+    private val lock = Any()
+    private val projects = LinkedHashMap<String, Project>()
+    private val history = ArrayList<Entry>()
+    private val redoStack = ArrayList<Entry>()
+    private val log = ArrayDeque<LogEntry>()
+    private var seq = 0L
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    val tools: List<Tool> = buildTools()
+    private val toolMap = tools.associateBy { it.name }
+
+    /** Project files that failed to load (corrupt or from a newer version). */
+    val unreadableProjects: List<String>
+
+    init {
+        store.loadAll().forEach { projects[it.id] = it }
+        unreadableProjects = store.unreadable.toList()
+    }
+
+    fun addListener(l: () -> Unit) { listeners += l }
+    fun removeListener(l: () -> Unit) { listeners -= l }
+
+    fun project(id: String): Project? = synchronized(lock) { projects[id] }
+    fun projectList(): List<Project> = synchronized(lock) { projects.values.toList() }
+    fun operationLog(): List<LogEntry> = synchronized(lock) { log.toList() }
+    fun canUndo(projectId: String) = synchronized(lock) { history.lastOrNull { it.projectId == projectId }?.before != null }
+    fun canRedo(projectId: String) = synchronized(lock) { redoStack.any { it.projectId == projectId } }
+    fun canUndoAgent() = synchronized(lock) { history.any { it.actor.isAgent } }
+
+    /**
+     * Runs [tool] with [args] for [actor]. Never throws: returns `{ok:true, result, changed}` or
+     * `{ok:false, error}`. A failed call changes nothing.
+     */
+    fun call(tool: String, args: JsonObject = JsonObject(emptyMap()), actor: String = USER): JsonObject {
+        val t = toolMap[tool] ?: return error(actor, tool, null, "Unknown tool '$tool'. Call app_get_capabilities for the list.")
+        val ctx = Ctx(actor)
+        val result = try {
+            val unknown = args.keys - t.allowedKeys
+            if (unknown.isNotEmpty()) fail("Unknown argument(s) ${unknown.joinToString()}. Allowed: ${t.allowedKeys.joinToString()}.")
+            for (r in t.requiredKeys) if (args[r] == null || args[r] is JsonNull) fail("Missing required argument '$r'.")
+            synchronized(lock) { t.handler(ctx, Args(args)) }
+        } catch (e: CommandException) {
+            return error(actor, tool, ctx.projectId, e.message ?: "failed")
+        } catch (e: IOException) {
+            return error(actor, tool, ctx.projectId, "Storage error: ${e.message}")
+        } catch (e: Exception) {
+            return error(actor, tool, ctx.projectId, "Internal error: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        if (!t.readOnly) addLog(LogEntry(0, clock(), actor, tool, true, ctx.projectId, summarize(args)))
+        if (ctx.changed.isNotEmpty() || !t.readOnly) listeners.forEach { it() }
+        return buildJsonObject {
+            put("ok", true)
+            put("result", result)
+            putJsonArray("changed") { ctx.changed.forEach { add(it) } }
+        }
+    }
+
+    private fun error(actor: String, tool: String, projectId: String?, message: String): JsonObject {
+        addLog(LogEntry(0, clock(), actor, tool, false, projectId, message.take(160)))
+        listeners.forEach { it() }
+        return buildJsonObject { put("ok", false); put("error", message) }
+    }
+
+    private fun addLog(e: LogEntry) = synchronized(lock) {
+        log.addLast(e.copy(seq = ++seq))
+        while (log.size > MAX_LOG) log.removeFirst()
+    }
+
+    private fun summarize(args: JsonObject) = args.entries.joinToString(", ") { (k, v) ->
+        val s = v.toString()
+        "$k=" + if (s.length > 40) s.take(37) + "…" else s
+    }
+
+    // ------------------------------------------------ used by tool handlers (always under lock)
+
+    internal fun get(id: String): Project = projects[id] ?: fail("No project with id '$id'. Call projects_list.")
+
+    /** Persists [after] (or deletes when null), then records the change. */
+    internal fun commit(ctx: Ctx, tool: String, before: Project?, after: Project?) {
+        val id = (after ?: before ?: error("nothing to commit")).id
+        apply(id, after)
+        history += Entry(id, tool, ctx.actor, before, after)
+        if (history.size > MAX_HISTORY) history.removeAt(0)
+        redoStack.removeAll { it.projectId == id }
+        ctx.changed += id
+        ctx.projectId = id
+    }
+
+    private fun apply(id: String, p: Project?) {
+        if (p == null) { store.delete(id); projects.remove(id) } else { store.save(p); projects[id] = p }
+    }
+
+    internal fun undo(ctx: Ctx, projectId: String) {
+        val e = history.lastOrNull { it.projectId == projectId }
+        if (e?.before == null) fail("Nothing to undo in this project.")
+        revert(ctx, e)
+    }
+
+    internal fun redo(ctx: Ctx, projectId: String) {
+        val e = redoStack.lastOrNull { it.projectId == projectId } ?: fail("Nothing to redo in this project.")
+        apply(projectId, e.after)
+        redoStack.remove(e)
+        history += e
+        ctx.changed += projectId
+        ctx.projectId = projectId
+    }
+
+    /** Reverts the newest change made by any agent, unless someone changed that project since. */
+    internal fun undoAgent(ctx: Ctx): String {
+        val e = history.lastOrNull { it.actor.isAgent } ?: fail("There is no agent change to undo.")
+        if (history.last { it.projectId == e.projectId } !== e)
+            fail("Project '${e.projectId}' was changed after the agent's last edit. Undo those newer changes first with projects_undo.")
+        revert(ctx, e)
+        return "${e.tool} on ${e.projectId} by ${e.actor}"
+    }
+
+    private fun revert(ctx: Ctx, e: Entry) {
+        apply(e.projectId, e.before)
+        history.remove(e)
+        redoStack += e
+        ctx.changed += e.projectId
+        ctx.projectId = e.projectId
+    }
+
+    companion object {
+        const val MAX_HISTORY = 300
+        const val MAX_LOG = 300
+    }
+}

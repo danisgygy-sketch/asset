@@ -1,0 +1,179 @@
+package app.muse.core
+
+import kotlinx.serialization.json.*
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.*
+
+class FakePlatform : Platform {
+    val exported = mutableListOf<String>()
+    override fun renderPng(project: Project, maxSize: Int, layerId: String?) = Platform.Png(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height))
+    override fun exportPng(fileName: String, png: ByteArray) = "Pictures/Muse/$fileName".also { exported += it }
+}
+
+class MuseTest {
+    private val dir: File = Files.createTempDirectory("muse").toFile()
+    private var n = 0
+    private fun muse() = Muse(ProjectStore(File(dir, "projects")), AssetStore(File(dir, "assets")), FakePlatform(), newId = { "id${++n}" }, clock = { 1000L })
+    private val agent = agentActor("s1")
+
+    private fun args(vararg p: Pair<String, Any?>) = buildJsonObject {
+        p.forEach { (k, v) ->
+            when (v) {
+                is String -> put(k, v); is Number -> put(k, v); is Boolean -> put(k, v)
+                is JsonElement -> put(k, v); null -> put(k, JsonNull)
+                else -> error("unsupported $v")
+            }
+        }
+    }
+
+    private fun Muse.ok(tool: String, vararg p: Pair<String, Any?>, actor: String = USER): JsonElement {
+        val r = call(tool, args(*p), actor)
+        assertTrue(r["ok"]!!.jsonPrimitive.boolean, "$tool failed: ${r["error"]}")
+        return r["result"]!!
+    }
+
+    private fun Muse.err(tool: String, vararg p: Pair<String, Any?>, actor: String = USER): String {
+        val r = call(tool, args(*p), actor)
+        assertFalse(r["ok"]!!.jsonPrimitive.boolean, "$tool should have failed")
+        return r["error"]!!.jsonPrimitive.content
+    }
+
+    private fun JsonElement.s(k: String) = jsonObject[k]!!.jsonPrimitive.content
+    private fun pts(vararg xy: Float) = JsonArray(xy.toList().chunked(2).map { JsonArray(it.map(::JsonPrimitive)) })
+
+    @Test fun `every tool name is valid for Claude and has an object schema`() {
+        val m = muse()
+        val names = m.tools.map { it.name }
+        assertEquals(names.size, names.toSet().size)
+        for (t in m.tools) {
+            assertTrue(Regex("^[a-zA-Z0-9_-]{1,64}$").matches(t.name), t.name)
+            assertEquals("object", t.inputSchema["type"]!!.jsonPrimitive.content)
+            assertTrue(t.requiredKeys.all { it in t.allowedKeys }, t.name)
+        }
+        val caps = m.ok("app_get_capabilities")
+        assertEquals(m.tools.size, caps.jsonObject["tools"]!!.jsonArray.size)
+    }
+
+    @Test fun `drawing flow - create, layers, strokes, shapes`() {
+        val m = muse()
+        val created = m.ok("drawing_create_document", "name" to "Emblem", "width" to 2000, "height" to 2000)
+        val pid = created.s("projectId")
+        val sketch = created.s("layerId")
+        val color = m.ok("drawing_add_layer", "projectId" to pid, "name" to "Color").s("layerId")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to sketch, "points" to pts(10f, 10f, 500f, 500f), "color" to "#3366ff", "size" to 12)
+        m.ok("drawing_create_shape", "projectId" to pid, "layerId" to color, "shape" to "ellipse", "x" to 500, "y" to 500, "width" to 1000, "height" to 1000, "color" to "#0000FF")
+        val p = m.project(pid) as DrawingProject
+        assertEquals(listOf("Layer 1", "Color"), p.layers.map { it.name })
+        assertEquals("#FF3366FF", p.layers[0].strokes[0].color)
+        assertEquals(73 * 3, p.layers[1].strokes[0].points.size)
+        val state = m.ok("projects_get_state", "projectId" to pid).jsonObject
+        assertEquals(1, state["layers"]!!.jsonArray[0].jsonObject["strokeCount"]!!.jsonPrimitive.int)
+        assertNull(state["layers"]!!.jsonArray[0].jsonObject["strokes"])
+    }
+
+    @Test fun `invalid input is rejected and changes nothing`() {
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "A", "preset" to "1:1").s("projectId")
+        val lid = (m.project(pid) as DrawingProject).layers[0].id
+        val before = m.project(pid)
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "color" to "blue"), "color")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "brush" to 3), "Unknown argument")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid), "points")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to "nope", "points" to pts(1f, 1f)), "No layer")
+        val tooMany = JsonArray(List(Limits.MAX_POINTS + 1) { JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(1))) })
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to tooMany), "at most")
+        assertContains(m.err("drawing_create_document", "name" to "B", "width" to 99999, "height" to 10), "width")
+        assertContains(m.err("studio_add_text_layer", "projectId" to pid, "text" to "hi"), "drawing project")
+        assertContains(m.err("no_such_tool"), "Unknown tool")
+        assertEquals(before, m.project(pid))
+        assertTrue(m.operationLog().count { !it.ok } >= 7)
+    }
+
+    @Test fun `poster flow with an artwork from Drawing Studio`() {
+        val m = muse()
+        val draw = m.ok("drawing_create_document", "name" to "Hero", "width" to 800, "height" to 800).s("projectId")
+        val asset = m.ok("drawing_publish_to_library", "projectId" to draw, "name" to "Hero art")
+        assertEquals(draw, asset.s("sourceProjectId"))
+        assertEquals(1, m.ok("assets_search", "query" to "hero").jsonArray.size)
+
+        val pid = m.ok("studio_create_design_project", "name" to "Event", "preset" to "4:5", "background" to "#101018").s("projectId")
+        val img = m.ok("studio_add_image_layer", "projectId" to pid, "assetId" to asset.s("id")).s("layerId")
+        val title = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "NIGHT SHOW\n12 Dec", "fontSize" to 96, "color" to "#FFFFFF", "bold" to true, "align" to "center").s("layerId")
+        val band = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect", "x" to 0, "y" to 1100, "width" to 1080, "height" to 250, "fill" to "#CC000000").s("layerId")
+        m.ok("studio_set_layer_order", "projectId" to pid, "layerId" to band, "index" to 0)
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to title, "y" to 1150, "rotation" to -5)
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to img, "fontSize" to 20), "text layers")
+        val copy = m.ok("studio_duplicate_layer", "projectId" to pid, "layerId" to title).s("layerId")
+
+        val p = m.project(pid) as DesignProject
+        assertEquals(listOf(band, img, title, copy), p.layers.map { it.id })
+        val t = p.layers[2] as TextLayer
+        assertEquals(1150f, t.y); assertEquals(-5f, t.rotation); assertEquals(2 * 96 * 1.3f, t.height)
+        val i = p.layers[1] as ImageLayer
+        assertEquals(1080 * 0.6f, i.width) // 800x800 art fitted into 60% of 1080 wide
+        assertEquals("#FF101018", p.background)
+
+        val preview = m.ok("projects_render_preview", "projectId" to pid, "maxSize" to 512).jsonObject
+        assertEquals("image/png", preview["mimeType"]!!.jsonPrimitive.content)
+        assertEquals("AQID", preview["imageBase64"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `undo and redo per project, never past creation`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "P", "preset" to "1:1").s("projectId")
+        assertFalse(m.canUndo(pid))
+        m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "ellipse")
+        m.ok("projects_rename", "projectId" to pid, "name" to "Q")
+        m.ok("projects_undo", "projectId" to pid)
+        assertEquals("P", m.project(pid)!!.name)
+        m.ok("projects_undo", "projectId" to pid)
+        assertEquals(0, (m.project(pid) as DesignProject).layers.size)
+        assertContains(m.err("projects_undo", "projectId" to pid), "Nothing to undo")
+        m.ok("projects_redo", "projectId" to pid)
+        assertEquals(1, (m.project(pid) as DesignProject).layers.size)
+        m.ok("studio_set_background", "projectId" to pid, "background" to "#000000")
+        assertFalse(m.canRedo(pid)) // a new change clears redo
+    }
+
+    @Test fun `agent transactions can be rolled back, but not over the user's newer edits`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "Mine", "preset" to "1:1").s("projectId")
+        m.ok("studio_add_text_layer", "projectId" to pid, "text" to "by agent", actor = agent)
+        m.ok("projects_undo_last_agent_transaction", actor = agent)
+        assertEquals(0, (m.project(pid) as DesignProject).layers.size)
+
+        m.ok("studio_add_text_layer", "projectId" to pid, "text" to "by agent", actor = agent)
+        m.ok("studio_set_background", "projectId" to pid, "background" to "#FF0000") // the user edits after
+        assertContains(m.err("projects_undo_last_agent_transaction", actor = agent), "changed after")
+        assertEquals(1, (m.project(pid) as DesignProject).layers.size)
+
+        val made = m.ok("drawing_create_document", "name" to "Agent's", "preset" to "1:1", actor = agent).s("projectId")
+        m.ok("projects_undo_last_agent_transaction")
+        assertNull(m.project(made)) // rolling back a creation removes the project
+        assertFalse(File(dir, "projects/$made.json").exists())
+    }
+
+    @Test fun `projects and assets survive a restart, corrupt files are reported`() {
+        val m1 = muse()
+        val pid = m1.ok("drawing_create_document", "name" to "Keep me", "width" to 300, "height" to 200).s("projectId")
+        val lid = (m1.project(pid) as DrawingProject).layers[0].id
+        m1.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 2f, 3f, 4f))
+        m1.ok("drawing_publish_to_library", "projectId" to pid)
+        File(dir, "projects/broken.json").writeText("{not json")
+        File(dir, "projects/future.json").writeText("""{"kind":"design","id":"f","name":"f","width":10,"height":10,"formatVersion":99}""")
+
+        val m2 = muse()
+        assertEquals(m1.project(pid), m2.project(pid))
+        assertEquals(1, m2.assets.list().size)
+        assertEquals(2, m2.unreadableProjects.size)
+        assertFalse(File(dir, "projects/$pid.json.tmp").exists())
+    }
+
+    @Test fun `export goes through the platform`() {
+        val p = FakePlatform()
+        val m = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), p)
+        val pid = m.ok("studio_create_design_project", "name" to "Poster/1", "preset" to "9:16").s("projectId")
+        assertEquals("Pictures/Muse/Poster_1.png", m.ok("projects_export_png", "projectId" to pid).s("savedTo"))
+    }
+}
