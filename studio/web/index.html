@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanvas</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>Kanvas</strong>
+  <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+  <button id="redo" title="Redo (Ctrl+Y)">↷ Redo</button>
+  <label>Lebar <input id="cw" type="number" min="16" max="8000"></label>
+  <label>Tinggi <input id="ch" type="number" min="16" max="8000"></label>
+  <label>Latar <input id="cbg" type="color"></label>
+  <button id="import">Impor gambar</button><input id="importFile" type="file" accept="image/*" hidden>
+  <button id="open">Buka</button><input id="openFile" type="file" accept=".json,application/json" hidden>
+  <button id="save">Simpan proyek</button>
+  <button id="export">Ekspor PNG</button>
+  <span id="ai" class="off" role="status">AI: tidak terhubung</span>
+</header>
+<main>
+  <nav id="tools" aria-label="Alat">
+    <button data-tool="brush" class="on">Kuas</button>
+    <button data-tool="eraser">Hapus</button>
+    <button data-tool="move">Geser</button>
+    <button data-tool="text">Teks</button>
+    <button data-tool="rect">Kotak</button>
+    <button data-tool="ellipse">Elips</button>
+    <label>Warna <input id="color" type="color" value="#222222"></label>
+    <label>Ukuran <input id="size" type="range" min="1" max="200" value="12"></label>
+  </nav>
+  <div id="stage"><canvas id="view"></canvas></div>
+  <aside>
+    <section>
+      <h2>Layer</h2>
+      <div class="row">
+        <button id="addRaster" title="Layer gambar baru">+ Layer</button>
+        <button id="up" title="Naikkan">▲</button>
+        <button id="down" title="Turunkan">▼</button>
+        <button id="del" title="Hapus layer">🗑</button>
+      </div>
+      <ul id="layers"></ul>
+    </section>
+    <section>
+      <h2>Properti</h2>
+      <div id="props"></div>
+    </section>
+  </aside>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

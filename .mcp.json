@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "kanvas": { "command": "node", "args": ["studio/server.js"] }
+  }
+}

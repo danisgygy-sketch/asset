@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 14px system-ui, sans-serif; background: #1e1f22; color: #e8e8e8; }
+button, input, select, textarea { font: inherit; color: inherit; background: #2c2e33; border: 1px solid #44474e; border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; }
+button:hover { background: #383b41; }
+button.on { background: #2b7cff; border-color: #2b7cff; }
+:focus-visible { outline: 2px solid #7fb0ff; outline-offset: 1px; }
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border-bottom: 1px solid #333; }
+header input[type=number] { width: 80px; }
+#ai { margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #5a2a2a; }
+#ai.on { background: #1f5a33; }
+main { flex: 1; display: flex; min-height: 0; }
+nav { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-right: 1px solid #333; width: 110px; }
+nav label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+#stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 16px;
+  background: repeating-conic-gradient(#2a2b2f 0 25%, #25262a 0 50%) 0 0 / 24px 24px; }
+#view { max-width: 100%; max-height: 100%; touch-action: none; box-shadow: 0 2px 16px #0008; background: transparent; }
+aside { width: 260px; overflow-y: auto; border-left: 1px solid #333; padding: 8px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #aaa; margin: 8px 0; }
+.row { display: flex; gap: 4px; }
+#layers { list-style: none; padding: 0; margin: 8px 0; }
+#layers li { display: flex; gap: 6px; align-items: center; padding: 4px; border-radius: 6px; }
+#layers li.sel { background: #2b7cff44; }
+#layers li button { flex: 1; text-align: left; border: none; background: none; }
+#props label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+#props input:not([type=checkbox]), #props select, #props textarea { width: 140px; }
