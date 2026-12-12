@@ -3,6 +3,9 @@ package app.muse.app
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -15,7 +18,9 @@ import android.text.TextPaint
 import android.util.LruCache
 import app.muse.core.*
 import java.io.ByteArrayOutputStream
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 /** Draws projects with android.graphics. The same code renders the screen, previews for agents and exports. */
@@ -48,11 +53,14 @@ class Renderer(private val assets: AssetStore) {
         return bmp
     }
 
-    fun png(p: Project, maxSize: Int, onlyLayer: String? = null): Platform.Png {
-        val bmp = bitmap(p, maxSize, onlyLayer)
+    /** [format] png or jpeg. JPEG has no transparency, so it gets a white backdrop first. */
+    fun encode(p: Project, maxSize: Int, onlyLayer: String? = null, format: String = "png"): Platform.Image {
+        var bmp = bitmap(p, maxSize, onlyLayer)
+        val jpeg = format == "jpeg"
+        if (jpeg) bmp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }; bmp.recycle() }
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        return Platform.Png(out.toByteArray(), bmp.width, bmp.height).also { bmp.recycle() }
+        bmp.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, if (jpeg) 92 else 100, out)
+        return Platform.Image(out.toByteArray(), bmp.width, bmp.height, if (jpeg) "image/jpeg" else "image/png").also { bmp.recycle() }
     }
 
     fun draw(c: Canvas, p: Project, onlyLayer: String? = null) {
@@ -119,7 +127,16 @@ class Renderer(private val assets: AssetStore) {
         val box = RectF(l.x, l.y, l.x + l.width, l.y + l.height)
         when (l) {
             is ShapeLayer -> {
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorToArgb(l.fill) }
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = colorToArgb(l.fill)
+                    l.gradient?.let { end ->
+                        // the gradient line runs through the box centre along the angle, reaching the box edges
+                        val r = Math.toRadians(l.gradientAngle.toDouble())
+                        val (dx, dy) = (cos(r) * l.width / 2).toFloat() to (sin(r) * l.height / 2).toFloat()
+                        val (cx, cy) = box.centerX() to box.centerY()
+                        shader = LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy, colorToArgb(l.fill), colorToArgb(end), Shader.TileMode.CLAMP)
+                    }
+                }
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = colorToArgb(l.strokeColor); strokeWidth = l.strokeWidth }
                 if (l.shape == "ellipse") { c.drawOval(box, fill); if (l.strokeWidth > 0) c.drawOval(box, stroke) }
                 else { c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, fill); if (l.strokeWidth > 0) c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, stroke) }
@@ -128,7 +145,10 @@ class Renderer(private val assets: AssetStore) {
                 c.translate(l.x, l.y)
                 textLayout(l).draw(c)
             }
-            is ImageLayer -> image(l.assetId)?.let { c.drawBitmap(it, null, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)) }
+            is ImageLayer -> image(l.assetId)?.let { bmp ->
+                val src = l.crop?.let { (cl, ct, cr, cb) -> Rect((bmp.width * cl).roundToInt(), (bmp.height * ct).roundToInt(), (bmp.width * (1 - cr)).roundToInt(), (bmp.height * (1 - cb)).roundToInt()) }
+                c.drawBitmap(bmp, src, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
                 ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
         }
         c.restoreToCount(save)
@@ -138,9 +158,11 @@ class Renderer(private val assets: AssetStore) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = l.fontSize
             color = colorToArgb(l.color)
-            typeface = if (l.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val family = when (l.font) { "serif" -> Typeface.SERIF; "mono" -> Typeface.MONOSPACE; "condensed" -> Typeface.create("sans-serif-condensed", Typeface.NORMAL); else -> Typeface.SANS_SERIF }
+            typeface = Typeface.create(family, if (l.bold) Typeface.BOLD else Typeface.NORMAL)
+            if (l.shadow) setShadowLayer(l.fontSize * 0.08f, 0f, l.fontSize * 0.04f, 0x99000000.toInt())
         }
         val align = when (l.align) { "center" -> Layout.Alignment.ALIGN_CENTER; "end" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-        return StaticLayout.Builder.obtain(l.text, 0, l.text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).build()
+        return StaticLayout.Builder.obtain(l.text, 0, l.text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).setLineSpacing(0f, l.lineSpacing).build()
     }
 }

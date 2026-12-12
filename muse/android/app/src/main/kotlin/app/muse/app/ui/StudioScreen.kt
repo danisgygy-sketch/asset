@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import app.muse.app.museApp
 import app.muse.core.*
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.min
@@ -62,9 +64,13 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var addingText by remember { mutableStateOf(false) }
     var showImages by remember { mutableStateOf(false) }
     var showBackground by remember { mutableStateOf(false) }
+    var showCrop by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
 
-    // while dragging, render the layer at its moved position; commit once on release
-    val display = drag?.let { (lid, d) -> project.copy(layers = project.layers.map { if (it.id == lid) it.withCommon(x = it.x + d.x, y = it.y + d.y) else it }) } ?: project
+    // while dragging, render the layer at its moved (and snapped) position; commit once on release
+    val snapped = drag?.let { (lid, d) -> project.layers.firstOrNull { it.id == lid }?.let { snap(project, it, d) } }
+    val display = if (drag != null && snapped != null) project.copy(layers = project.layers.map { if (it.id == drag!!.first) it.withCommon(x = it.x + snapped.offset.x, y = it.y + snapped.offset.y) else it }) else project
+    val currentSnap by rememberUpdatedState(snapped)
     val bitmap = remember(display) { app.renderer.bitmap(display, 1600).asImageBitmap() }
 
     fun update(vararg p: Pair<String, Any?>) = selected?.let { ctx.run("studio_update_layer", "projectId" to id, "layerId" to it.id, *p) }
@@ -77,7 +83,17 @@ fun StudioScreen(id: String, back: () -> Unit) {
                 actions = {
                     TextButton(onClick = { ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Text("Undo") }
                     TextButton(onClick = { ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Text("Redo") }
-                    TextButton(onClick = { ctx.run("projects_export_png", "projectId" to id)?.let { ctx.toast("Saved to ${it.str("savedTo")}") } }) { Text("Export") }
+                    Box {
+                        TextButton(onClick = { exportMenu = true }) { Text("Export") }
+                        DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
+                            listOf("png" to "PNG (keeps transparency)", "jpeg" to "JPEG (smaller file)").forEach { (f, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    exportMenu = false
+                                    ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                                })
+                            }
+                        }
+                    }
                 },
             )
         },
@@ -111,9 +127,27 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             AssistChip({ ctx.run("studio_delete_layer", "projectId" to id, "layerId" to selected.id); selectedId = null }, { Text("Delete") })
                         }
                         when (selected) {
-                            is TextLayer -> ColorRow(selected.color, { update("color" to it) })
-                            is ShapeLayer -> ColorRow(selected.fill, { update("fill" to it) })
-                            is ImageLayer -> {}
+                            is TextLayer -> {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    AssistChip({ update("font" to FONTS.next(selected.font)) }, { Text("Font: ${selected.font}") })
+                                    FilterChip(selected.bold, { update("bold" to !selected.bold) }, { Text("Bold") })
+                                    FilterChip(selected.shadow, { update("shadow" to !selected.shadow) }, { Text("Shadow") })
+                                    AssistChip({ update("align" to ALIGNS.next(selected.align)) }, { Text("Align: ${selected.align}") })
+                                    AssistChip({ update("lineSpacing" to SPACINGS.next(selected.lineSpacing)) }, { Text("Line spacing ${selected.lineSpacing}×") })
+                                }
+                                ColorRow(selected.color, { update("color" to it) })
+                            }
+                            is ShapeLayer -> {
+                                ColorRow(selected.fill, { update("fill" to it) })
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(selected.gradient != null, {
+                                        if (selected.gradient != null) update("removeGradient" to true) else update("gradient" to "#FF111111")
+                                    }, { Text("Gradient") })
+                                    if (selected.gradient != null) AssistChip({ update("gradientAngle" to (selected.gradientAngle + 45) % 360) }, { Text("Direction ${selected.gradientAngle.roundToInt()}°") })
+                                }
+                                selected.gradient?.let { g -> ColorRow(g, { update("gradient" to it) }) }
+                            }
+                            is ImageLayer -> AssistChip({ showCrop = true }, { Text(if (selected.crop == null) "Crop" else "Crop (on)") })
                         }
                         var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,9 +179,10 @@ fun StudioScreen(id: String, back: () -> Unit) {
                         },
                         onDrag = { change, amount -> change.consume(); drag = drag?.let { (lid, d) -> lid to d + amount / fit } },
                         onDragEnd = {
-                            drag?.let { (lid, d) ->
+                            val d = currentSnap?.offset
+                            drag?.let { (lid, _) ->
                                 current.layers.firstOrNull { it.id == lid }?.let { l ->
-                                    ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, "x" to l.x + d.x, "y" to l.y + d.y)
+                                    if (d != null && d != Offset.Zero) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, "x" to l.x + d.x, "y" to l.y + d.y)
                                 }
                             }
                             drag = null
@@ -162,6 +197,11 @@ fun StudioScreen(id: String, back: () -> Unit) {
                     rotate(l.rotation, Offset(l.x + l.width / 2, l.y + l.height / 2)) {
                         drawRect(Color(0xFF2B7CFF), Offset(l.x, l.y), Size(l.width, l.height), style = Stroke(width = 3f / fit))
                     }
+                }
+                snapped?.let { s ->
+                    val guide = Color(0xFFFF3EA5)
+                    s.guidesX.forEach { x -> drawLine(guide, Offset(x, 0f), Offset(x, project.height.toFloat()), strokeWidth = 2f / fit) }
+                    s.guidesY.forEach { y -> drawLine(guide, Offset(0f, y), Offset(project.width.toFloat(), y), strokeWidth = 2f / fit) }
                 }
             }
         }
@@ -182,9 +222,56 @@ fun StudioScreen(id: String, back: () -> Unit) {
         text = { ColorRow(project.background, { ctx.run("studio_set_background", "projectId" to id, "background" to it) }) },
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
+    if (showCrop && selected is ImageLayer) CropSheet(selected, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
     if (showImages) ImagePickerSheet(onDismiss = { showImages = false }) { assetId ->
         ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId)?.let { selectedId = it.str("layerId") }
         showImages = false
+    }
+}
+
+private val FONTS = listOf("sans", "serif", "mono", "condensed")
+private val ALIGNS = listOf("start", "center", "end")
+private val SPACINGS = listOf(1f, 1.3f, 1.6f, 0.8f)
+private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
+
+class Snap(val offset: Offset, val guidesX: List<Float>, val guidesY: List<Float>)
+
+/**
+ * Snaps a dragged layer's left/centre/right (top/middle/bottom) to the canvas edges and centre
+ * when within 1.5% of the canvas. Uses the unrotated box.
+ */
+internal fun snap(p: DesignProject, l: DesignLayer, d: Offset): Snap {
+    val tol = maxOf(p.width, p.height) * 0.015f
+    fun axis(start: Float, size: Float, canvas: Float): Pair<Float, Float?> {
+        for (target in listOf(0f, canvas / 2, canvas)) for (edge in listOf(0f, size / 2, size)) {
+            val delta = target - (start + edge)
+            if (kotlin.math.abs(delta) <= tol) return delta to target
+        }
+        return 0f to null
+    }
+    val (sx, gx) = axis(l.x + d.x, l.width, p.width.toFloat())
+    val (sy, gy) = axis(l.y + d.y, l.height, p.height.toFloat())
+    return Snap(Offset(d.x + sx, d.y + sy), listOfNotNull(gx), listOfNotNull(gy))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CropSheet(l: ImageLayer, onDismiss: () -> Unit, onApply: (List<Float>) -> Unit) {
+    val c = remember(l.id) { (l.crop ?: listOf(0f, 0f, 0f, 0f)).toMutableStateList() }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Crop", style = MaterialTheme.typography.titleMedium)
+            listOf("Left", "Top", "Right", "Bottom").forEachIndexed { i, side ->
+                // opposite sides together must leave at least 10% of the picture
+                val max = (0.9f - c[(i + 2) % 4]).coerceAtLeast(0f)
+                LabeledSlider("$side ${(c[i] * 100).roundToInt()}%", c[i].coerceAtMost(max), 0f..max.coerceAtLeast(0.001f)) { c[i] = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onApply(listOf(0f, 0f, 0f, 0f)); onDismiss() }) { Text("Reset") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { onApply(c.toList()); onDismiss() }) { Text("Apply") }
+            }
+        }
     }
 }
 

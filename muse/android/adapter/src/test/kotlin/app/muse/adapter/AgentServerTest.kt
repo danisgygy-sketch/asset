@@ -13,8 +13,8 @@ import kotlin.test.*
 class AgentServerTest {
     private val dir: File = Files.createTempDirectory("muse-adapter").toFile()
     private val platform = object : Platform {
-        override fun renderPng(project: Project, maxSize: Int, layerId: String?) = Platform.Png(byteArrayOf(9), 1, 1)
-        override fun exportPng(fileName: String, png: ByteArray) = fileName
+        override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = Platform.Image(byteArrayOf(9), 1, 1)
+        override fun export(fileName: String, image: Platform.Image) = fileName
     }
     private val muse = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), platform)
     private val token = AgentServer.newToken()

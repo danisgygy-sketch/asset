@@ -83,11 +83,11 @@ class AssetStore(private val dir: File) {
 
 /** What only the device can do: rasterize and save to the gallery. */
 interface Platform {
-    class Png(val bytes: ByteArray, val width: Int, val height: Int)
+    class Image(val bytes: ByteArray, val width: Int, val height: Int, val mimeType: String = "image/png")
 
-    /** Renders [project] (or one drawing layer of it) to PNG, longest side at most [maxSize] px. */
-    fun renderPng(project: Project, maxSize: Int, layerId: String? = null): Png
+    /** Renders [project] (or one drawing layer of it) as [format] png or jpeg, longest side at most [maxSize] px. */
+    fun render(project: Project, maxSize: Int, layerId: String? = null, format: String = "png"): Image
 
-    /** Saves a PNG where the user can find it (e.g. Pictures/Muse) and says where. */
-    fun exportPng(fileName: String, png: ByteArray): String
+    /** Saves an image where the user can find it (e.g. Pictures/Muse) and says where. */
+    fun export(fileName: String, image: Image): String
 }

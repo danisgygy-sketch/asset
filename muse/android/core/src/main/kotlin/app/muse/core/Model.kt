@@ -106,6 +106,11 @@ data class TextLayer(
     val bold: Boolean = false,
     /** start, center or end */
     val align: String = "start",
+    /** sans, serif, mono or condensed */
+    val font: String = "sans",
+    /** Multiplies the font's normal line height. */
+    val lineSpacing: Float = 1f,
+    val shadow: Boolean = false,
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
@@ -126,6 +131,9 @@ data class ShapeLayer(
     val cornerRadius: Float = 0f,
     val strokeColor: String = "#FF000000",
     val strokeWidth: Float = 0f,
+    /** When set, the fill fades from [fill] to this color along [gradientAngle] (degrees, 90 = top to bottom). */
+    val gradient: String? = null,
+    val gradientAngle: Float = 90f,
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
@@ -141,6 +149,8 @@ data class ImageLayer(
     override val width: Float,
     override val height: Float,
     val assetId: String,
+    /** Fractions of the source cut from the left, top, right and bottom, or null for the whole image. */
+    val crop: List<Float>? = null,
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,

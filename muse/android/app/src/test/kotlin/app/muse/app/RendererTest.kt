@@ -65,12 +65,38 @@ class RendererTest {
             ImageLayer("i", "i", 0f, 0f, 100f, 50f, a.id),
             TextLayer("t", "t", 0f, 100f, 300f, 100f, "WWWW", fontSize = 80f, color = "#FF000000", bold = true),
         ))
-        val png = r.png(p, 150)
+        val png = r.encode(p, 150)
         assertEquals(150, png.width); assertEquals(100, png.height)
         val back = BitmapFactory.decodeByteArray(png.bytes, 0, png.bytes.size)
         assertEquals(0xFF00FF, back.rgb(20, 10))
         var dark = 0
         for (x in 0 until 150) for (y in 50 until 100) if (back.rgb(x, y) == 0) dark++
         assertTrue("text should paint pixels, got $dark", dark > 200)
+    }
+
+    @Test fun gradientCropAndJpeg() {
+        val src = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888).apply { for (x in 0..39) for (y in 0..19) setPixel(x, y, if (x < 20) Color.RED else Color.BLUE) }
+        val bytes = java.io.ByteArrayOutputStream().also { src.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val a = assets.add("half", "half", bytes, "image/png", 40, 20, null, 0)
+        val p = DesignProject("p", "P", 200, 200, "#00000000", listOf(
+            ShapeLayer("g", "g", 0f, 0f, 200f, 100f, fill = "#FF000000", gradient = "#FFFFFFFF", gradientAngle = 90f),
+            ImageLayer("i", "i", 0f, 100f, 100f, 100f, a.id, crop = listOf(0.5f, 0f, 0f, 0f)), // only the blue half
+        ))
+        val b = r.bitmap(p, 200)
+        val top = Color.red(b.getPixel(100, 2)); val bottom = Color.red(b.getPixel(100, 97))
+        assertTrue("gradient runs dark to light, got $top → $bottom", top < 30 && bottom > 225)
+        assertEquals(0x0000FF, b.rgb(50, 150)) // crop removed the red half
+        val jpeg = r.encode(p, 200, format = "jpeg")
+        assertEquals("image/jpeg", jpeg.mimeType)
+        val back = BitmapFactory.decodeByteArray(jpeg.bytes, 0, jpeg.bytes.size)
+        assertTrue(Color.red(back.getPixel(150, 150)) > 240) // transparent area becomes white, not black
+    }
+
+    @Test fun snapPullsALayerToTheCanvasCentre() {
+        val p = DesignProject("p", "P", 1000, 1000, layers = listOf(ShapeLayer("s", "s", 0f, 0f, 200f, 100f)))
+        val s = app.muse.app.ui.snap(p, p.layers[0], androidx.compose.ui.geometry.Offset(395f, 300f))
+        assertEquals(400f, s.offset.x) // centre 495 → 500
+        assertEquals(listOf(500f), s.guidesX)
+        assertEquals(300f, s.offset.y); assertTrue(s.guidesY.isEmpty())
     }
 }

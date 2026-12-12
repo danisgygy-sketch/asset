@@ -54,9 +54,11 @@ Every design layer has `id, name, visible, opacity, x, y, width, height, rotatio
 
 | kind | extra fields |
 |---|---|
-| text | `text` (≤2000 chars), `fontSize`, `color`, `bold`, `align` (start/center/end). Height follows the text: lines × fontSize × 1.3 |
-| shape | `shape` (rect/ellipse), `fill`, `cornerRadius`, `strokeColor`, `strokeWidth` |
-| image | `assetId` |
+| text | `text` (≤2000 chars), `fontSize`, `color`, `bold`, `align` (start/center/end), `font` (sans/serif/mono/condensed), `lineSpacing` (0.5–3), `shadow`. Height follows the text: lines × fontSize × 1.3 × lineSpacing |
+| shape | `shape` (rect/ellipse), `fill`, `cornerRadius`, `strokeColor`, `strokeWidth`, `gradient` (end color or null), `gradientAngle` (degrees, 90 = top to bottom) |
+| image | `assetId`, `crop` ([left, top, right, bottom] fractions cut away, or null) |
+
+New fields always get defaults, so files from older builds still load without a version bump.
 
 ## Asset
 

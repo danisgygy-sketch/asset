@@ -7,8 +7,8 @@ import kotlin.test.*
 
 class FakePlatform : Platform {
     val exported = mutableListOf<String>()
-    override fun renderPng(project: Project, maxSize: Int, layerId: String?) = Platform.Png(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height))
-    override fun exportPng(fileName: String, png: ByteArray) = "Pictures/Muse/$fileName".also { exported += it }
+    override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = Platform.Image(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height), "image/$format")
+    override fun export(fileName: String, image: Platform.Image) = "Pictures/Muse/$fileName".also { exported += it }
 }
 
 class MuseTest {
@@ -174,6 +174,62 @@ class MuseTest {
         val p = FakePlatform()
         val m = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), p)
         val pid = m.ok("studio_create_design_project", "name" to "Poster/1", "preset" to "9:16").s("projectId")
-        assertEquals("Pictures/Muse/Poster_1.png", m.ok("projects_export_png", "projectId" to pid).s("savedTo"))
+        assertEquals("Pictures/Muse/Poster_1.png", m.ok("projects_export", "projectId" to pid).s("savedTo"))
+        assertEquals("Pictures/Muse/Poster_1.jpg", m.ok("projects_export", "projectId" to pid, "format" to "jpeg").s("savedTo"))
+        assertTrue("only applies to drawings" in m.err("projects_export", "projectId" to pid, "layerId" to "x"))
+    }
+
+    @Test fun `only the user can delete a project and it can be undone`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "P", "preset" to "1:1").s("projectId")
+        assertTrue("Agents cannot delete" in m.err("projects_delete", "projectId" to pid, actor = agent))
+        m.ok("projects_delete", "projectId" to pid)
+        assertNull(m.project(pid))
+        assertFalse(File(dir, "projects/$pid.json").exists())
+        m.ok("projects_undo", "projectId" to pid)
+        assertEquals("P", m.project(pid)!!.name)
+    }
+
+    @Test fun `drawing layer transform moves and scales strokes and image`() {
+        val m = muse()
+        val r = m.ok("drawing_create_document", "name" to "D", "width" to 1000, "height" to 1000)
+        val (pid, lid) = r.s("projectId") to r.s("layerId")
+        assertTrue("empty" in m.err("drawing_transform_layer", "projectId" to pid, "layerId" to lid, "dx" to 5))
+        m.ok("drawing_create_shape", "projectId" to pid, "layerId" to lid, "shape" to "line", "x" to 100, "y" to 100, "width" to 200, "height" to 0, "size" to 10)
+        val b = m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to lid, "dx" to 50, "dy" to 10, "scale" to 2)
+            .jsonObject["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+        assertEquals(listOf(50f, 110f, 450f, 110f), b) // centre 200,100 → widened to 400 px, then shifted
+        val s = (m.project(pid) as DrawingProject).layers[0].strokes[0]
+        assertEquals(20f, s.size)
+        assertEquals(1f, s.points[2]) // pressure untouched
+        m.ok("projects_undo", "projectId" to pid)
+        assertEquals(100f, (m.project(pid) as DrawingProject).layers[0].strokes[0].points[0])
+    }
+
+    @Test fun `design styling - gradient, typography and crop are validated per layer type`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "P", "preset" to "4:5").s("projectId")
+        val bg = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect", "fill" to "#101018", "gradient" to "#3A1C71", "gradientAngle" to 90).s("layerId")
+        val t = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "A\nB", "fontSize" to 100, "font" to "serif", "lineSpacing" to 1.5, "shadow" to true).s("layerId")
+        val d = m.project(pid) as DesignProject
+        assertEquals("#FF3A1C71", (d.layers[0] as ShapeLayer).gradient)
+        val text = d.layers[1] as TextLayer
+        assertEquals("serif", text.font); assertTrue(text.shadow)
+        assertEquals(2 * 100 * 1.3f * 1.5f, text.height, 0.01f)
+        assertTrue("only applies to shape" in m.err("studio_update_layer", "projectId" to pid, "layerId" to t, "gradient" to "#FFFFFF"))
+        assertTrue("only applies to text" in m.err("studio_update_layer", "projectId" to pid, "layerId" to bg, "font" to "mono"))
+        assertTrue("only applies to image" in m.err("studio_update_layer", "projectId" to pid, "layerId" to bg, "crop" to JsonArray(List(4) { JsonPrimitive(0) })))
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to bg, "removeGradient" to true)
+        assertNull(((m.project(pid) as DesignProject).layers[0] as ShapeLayer).gradient)
+
+        val asset = m.assets.add("a1", "photo", byteArrayOf(1), "image/png", 1000, 500, null, 0)
+        fun crop(vararg v: Number) = JsonArray(v.map { JsonPrimitive(it) })
+        assertTrue("less than 10%" in m.err("studio_add_image_layer", "projectId" to pid, "assetId" to asset.id, "crop" to crop(0.5, 0, 0.5, 0)))
+        val img = m.ok("studio_add_image_layer", "projectId" to pid, "assetId" to asset.id, "crop" to crop(0.25, 0, 0.25, 0), "width" to 300).s("layerId")
+        val il = (m.project(pid) as DesignProject).layers.last() as ImageLayer
+        assertEquals(listOf(0.25f, 0f, 0.25f, 0f), il.crop)
+        assertEquals(300f, il.height) // cropped to 500x500, so square
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to img, "crop" to crop(0, 0, 0, 0))
+        assertNull(((m.project(pid) as DesignProject).layers.last() as ImageLayer).crop)
     }
 }

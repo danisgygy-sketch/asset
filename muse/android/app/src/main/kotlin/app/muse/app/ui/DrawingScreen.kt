@@ -29,8 +29,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.muse.app.Renderer
 import app.muse.app.museApp
 import app.muse.core.DrawingProject
 import app.muse.core.colorToArgb
@@ -56,11 +58,14 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var size by remember { mutableFloatStateOf(12f) }
     var opacity by remember { mutableFloatStateOf(1f) }
     var erase by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     // shortcut: re-renders every stroke after each change; add per-layer raster caches when big paintings feel slow
     val bitmap = remember(project) { app.renderer.bitmap(project, 2048).asImageBitmap() }
+    // in Move mode the active layer is drawn separately so it can follow the finger before the change is committed
+    val split = remember(project, layerId, moving) { if (moving) splitAt(app.renderer, project, layerId) else null }
 
     Scaffold(
         topBar = {
@@ -83,10 +88,16 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                                 val name = project.layers.first { it.id == layerId }.name
                                 ctx.run("drawing_publish_to_library", "projectId" to id, "layerId" to layerId, "name" to "${project.name} – $name")?.let { ctx.toast("Layer added to the Asset Library") }
                             })
-                            DropdownMenuItem(text = { Text("Export PNG") }, onClick = {
-                                menu = false
-                                ctx.run("projects_export_png", "projectId" to id)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
-                            })
+                            listOf(
+                                "Export PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
+                                "Export JPEG" to arrayOf<Pair<String, Any?>>("format" to "jpeg"),
+                                "Export this layer (PNG)" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
+                            ).forEach { (label, extra) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    menu = false
+                                    ctx.run("projects_export", "projectId" to id, *extra)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                                })
+                            }
                         }
                     }
                 },
@@ -96,19 +107,29 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             Surface(tonalElevation = 3.dp) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!erase, { erase = false }, label = { Text("Brush") })
-                        FilterChip(erase, { erase = true }, label = { Text("Eraser") })
+                        FilterChip(!erase && !moving, { erase = false; moving = false }, label = { Text("Brush") })
+                        FilterChip(erase && !moving, { erase = true; moving = false }, label = { Text("Eraser") })
+                        FilterChip(moving, { moving = true }, label = { Text("Move") })
                         Spacer(Modifier.weight(1f))
                         Text(project.layers.first { it.id == layerId }.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
-                    ColorRow(color, { color = it; erase = false })
-                    LabeledSlider("Size ${size.roundToInt()} px", size, 1f..200f) { size = it }
-                    LabeledSlider("Opacity ${(opacity * 100).roundToInt()}%", opacity, 0.05f..1f) { opacity = it }
+                    if (moving) {
+                        Text("Drag to move this layer. Two fingers still pan and zoom.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1 / 1.1f) }, { Text("Smaller") })
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
+                        }
+                    } else {
+                        ColorRow(color, { color = it; erase = false })
+                        LabeledSlider("Size ${size.roundToInt()} px", size, 1f..200f) { size = it }
+                        LabeledSlider("Opacity ${(opacity * 100).roundToInt()}%", opacity, 0.05f..1f) { opacity = it }
+                    }
                 }
             }
         },
     ) { pad ->
-        DrawingCanvas(project, bitmap, Modifier.padding(pad).fillMaxSize(), color, size, opacity, erase) { pts ->
+        DrawingCanvas(project, bitmap, split, Modifier.padding(pad).fillMaxSize(), color, size, opacity, erase,
+            onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
             val points = JsonArray(pts.chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
             ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
                 "color" to color, "size" to size, "opacity" to opacity, "erase" to erase)
@@ -126,12 +147,30 @@ fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<F
     }
 }
 
-/** One finger or stylus paints; two fingers pan and zoom. Strokes are committed when the finger lifts. */
+/** The layers below [layerId] (with the background), the layer alone, and the layers above it. */
+class Split(val below: ImageBitmap, val layer: ImageBitmap, val above: ImageBitmap)
+
+private fun splitAt(r: Renderer, p: DrawingProject, layerId: String): Split {
+    val i = p.layers.indexOfFirst { it.id == layerId }
+    return Split(
+        r.bitmap(p.copy(layers = p.layers.take(i)), 2048).asImageBitmap(),
+        r.bitmap(p, 2048, layerId).asImageBitmap(),
+        r.bitmap(p.copy(background = "#00000000", layers = p.layers.drop(i + 1)), 2048).asImageBitmap(),
+    )
+}
+
+/**
+ * One finger or stylus paints (or, with [split], drags the active layer); two fingers pan and zoom.
+ * Strokes and moves are committed when the finger lifts.
+ */
 @Composable
 private fun DrawingCanvas(
-    project: DrawingProject, bitmap: ImageBitmap, modifier: Modifier,
-    color: String, brush: Float, opacity: Float, erase: Boolean, onStroke: (List<Float>) -> Unit,
+    project: DrawingProject, bitmap: ImageBitmap, split: Split?, modifier: Modifier,
+    color: String, brush: Float, opacity: Float, erase: Boolean, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
+    var moveBy by remember { mutableStateOf(Offset.Zero) }
+    val currentSplit by rememberUpdatedState(split)
+    val moveDone by rememberUpdatedState(onMoved)
     var zoom by remember(project.id) { mutableFloatStateOf(1f) }
     var pan by remember(project.id) { mutableStateOf(Offset.Zero) }
     val live = remember { mutableStateListOf<Offset>() }
@@ -157,7 +196,9 @@ private fun DrawingCanvas(
                         pts += d.x; pts += d.y; pts += if (type == PointerType.Stylus) pressure.coerceIn(0.05f, 1f) else 1f
                         live += d
                     }
-                    add(down.position, down.pressure, down.type)
+                    val moveMode = currentSplit != null
+                    var last = down.position
+                    if (!moveMode) add(down.position, down.pressure, down.type)
                     down.consume()
                     var transforming = false
                     while (true) {
@@ -171,17 +212,26 @@ private fun DrawingCanvas(
                             ev.changes.forEach { it.consume() }
                         } else if (!transforming) {
                             val c = pressed[0]
-                            if (c.positionChanged()) add(c.position, c.pressure, c.type)
+                            if (moveMode) { moveBy += (c.position - last) / scale; last = c.position }
+                            else if (c.positionChanged()) add(c.position, c.pressure, c.type)
                             c.consume()
                         }
                     }
-                    if (!transforming && pts.isNotEmpty()) strokeDone(pts)
+                    if (moveMode) { if (!transforming && moveBy != Offset.Zero) moveDone(moveBy) }
+                    else if (!transforming && pts.isNotEmpty()) strokeDone(pts)
+                    moveBy = Offset.Zero
                     live.clear()
                 }
             }
     ) {
         withTransform({ translate(origin.x, origin.y); scale(scale, scale, pivot = Offset.Zero) }) {
-            drawImage(bitmap, dstSize = IntSize(project.width, project.height), filterQuality = FilterQuality.Medium)
+            val dst = IntSize(project.width, project.height)
+            if (split == null) drawImage(bitmap, dstSize = dst, filterQuality = FilterQuality.Medium)
+            else {
+                drawImage(split.below, dstSize = dst, filterQuality = FilterQuality.Medium)
+                drawImage(split.layer, dstOffset = IntOffset(moveBy.x.roundToInt(), moveBy.y.roundToInt()), dstSize = dst, filterQuality = FilterQuality.Medium)
+                drawImage(split.above, dstSize = dst, filterQuality = FilterQuality.Medium)
+            }
             if (live.isNotEmpty()) {
                 val path = Path().apply { moveTo(live[0].x, live[0].y); live.drop(1).forEach { lineTo(it.x, it.y) }; if (live.size == 1) lineTo(live[0].x + 0.01f, live[0].y) }
                 val c = if (erase) Color(0x88888888) else Color(colorToArgb(color))

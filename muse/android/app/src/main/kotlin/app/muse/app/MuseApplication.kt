@@ -36,23 +36,23 @@ class MuseApplication : Application() {
 val Context.museApp get() = applicationContext as MuseApplication
 
 class AndroidPlatform(private val context: Context, private val renderer: Renderer) : Platform {
-    override fun renderPng(project: Project, maxSize: Int, layerId: String?) = renderer.png(project, maxSize, layerId)
+    override fun render(project: Project, maxSize: Int, layerId: String?, format: String) = renderer.encode(project, maxSize, layerId, format)
 
-    override fun exportPng(fileName: String, png: ByteArray): String {
+    override fun export(fileName: String, image: Platform.Image): String {
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.MIME_TYPE, image.mimeType)
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Muse")
             }
             val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: fail("The gallery refused the export.")
-            context.contentResolver.openOutputStream(uri)!!.use { it.write(png) }
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(image.bytes) }
             return "Pictures/Muse/$fileName"
         }
         // shortcut: before Android 10 we save to the app's own Pictures folder, upgrade if users on 8/9 need the gallery
         val f = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), fileName)
-        f.writeBytes(png)
+        f.writeBytes(image.bytes)
         return f.path
     }
 }

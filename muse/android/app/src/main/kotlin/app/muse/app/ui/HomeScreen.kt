@@ -28,6 +28,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
     val connections by app.agent.connections.collectAsState()
     var newKind by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<Project?>(null) }
+    var deleting by remember { mutableStateOf<Project?>(null) }
 
     fun screenFor(p: Project) = if (p is DrawingProject) Screen.Drawing(p.id) else Screen.Studio(p.id)
 
@@ -80,6 +81,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = p })
                                 DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; ctx.run("projects_duplicate", "projectId" to p.id) })
+                                DropdownMenuItem(text = { Text("Delete…") }, onClick = { menu = false; deleting = p })
                             }
                         }
                     },
@@ -94,6 +96,15 @@ fun HomeScreen(open: (Screen) -> Unit) {
             val r = ctx.run(tool, "name" to name, "preset" to preset, "width" to w, "height" to h)
             if (r != null) { newKind = null; open(if (kind == "drawing") Screen.Drawing(r.str("projectId")) else Screen.Studio(r.str("projectId"))) }
         }
+    }
+    deleting?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete “${p.name}”?") },
+            text = { Text("The project is removed from this phone. Images it sent to the Asset Library stay there.") },
+            confirmButton = { TextButton(onClick = { ctx.run("projects_delete", "projectId" to p.id); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
     }
     renaming?.let { p ->
         TextDialog("Rename", p.name, onDismiss = { renaming = null }) { ctx.run("projects_rename", "projectId" to p.id, "name" to it); renaming = null }
