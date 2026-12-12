@@ -99,4 +99,21 @@ class RendererTest {
         assertEquals(listOf(500f), s.guidesX)
         assertEquals(300f, s.offset.y); assertTrue(s.guidesY.isEmpty())
     }
+
+    @Test fun videoFrameShowsTheClipAndOverlaysAtThatTime() {
+        fun solid(id: String, c: Int) = assets.add(id, id, java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888).apply { eraseColor(c) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray(), "image/png", 32, 18, null, 0)
+        val red = solid("red", Color.RED); val blue = solid("blue", Color.BLUE)
+        val p = VideoProject("v", "V", 100, 200, "#FF000000", clips = listOf(VideoClip("c1", red.id, 0, 1000), VideoClip("c2", blue.id, 0, 1000)),
+            layers = listOf(ShapeLayer("o", "o", 0f, 0f, 100f, 20f, fill = "#FFFFFFFF")), timing = mapOf("o" to TimeRange(0, 1000)))
+        val a = r.bitmap(p, 200, timeMs = 500)
+        assertEquals(0xFFFFFF, a.rgb(50, 10))   // overlay visible
+        assertEquals(0xFF0000, a.rgb(50, 100))  // first clip, letterboxed to fit 100 wide
+        assertEquals(0x000000, a.rgb(50, 190))  // background below the 16:9 picture
+        val b = r.bitmap(p, 200, timeMs = 1500)
+        assertEquals(0x000000, b.rgb(50, 10))   // overlay gone
+        assertEquals(0x0000FF, b.rgb(50, 100))  // second clip
+        assertEquals(0x0000FF, r.bitmap(p, 200, timeMs = 5000).rgb(50, 100)) // past the end holds the last frame
+    }
 }

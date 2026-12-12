@@ -18,6 +18,7 @@ class MuseApplication : Application() {
     lateinit var muse: Muse; private set
     lateinit var renderer: Renderer; private set
     lateinit var agent: AgentController; private set
+    lateinit var exporter: VideoExporter; private set
 
     /** Bumped on every change, so Compose screens re-read the projects they show. */
     val changes = MutableStateFlow(0L)
@@ -26,7 +27,8 @@ class MuseApplication : Application() {
         super.onCreate()
         val assets = AssetStore(File(filesDir, "assets"))
         renderer = Renderer(assets)
-        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer))
+        exporter = VideoExporter(this, assets, renderer)
+        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
         if (agent.enabled) agent.setEnabled(true) // resume after a restart
@@ -35,7 +37,10 @@ class MuseApplication : Application() {
 
 val Context.museApp get() = applicationContext as MuseApplication
 
-class AndroidPlatform(private val context: Context, private val renderer: Renderer) : Platform {
+class AndroidPlatform(private val context: Context, private val renderer: Renderer, private val exporter: VideoExporter) : Platform {
+    override fun startVideoExport(project: VideoProject, fileName: String) = exporter.start(project, fileName)
+    override fun videoExportStatus() = exporter.status.value
+
     override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = renderer.encode(project, maxSize, layerId, format, timeMs)
 
     override fun export(fileName: String, image: Platform.Image): String {

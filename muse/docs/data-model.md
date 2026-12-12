@@ -60,9 +60,29 @@ Every design layer has `id, name, visible, opacity, x, y, width, height, rotatio
 
 New fields always get defaults, so files from older builds still load without a version bump.
 
+## Video project
+
+The kind is `video`. Shared fields come first, then `fps` (24/25/30/60). Video width and height must be even numbers.
+
+- `clips: VideoClip[]` is the main track. The clips play one after another, each fitted into the frame on the `background` color.
+  - VideoClip: `id, assetId, trimStartMs, trimEndMs, volume (0–2)`.
+  - For a still image, `trimStartMs` is 0 and `trimEndMs` is how long it shows.
+  - Clip length is `trimEndMs - trimStartMs`, at least 100 ms. The whole video is at most 10 minutes.
+- `layers: DesignLayer[]` are overlays: the same text, shape and image layers as a design.
+  - `timing: {layerId: {startMs, endMs}}` says when each overlay is visible. A layer with no timing entry shows for the whole video.
+- `audio: AudioClip[]` holds up to 20 clips.
+  - AudioClip: `id, assetId, startMs` (timeline position)`, trimStartMs, trimEndMs, volume`.
+  - When added, music is trimmed to end with the video by default.
+
+A clip refers to its media by asset ID, so the same file can be used several times without copying it.
+Export uses Media3 Transformer and produces H.264 + AAC MP4, saved to `Movies/Muse/`:
+
+- The main track and each audio clip become separate sequences, which are mixed together.
+- Overlays are drawn per frame through an `OverlayEffect`.
+
 ## Asset
 
-`id, name, mimeType, fileName, width, height, sizeBytes, sourceProjectId?, createdAt`
+`id, name, mimeType, fileName, width, height, sizeBytes, sourceProjectId?, createdAt, durationMs?` (durationMs is for video and audio)
 
 `type` is derived from the MIME type (`image`, later `video` and `audio`). `sourceProjectId` links an artwork back to the drawing it was published from.
 

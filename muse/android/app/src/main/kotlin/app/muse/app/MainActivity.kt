@@ -19,12 +19,14 @@ import app.muse.app.ui.AgentScreen
 import app.muse.app.ui.DrawingScreen
 import app.muse.app.ui.HomeScreen
 import app.muse.app.ui.StudioScreen
+import app.muse.app.ui.VideoScreen
 
 sealed interface Screen {
     data object Home : Screen
     data object Agent : Screen
     data class Drawing(val id: String) : Screen
     data class Studio(val id: String) : Screen
+    data class Video(val id: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Agent -> AgentScreen(back = home)
                     is Screen.Drawing -> DrawingScreen(s.id, back = home)
                     is Screen.Studio -> StudioScreen(s.id, back = home)
+                    is Screen.Video -> VideoScreen(s.id, back = home)
                 }
             }
         }

@@ -250,9 +250,12 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("projects_export", "Export into the phone's Pictures/Muse (images) or Movies/Muse (video) folder. png/jpeg export a still (a video's first frame); mp4 encodes a video project in the background: poll projects_get_export_status. For a drawing, layerId exports one layer on transparency.", false,
         objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (video projects).", "png", "jpeg", "mp4"),
             "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
-            "layerId" to sStr("Drawing only: export just this layer."), required = listOf("projectId"))) { a ->
+            "layerId" to sStr("Drawing only: export just this layer."),
+            "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
         val format = a.opt("format") { choice(it, listOf("png", "jpeg", "mp4")) } ?: "png"
+        val t = a.opt("timeMs") { ms(it) } ?: 0L
+        if (a.has("timeMs") && (p !is VideoProject || format == "mp4")) fail("'timeMs' only applies to a still (png/jpeg) of a video project.")
         val base = p.name.replace(Regex("[^A-Za-z0-9 _-]"), "_")
         if (format == "mp4") {
             val v = p as? VideoProject ?: fail("mp4 export needs a video project.")
@@ -264,8 +267,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
         if (lid != null && format == "jpeg") fail("A single layer is exported as PNG to keep its transparency.")
-        val img = muse.platform.render(p, a.opt("maxSize") { int(it, 16, Limits.MAX_EXPORT) } ?: max(p.width, p.height), lid, format)
-        val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + if (format == "jpeg") ".jpg" else ".png", img)
+        val img = muse.platform.render(p, a.opt("maxSize") { int(it, 16, Limits.MAX_EXPORT) } ?: max(p.width, p.height), lid, format, t)
+        val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + (if (p is VideoProject) "-${t}ms" else "") + if (format == "jpeg") ".jpg" else ".png", img)
         buildJsonObject { put("savedTo", where); put("width", img.width); put("height", img.height) }
     },
     Tool("projects_get_export_status", "Progress of the current or last video export.", true, objectSchema()) {

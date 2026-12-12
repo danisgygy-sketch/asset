@@ -43,19 +43,47 @@ class Renderer(private val assets: AssetStore) {
         return bmp
     }
 
-    /** Renders to a bitmap whose longest side is at most [maxSize]. [onlyLayer] renders one drawing layer on transparency. */
-    fun bitmap(p: Project, maxSize: Int, onlyLayer: String? = null): Bitmap {
+    // shortcut: one decoded frame per (asset, ms); add a frame-accurate decoder pool if scrubbing feels slow
+    private val frames = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    /** A still from a video asset at [ms], or the image itself for image assets. */
+    fun frame(assetId: String, ms: Long): Bitmap? {
+        val a = assets.get(assetId) ?: return null
+        if (a.type == "image") return image(assetId)
+        val key = "$assetId@$ms"
+        frames.get(key)?.let { return it }
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(assets.file(a).path)
+            val us = ms * 1000
+            val opt = android.media.MediaMetadataRetriever.OPTION_CLOSEST
+            (if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, opt, 1920, 1920) else r.getFrameAtTime(us, opt))
+                ?.also { frames.put(key, it) }
+        } catch (e: Exception) {
+            null
+        } finally {
+            r.release()
+        }
+    }
+
+    /** Overlays of [p] shown at [ms], bottom to top. */
+    fun overlaysAt(p: VideoProject, ms: Long) = p.layers.filter { l -> l.visible && p.timing[l.id].let { it == null || ms in it.startMs until it.endMs } }
+
+    /** Renders to a bitmap whose longest side is at most [maxSize]. [onlyLayer] renders one drawing layer on transparency; a video renders the frame at [timeMs]. */
+    fun bitmap(p: Project, maxSize: Int, onlyLayer: String? = null, timeMs: Long = 0): Bitmap {
         val s = minOf(1f, maxSize.toFloat() / max(p.width, p.height))
         val bmp = Bitmap.createBitmap(max(1, (p.width * s).roundToInt()), max(1, (p.height * s).roundToInt()), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(s, s)
-        draw(c, p, onlyLayer)
+        draw(c, p, onlyLayer, timeMs)
         return bmp
     }
 
     /** [format] png or jpeg. JPEG has no transparency, so it gets a white backdrop first. */
-    fun encode(p: Project, maxSize: Int, onlyLayer: String? = null, format: String = "png"): Platform.Image {
-        var bmp = bitmap(p, maxSize, onlyLayer)
+    fun encode(p: Project, maxSize: Int, onlyLayer: String? = null, format: String = "png", timeMs: Long = 0): Platform.Image {
+        var bmp = bitmap(p, maxSize, onlyLayer, timeMs)
         val jpeg = format == "jpeg"
         if (jpeg) bmp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }; bmp.recycle() }
         val out = ByteArrayOutputStream()
@@ -63,11 +91,26 @@ class Renderer(private val assets: AssetStore) {
         return Platform.Image(out.toByteArray(), bmp.width, bmp.height, if (jpeg) "image/jpeg" else "image/png").also { bmp.recycle() }
     }
 
-    fun draw(c: Canvas, p: Project, onlyLayer: String? = null) {
+    fun draw(c: Canvas, p: Project, onlyLayer: String? = null, timeMs: Long = 0) {
         if (onlyLayer == null) c.drawColor(colorToArgb(p.background))
         when (p) {
             is DrawingProject -> p.layers.filter { if (onlyLayer != null) it.id == onlyLayer else it.visible }.forEach { drawLayer(c, it) }
             is DesignProject -> p.layers.filter { it.visible }.forEach { drawLayer(c, it) }
+            is VideoProject -> {
+                val starts = p.clipStarts()
+                // past the end, hold the last frame
+                val i = starts.indices.lastOrNull { starts[it] <= timeMs } ?: -1
+                if (i >= 0) {
+                    val clip = p.clips[i]
+                    val local = clip.trimStartMs + (timeMs - starts[i]).coerceIn(0, clip.lengthMs - 1)
+                    frame(clip.assetId, local)?.let { f ->
+                        val s = minOf(p.width.toFloat() / f.width, p.height.toFloat() / f.height)
+                        val (w, h) = f.width * s to f.height * s
+                        c.drawBitmap(f, null, RectF((p.width - w) / 2, (p.height - h) / 2, (p.width + w) / 2, (p.height + h) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                    }
+                }
+                overlaysAt(p, timeMs).forEach { drawLayer(c, it) }
+            }
         }
     }
 

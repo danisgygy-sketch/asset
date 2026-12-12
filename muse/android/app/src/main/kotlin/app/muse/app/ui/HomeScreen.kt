@@ -30,14 +30,14 @@ fun HomeScreen(open: (Screen) -> Unit) {
     var renaming by remember { mutableStateOf<Project?>(null) }
     var deleting by remember { mutableStateOf<Project?>(null) }
 
-    fun screenFor(p: Project) = if (p is DrawingProject) Screen.Drawing(p.id) else Screen.Studio(p.id)
+    fun screenFor(p: Project) = when (p) { is DrawingProject -> Screen.Drawing(p.id); is DesignProject -> Screen.Studio(p.id); is VideoProject -> Screen.Video(p.id) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Muse") }) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     WorkspaceCard("Drawing", "Brushes, layers and original artwork", Modifier.weight(1f)) { newKind = "drawing" }
-                    WorkspaceCard("Studio", "Posters, thumbnails and layouts", Modifier.weight(1f)) { newKind = "design" }
+                    WorkspaceCard("Studio", "Posters, thumbnails and short videos", Modifier.weight(1f)) { newKind = "design" }
                 }
             }
             item {
@@ -72,8 +72,11 @@ fun HomeScreen(open: (Screen) -> Unit) {
                     modifier = Modifier.clickable { open(screenFor(p)) },
                     headlineContent = { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
-                        val layers = when (p) { is DrawingProject -> p.layers.size; is DesignProject -> p.layers.size }
-                        Text("${if (p is DrawingProject) "Drawing" else "Studio"} · ${p.width}×${p.height} · $layers layer(s)")
+                        Text(when (p) {
+                            is DrawingProject -> "Drawing · ${p.width}×${p.height} · ${p.layers.size} layer(s)"
+                            is DesignProject -> "Studio · ${p.width}×${p.height} · ${p.layers.size} layer(s)"
+                            is VideoProject -> "Video · ${p.width}×${p.height} · ${formatMs(p.durationMs)} · ${p.clips.size} clip(s)"
+                        })
                     },
                     trailingContent = {
                         Box {
@@ -91,10 +94,14 @@ fun HomeScreen(open: (Screen) -> Unit) {
     }
 
     newKind?.let { kind ->
-        NewProjectDialog(kind, onDismiss = { newKind = null }) { name, preset, w, h ->
-            val tool = if (kind == "drawing") "drawing_create_document" else "studio_create_design_project"
+        NewProjectDialog(kind, onDismiss = { newKind = null }) { chosen, name, preset, w, h ->
+            val tool = when (chosen) { "drawing" -> "drawing_create_document"; "video" -> "studio_create_video_project"; else -> "studio_create_design_project" }
             val r = ctx.run(tool, "name" to name, "preset" to preset, "width" to w, "height" to h)
-            if (r != null) { newKind = null; open(if (kind == "drawing") Screen.Drawing(r.str("projectId")) else Screen.Studio(r.str("projectId"))) }
+            if (r != null) {
+                newKind = null
+                val pid = r.str("projectId")
+                open(when (chosen) { "drawing" -> Screen.Drawing(pid); "video" -> Screen.Video(pid); else -> Screen.Studio(pid) })
+            }
         }
     }
     deleting?.let { p ->
@@ -127,16 +134,21 @@ private fun WorkspaceCard(title: String, subtitle: String, modifier: Modifier, o
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (name: String, preset: String?, w: Int?, h: Int?) -> Unit) {
+private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (kind: String, name: String, preset: String?, w: Int?, h: Int?) -> Unit) {
+    var chosen by remember { mutableStateOf(kind) }
     var name by remember { mutableStateOf(if (kind == "drawing") "Untitled drawing" else "Untitled design") }
     var preset by remember { mutableStateOf<String?>(if (kind == "drawing") null else "4:5") }
     var w by remember { mutableStateOf("2048") }
     var h by remember { mutableStateOf("2048") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (kind == "drawing") "New drawing" else "New design") },
+        title = { Text(when (chosen) { "drawing" -> "New drawing"; "video" -> "New video"; else -> "New design" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (kind != "drawing") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(chosen == "design", { chosen = "design"; if (name == "Untitled video") name = "Untitled design"; preset = "4:5" }, label = { Text("Poster / image") })
+                    FilterChip(chosen == "video", { chosen = "video"; if (name == "Untitled design") name = "Untitled video"; preset = "9:16" }, label = { Text("Short video") })
+                }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PRESETS.forEach { (k, v) -> FilterChip(preset == k, { preset = k }, label = { Text("$k  ${v.first}×${v.second}") }) }
@@ -149,7 +161,7 @@ private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (nam
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name, preset, if (preset == null) w.toIntOrNull() else null, if (preset == null) h.toIntOrNull() else null) }) { Text("Create") } },
+        confirmButton = { TextButton(onClick = { onCreate(chosen, name, preset, if (preset == null) w.toIntOrNull() else null, if (preset == null) h.toIntOrNull() else null) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -1,0 +1,205 @@
+package app.muse.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import app.muse.core.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import java.util.UUID
+
+const val MAX_IMAGE_IMPORT = 30L * 1024 * 1024
+const val MAX_MEDIA_IMPORT = 1024L * 1024 * 1024
+
+/**
+ * Copies a picked image, video or audio file into the Asset Library, reading its size and duration.
+ * Throws with a message the user can read.
+ */
+fun importAsset(context: Context, uri: Uri): Asset {
+    val cr = context.contentResolver
+    val mime = cr.getType(uri) ?: error("Muse could not tell what kind of file that is.")
+    val type = mime.substringBefore('/')
+    val name = uri.lastPathSegment?.substringAfterLast('/')?.take(60) ?: type.replaceFirstChar { it.uppercase() }
+    val length = cr.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1
+    val app = context.museApp
+    val id = UUID.randomUUID().toString().replace("-", "").take(12)
+    return when (type) {
+        "image" -> {
+            if (length > MAX_IMAGE_IMPORT) error("That image is larger than 30 MB.")
+            val bytes = cr.openInputStream(uri)!!.use { it.readBytes() }
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            if (o.outWidth <= 0) error("Muse could not read that image.")
+            app.muse.assets.add(id, name, bytes, mime, o.outWidth, o.outHeight, null, System.currentTimeMillis())
+        }
+        "video", "audio" -> {
+            if (length > MAX_MEDIA_IMPORT) error("That file is larger than 1 GB.")
+            val r = MediaMetadataRetriever()
+            val (w, h, ms) = try {
+                r.setDataSource(context, uri)
+                fun meta(k: Int) = r.extractMetadata(k)?.toLongOrNull() ?: 0L
+                val rotated = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 == 90L
+                val (vw, vh) = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) to meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                Triple(if (rotated) vh else vw, if (rotated) vw else vh, meta(MediaMetadataRetriever.METADATA_KEY_DURATION))
+            } finally {
+                r.release()
+            }
+            if (ms <= 0) error("Muse could not read the length of that $type.")
+            app.muse.assets.add(id, name, mime, w.toInt(), h.toInt(), null, System.currentTimeMillis(), ms) { out ->
+                cr.openInputStream(uri)!!.use { it.copyTo(out) }
+            }
+        }
+        else -> error("Muse can import images, videos and audio, not $mime.")
+    }
+}
+
+/** Encodes video projects to MP4 with Media3 Transformer, one at a time, and saves them to Movies/Muse. */
+@OptIn(UnstableApi::class)
+class VideoExporter(private val context: Context, private val assets: AssetStore, private val renderer: Renderer) {
+    val status = MutableStateFlow(ExportStatus("idle"))
+    private val main = Handler(Looper.getMainLooper())
+
+    fun start(p: VideoProject, fileName: String) {
+        status.value = ExportStatus("running", 0f, p.id)
+        // Transformer must be built and driven on a thread with a Looper
+        main.post {
+            try {
+                run(p, fileName)
+            } catch (e: Exception) {
+                status.value = ExportStatus("failed", 0f, p.id, error = e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcessor().apply {
+        for (n in 1..2) putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(v))
+    }
+
+    private fun source(assetId: String): Pair<Asset, Uri> {
+        val a = assets.get(assetId) ?: error("A clip's file is missing from the Asset Library.")
+        return a to Uri.fromFile(assets.file(a))
+    }
+
+    private fun run(p: VideoProject, fileName: String) {
+        val out = File(context.cacheDir, "export-${p.id}.mp4").apply { delete() }
+        val fit = Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT)
+        val clips = p.clips.map { c ->
+            val (a, uri) = source(c.assetId)
+            val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build()
+            else MediaItem.Builder().setUri(uri).setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.trimStartMs).setEndPositionMs(c.trimEndMs).build()
+            ).build()
+            EditedMediaItem.Builder(item)
+                .apply { if (a.type == "image") setFrameRate(p.fps) }
+                .setEffects(Effects(listOfNotNull(volume(c.volume)), listOf(fit)))
+                .build()
+        }
+        // audio and video together, so images and silent clips still get a (silent) audio track
+        val sequences = mutableListOf(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build())
+        p.audio.forEach { ac ->
+            val (_, uri) = source(ac.assetId)
+            val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(ac.trimStartMs).setEndPositionMs(ac.trimEndMs).build()
+            ).build()
+            sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
+                .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
+                .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
+                .build()
+        }
+        val composition = Composition.Builder(sequences)
+            .setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Overlays(p, renderer))))))
+            .build()
+
+        val progress = ProgressHolder()
+        lateinit var transformer: Transformer
+        val poll = object : Runnable {
+            override fun run() {
+                if (status.value.state != "running") return
+                if (transformer.getProgress(progress) == Transformer.PROGRESS_STATE_AVAILABLE) status.value = status.value.copy(progress = progress.progress / 100f)
+                main.postDelayed(this, 500)
+            }
+        }
+        transformer = Transformer.Builder(context)
+            .setVideoMimeType(MimeTypes.VIDEO_H264)
+            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, result: ExportResult) {
+                    status.value = try {
+                        ExportStatus("done", 1f, p.id, savedTo = save(out, fileName))
+                    } catch (e: Exception) {
+                        ExportStatus("failed", 1f, p.id, error = "Saving failed: ${e.message}")
+                    } finally {
+                        out.delete()
+                    }
+                }
+
+                override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
+                    out.delete()
+                    status.value = ExportStatus("failed", 0f, p.id, error = "${e.errorCodeName}: ${e.message}")
+                }
+            })
+            .build()
+        transformer.start(composition, out.path)
+        main.post(poll)
+    }
+
+    private fun save(file: File, fileName: String): String {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Muse")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("The gallery refused the video.")
+            context.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
+            return "Movies/Muse/$fileName"
+        }
+        // shortcut: before Android 10 the video stays in the app's own Movies folder, upgrade if users on 8/9 need the gallery
+        val f = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), fileName)
+        file.copyTo(f, overwrite = true)
+        return f.path
+    }
+}
+
+/** Draws a video's overlays for each output frame; re-renders only when the set of visible overlays changes. */
+@OptIn(UnstableApi::class)
+private class Overlays(private val p: VideoProject, private val renderer: Renderer) : BitmapOverlay() {
+    private var key: List<String>? = null
+    private var bitmap: Bitmap? = null
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val visible = renderer.overlaysAt(p, presentationTimeUs / 1000)
+        val k = visible.map { it.id }
+        if (k != key || bitmap == null) {
+            bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height))
+            key = k
+        }
+        return bitmap!!
+    }
+}

@@ -108,4 +108,32 @@ class ScreensTest {
         rule.onNodeWithText("Undo last AI change").performClick()
         assertEquals(2, (app.muse.project(pid) as DesignProject).layers.size)
     }
+
+    @Test fun videoScreenShowsTheTimelineAndEditsAClip() {
+        val png = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(30, 120, 200)) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        val img = app.muse.assets.add("sky", "sky.png", png, "image/png", 160, 90, null, 0)
+        val pid = call("studio_create_video_project", "name" to "Summer reel", "preset" to "9:16", actor = agent).str("projectId")
+        call("studio_add_video_clip", "projectId" to pid, "assetId" to img.id, "durationMs" to 2000, actor = agent)
+        call("studio_add_video_clip", "projectId" to pid, "assetId" to img.id, "durationMs" to 3000, actor = agent)
+        call("studio_add_text_layer", "projectId" to pid, "text" to "SUMMER", "startMs" to 500, "endMs" to 2500, "fontSize" to 120,
+            "color" to "#FFFFFFFF", "bold" to true, "align" to "center", "shadow" to true, actor = agent)
+        show { VideoScreen(pid, back = {}) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Preview", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("0:00.0 / 0:05.0").assertExists()
+        shot("08-video")
+        rule.onNodeWithText("T SUMMER").performClick()
+        rule.onNodeWithText("Text overlay").assertExists()
+        rule.onNodeWithText("Bottom").performClick()
+        val t = (app.muse.project(pid) as VideoProject).layers[0]
+        assertEquals(1920 * 0.85f - t.height, t.y, 0.5f)
+        shot("09-video-overlay")
+        rule.onNodeWithText("Done").performClick()
+        rule.onAllNodesWithText("sky.png")[0].performClick()
+        rule.onNodeWithText("Later ▶").performClick()
+        rule.onNodeWithText("Delete").performClick()
+        assertEquals(1, (app.muse.project(pid) as VideoProject).clips.size)
+        assertEquals(3000, (app.muse.project(pid) as VideoProject).durationMs)
+    }
 }

@@ -1,6 +1,6 @@
 package app.muse.app.ui
 
-import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +40,10 @@ import app.muse.core.*
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.UUID
+import app.muse.app.importAsset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -223,7 +226,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
     if (showCrop && selected is ImageLayer) CropSheet(selected, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
-    if (showImages) ImagePickerSheet(onDismiss = { showImages = false }) { assetId ->
+    if (showImages) AssetPickerSheet(onDismiss = { showImages = false }) { assetId ->
         ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId)?.let { selectedId = it.str("layerId") }
         showImages = false
     }
@@ -296,47 +299,70 @@ private fun grow(l: DesignLayer, f: Float): Array<Pair<String, Any?>> {
     return if (l is TextLayer) base + ("fontSize" to (l.fontSize * f).coerceIn(1f, 1000f)) else base
 }
 
+/** Which files an [AssetPickerSheet] offers: images, images and videos (clips), or audio. */
+enum class AssetKind(val types: Set<String>, val title: String) {
+    IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), AUDIO(setOf("audio"), "Audio")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImagePickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.museApp
     val tick = rememberTick()
-    val assets = remember(tick) { app.muse.assets.list().filter { it.type == "image" }.reversed() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val cr = ctx.contentResolver
-            val bytes = cr.openInputStream(uri)!!.use { it.readBytes() }
-            if (bytes.size > 30 * 1024 * 1024) { ctx.toast("That image is larger than 30 MB."); return@rememberLauncherForActivityResult }
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            if (o.outWidth <= 0) { ctx.toast("Muse could not read that image."); return@rememberLauncherForActivityResult }
-            val name = uri.lastPathSegment?.substringAfterLast('/')?.take(60) ?: "Image"
-            val asset = app.muse.assets.add(UUID.randomUUID().toString().take(12), name, bytes, cr.getType(uri) ?: "image/jpeg", o.outWidth, o.outHeight, null, System.currentTimeMillis())
-            app.changes.update { it + 1 }
-            onPick(asset.id)
-        } catch (e: Exception) {
-            ctx.toast("Import failed: ${e.message}")
+    val assets = remember(tick, kind) { app.muse.assets.list().filter { it.type in kind.types }.reversed() }
+    var importing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val onUri: (Uri?) -> Unit = { uri ->
+        if (uri != null) {
+            importing = true
+            scope.launch {
+                // videos can be large: copy off the main thread
+                val r = withContext(Dispatchers.IO) { runCatching { importAsset(ctx, uri) } }
+                importing = false
+                r.onSuccess { a ->
+                    app.changes.update { it + 1 }
+                    if (a.type in kind.types) onPick(a.id) else ctx.toast("That is ${a.type}; pick ${kind.title.lowercase()}.")
+                }.onFailure { ctx.toast("Import failed: ${it.message}") }
+            }
         }
     }
+    val visual = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), onUri)
+    val audio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onUri)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Asset Library", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Import from phone") }
-            if (assets.isEmpty()) Text("Nothing here yet. Import a photo, or send artwork from Drawing (⋮ → Send artwork to Asset Library).", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Asset Library · ${kind.title}", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(enabled = !importing, onClick = {
+                    when (kind) {
+                        AssetKind.IMAGE -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        AssetKind.CLIP -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        AssetKind.AUDIO -> audio.launch("audio/*")
+                    }
+                }) { Text("Import from phone") }
+                if (importing) CircularProgressIndicator(Modifier.size(24.dp))
+            }
+            if (assets.isEmpty()) Text(
+                if (kind == AssetKind.AUDIO) "No audio yet. Import a song or voice recording." else "Nothing here yet. Import from your phone, or send artwork from Drawing (⋮ → Send artwork to Asset Library).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(assets, key = { it.id }) { a ->
                     Column(Modifier.width(104.dp).clickable { onPick(a.id) }) {
-                        val bmp = remember(a.id) { app.renderer.image(a.id)?.asImageBitmap() }
-                        Box(Modifier.size(104.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        val bmp = remember(a.id) { if (a.type == "audio") null else app.renderer.frame(a.id, 0)?.asImageBitmap() }
+                        Box(Modifier.size(104.dp).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                             if (bmp != null) Image(bmp, a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            else Text(if (a.type == "audio") "♪" else "?", style = MaterialTheme.typography.headlineMedium)
                         }
                         Text(a.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (a.sourceProjectId != null) Text("from Drawing", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        val sub = a.durationMs?.let { formatMs(it) } ?: if (a.sourceProjectId != null) "from Drawing" else null
+                        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         }
     }
 }
+
+/** 83500 → "1:23.5" */
+fun formatMs(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)
