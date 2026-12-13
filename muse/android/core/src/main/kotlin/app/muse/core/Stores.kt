@@ -76,7 +76,9 @@ class AssetStore(private val dir: File) {
 
     init {
         dir.mkdirs()
-        if (index.exists()) museJson.decodeFromString(ListSerializer(Asset.serializer()), index.readText()).forEach { assets[it.id] = it }
+        // a damaged index must not stop the app from opening: keep it aside for support and start a new one
+        if (index.exists()) try { museJson.decodeFromString(ListSerializer(Asset.serializer()), index.readText()).forEach { assets[it.id] = it } }
+        catch (e: Exception) { index.copyTo(File(dir, "index.json.corrupt"), overwrite = true) }
     }
 
     /** What the Library shows; [all] includes hidden assets (for backups). */

@@ -121,6 +121,7 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
     private fun update(id: String, f: (ExportJob) -> ExportJob) { queue.update(id, f); changed() }
 
     fun start(p: Project, fileName: String) {
+        if (queue.jobs.any { it.projectId == p.id && !it.finished }) return // already waiting or running: no duplicate video
         queue.add(ExportJob(UUID.randomUUID().toString(), p.id, p.name, fileName, "mp4", createdAt = now()))
         changed()
         main.post(::pump)
@@ -329,14 +330,15 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         }
         if (total > at) addGap((total - at) * 1000)
     }.build()
+    val voices = p.voiceSpans()
     p.audio.forEach { ac ->
         val (a, uri) = source(ac.assetId)
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
             .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(
                 // the clip's own shape times its lane's volume, mute, solo and ducking (timeline time)
-                if (ac.shaped || !p.trackSteady(ac.track)) GainEnvelope { ms -> ac.gainAt(ms) * p.trackGain(ac.track, ac.startMs + ms) }
-                else volume(ac.volume * p.trackGain(ac.track, ac.startMs))), emptyList())).build())
+                if (ac.shaped || !p.trackSteady(ac.track)) GainEnvelope { ms -> ac.gainAt(ms) * p.trackGain(ac.track, ac.startMs + ms, voices) }
+                else volume(ac.volume * p.trackGain(ac.track, ac.startMs, voices))), emptyList())).build())
             .build()
     }
     return Composition.Builder(sequences)

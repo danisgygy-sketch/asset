@@ -39,7 +39,8 @@ val BUILTIN_FAMILIES = mapOf("condensed" to "sans-serif-condensed", "light" to "
 
 class Renderer(private val assets: AssetStore) {
 
-    private val images = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    // a quarter of the app's memory: one 4096² picture alone is 64 MB, so a fixed 64 MB held only one
+    private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 4).toInt().coerceAtLeast(64 * 1024 * 1024)) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
@@ -277,8 +278,7 @@ class Renderer(private val assets: AssetStore) {
                 val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
                 floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
                 st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) } }
-            } else smudge(px, bmp.width, bmp.height, st.points.mapIndexed { i, v -> if (i % 3 == 2) v else v * s }, st.size / 2 * s, st.opacity,
-                if (st.brush == "mixer") colorToArgb(st.color) else null)
+            } else smudgeStroke(px, bmp.width, bmp.height, st, s)
             // inside a selection: only as much of the fill as the mask lets through
             st.within?.let { id -> val m = image(id); if (m == null) before!!.copyInto(px) else selected(px, before!!, bmp.width, bmp.height, m) }
             if (st.alphaLock) locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
@@ -292,6 +292,19 @@ class Renderer(private val assets: AssetStore) {
         }
         c.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = look })
         bmp.recycle()
+    }
+
+    /** Runs smudge / mixer stroke [st] on pixels of the layer drawn at [s] times the document size. */
+    internal fun smudgeStroke(px: IntArray, w: Int, h: Int, st: Stroke, s: Float) =
+        smudge(px, w, h, st.points.mapIndexed { i, v -> if (i % 3 == 2) v else v * s }, st.size / 2 * s, st.opacity, if (st.brush == "mixer") colorToArgb(st.color) else null)
+
+    /** A smudge / mixer stroke added on top of a layer already drawn on [bmp] (alpha lock kept), without redrawing the rest. */
+    internal fun smudgeOn(bmp: Bitmap, st: Stroke, docW: Int) {
+        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        val locked = if (st.alphaLock) px.copyOf() else null
+        smudgeStroke(px, bmp.width, bmp.height, st, bmp.width / docW.toFloat())
+        locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
+        bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
     }
 
     /**
@@ -747,10 +760,11 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 
         val old = activeLayer
         val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.mask?.enabled != true && old.mask == l.mask &&
-            old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || it.brush in PIXEL_BRUSHES }
+            old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || (it.brush in PIXEL_BRUSHES && it.within != null) }
         if (appended) {
             val c = canvas(active!!)
-            l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it, p.width, p.height); strokesDrawn++ }
+            // a new smudge works on the layer as it is, so it too only costs itself
+            l.strokes.drop(old!!.strokes.size).forEach { if (it.brush in PIXEL_BRUSHES) r.smudgeOn(active!!, it, p.width) else r.drawStroke(c, it, p.width, p.height); strokesDrawn++ }
         } else if (old !== l) {
             active = blank().also { r.drawLayerContent(canvas(it), l, p) }
             strokesDrawn += l.strokes.size

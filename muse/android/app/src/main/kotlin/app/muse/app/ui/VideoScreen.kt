@@ -101,10 +101,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
             pl.playerError?.let { ctx.toast("Playback failed: ${it.message}"); playing = false }
         }
     }
-    LaunchedEffect(export.state) {
-        if (export.projectId == id && export.state == "done") ctx.toast("Saved to ${export.savedTo}")
-        if (export.projectId == id && export.state == "failed") ctx.toast("Export failed: ${export.error}")
-    }
+    ExportToasts(id, "Video")
 
     val wide = isWide()
     val tools: @Composable ColumnScope.() -> Unit = {

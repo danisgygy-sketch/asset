@@ -18,14 +18,21 @@ fun VideoProject.audioTrack(i: Int) = audioTracks.getOrNull(i) ?: AudioTrack()
 
 const val DUCK_RAMP_MS = 300L
 
-/** Lane [i]'s gain at [atMs] on the timeline: its volume, mute and solo, and ducking that ramps in and out around voice clips. */
-fun VideoProject.trackGain(i: Int, atMs: Long): Float {
+/** Where clips on unmuted voice lanes play: (start, end) on the timeline. */
+fun VideoProject.voiceSpans(): List<LongArray> = audio.filter { c -> audioTrack(c.track).let { it.voice && !it.muted } }.map { longArrayOf(it.startMs, it.startMs + it.lengthMs) }
+
+/**
+ * Lane [i]'s gain at [atMs] on the timeline: its volume, mute and solo, and ducking that ramps in and out around voice
+ * clips. Audio calls this per sample, so it passes [voices] worked out once.
+ */
+fun VideoProject.trackGain(i: Int, atMs: Long, voices: List<LongArray> = voiceSpans()): Float {
     val t = audioTrack(i)
     if (t.muted || (audioTracks.any { it.solo } && !t.solo)) return 0f
     if (t.duck <= 0f || t.voice) return t.volume
-    val voices = audio.filter { c -> audioTrack(c.track).let { it.voice && !it.muted } }
     // 0 inside a voice clip, growing to DUCK_RAMP_MS away from the nearest one
-    val away = voices.minOfOrNull { c -> maxOf(0L, c.startMs - atMs, atMs - (c.startMs + c.lengthMs)) } ?: return t.volume
+    var away = Long.MAX_VALUE
+    for (v in voices) away = minOf(away, maxOf(0L, v[0] - atMs, atMs - v[1]))
+    if (away == Long.MAX_VALUE) return t.volume
     return t.volume * (1f - t.duck * (1f - away.toFloat() / DUCK_RAMP_MS).coerceIn(0f, 1f))
 }
 

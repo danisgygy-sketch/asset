@@ -255,6 +255,23 @@ private fun Swatches(colors: List<String>, selected: String?, onPick: (String) -
     }
 }
 
+/**
+ * Tells the user when an export of [projectId] finishes. Read from the job list, not the status: when the next job in
+ * line starts at once, the status skips straight from one running job to the next and a "done" would be missed.
+ */
+@Composable
+fun ExportToasts(projectId: String, what: String) {
+    val ctx = LocalContext.current
+    val jobs by ctx.museApp.exporter.jobs.collectAsState()
+    val told = remember { jobs.filter { it.finished }.map { it.id }.toMutableSet() } // older ones were told before
+    LaunchedEffect(jobs) {
+        jobs.filter { !it.finished }.forEach { told.remove(it.id) } // a retried job may finish again
+        jobs.filter { it.projectId == projectId && it.finished && told.add(it.id) }.forEach { j ->
+            when (j.state) { "done" -> ctx.toast("$what saved to ${j.savedTo}"); "failed" -> ctx.toast("$what export failed: ${j.error}") }
+        }
+    }
+}
+
 /** The export queue and history: progress, cancel, retry, error details, and the saved files (open, share, delete). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -294,8 +311,11 @@ fun ExportsSheet(onDismiss: () -> Unit) {
                         if (j.canRetry) AssistChip({ ex.retry(j.id) }, { Text("Retry") })
                         if (j.error != null) AssistChip({ details = j }, { Text("Details") })
                         if (j.state == "done" && j.uri != null) {
-                            AssistChip({ open(j, false) }, { Text("Open") })
-                            AssistChip({ open(j, true) }, { Text("Share") })
+                            // Android 7+ refuses to hand file:// links (saved on Android 8/9) to other apps
+                            if (j.uri?.startsWith("file:") != true) {
+                                AssistChip({ open(j, false) }, { Text("Open") })
+                                AssistChip({ open(j, true) }, { Text("Share") })
+                            }
                             AssistChip({ deleting = j }, { Text("Delete file") })
                         }
                         if (j.finished) AssistChip({ ex.remove(j.id, false) }, { Text("Remove from list") })

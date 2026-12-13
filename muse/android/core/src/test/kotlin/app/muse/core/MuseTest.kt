@@ -543,6 +543,9 @@ class MuseTest {
         }.toByteArray()
         fun refused(zip: ByteArray) = assertFailsWith<CommandException> { b.importBundle(zip.inputStream(), dir2) }.message!!
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "../evil.txt" to "x")), "unexpected file")
+        // ids become file names: a "../" id would write outside the app's folders
+        val evilAsset = """[{"id":"../../shared_prefs/agent","name":"x","mimeType":"application/xml","fileName":"x.png","width":1,"height":1,"sizeBytes":1,"createdAt":0}]"""
+        assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "assets/index.json" to evilAsset, "assets/x.png" to "x")), "bad id")
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "projects/x.json" to "{broken")), "damaged")
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":9}""")), "newer Muse")
         assertContains(refused(zipOf("projects/x.json" to "{}")), "muse-bundle.json")
@@ -1393,8 +1396,13 @@ class MuseTest {
         m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to l, "dx" to 10, "dy" to 0)
         assertEquals(30f, layer(l).mask!!.strokes[0].points[0], 0.01f)
         // apply bakes it into a picture; remove drops it
+        m.ok("drawing_set_layer_tone", "projectId" to pid, "layerId" to l, "gamma" to 2)
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l, "blur" to 3, "brightness" to 0.2)
         m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "apply")
         assertNull(layer(l).mask); assertNotNull(layer(l).image); assertTrue(layer(l).strokes.isEmpty())
+        // the filters are baked into the picture, so the layer must not apply them a second time
+        assertNull(layer(l).tone); assertNull(layer(l).adjust); assertEquals(0f, layer(l).blur)
+        m.ok("projects_undo", "projectId" to pid); m.ok("projects_undo", "projectId" to pid) // with the undo below: back before the tone
         m.ok("projects_undo", "projectId" to pid)
         m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "remove")
         assertNull(layer(l).mask)
@@ -1406,6 +1414,10 @@ class MuseTest {
         m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l2, "points" to pts(100f, 100f, 130f, 100f))
         m.ok("drawing_transform_layers", "projectId" to pid, "layerIds" to buildJsonArray { add(l); add(l2) }, "dx" to 5, "dy" to 7)
         assertEquals(105f, layer(l2).strokes[0].points[0], 0.01f); assertEquals(35f, layer(l).strokes[0].points[0], 0.01f)
+        m.ok("drawing_set_layer_tone", "projectId" to pid, "layerId" to l2, "gamma" to 2)
+        m.ok("drawing_merge_down", "projectId" to pid, "layerId" to l2)
+        (m.project(pid) as DrawingProject).layers.last().let { assertNull(it.tone); assertNull(it.adjust) }
+        m.ok("projects_undo", "projectId" to pid); m.ok("projects_undo", "projectId" to pid)
         m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l2, "locked" to true)
         assertContains(m.err("drawing_transform_layers", "projectId" to pid, "layerIds" to buildJsonArray { add(l); add(l2) }, "dx" to 5), "locked")
     }

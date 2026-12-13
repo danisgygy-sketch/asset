@@ -165,12 +165,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var pathStroke by remember { mutableStateOf<String?>(null) } // the line being reshaped with the path tool
     var pathPoint by remember { mutableStateOf<Int?>(null) }
 
-    val export by app.exporter.status.collectAsState()
-    LaunchedEffect(export.state) {
-        if (export.projectId != id) return@LaunchedEffect
-        if (export.state == "done") ctx.toast("Time-lapse saved to ${export.savedTo}")
-        if (export.state == "failed") ctx.toast("Time-lapse failed: ${export.error}")
-    }
+    ExportToasts(id, "Time-lapse")
     val cache = remember(id) { DrawingCache(app.renderer, 2048) }
     val rendered = remember(project, layerId) { cache.render(project, layerId) }
     val bitmap = remember(rendered) { rendered.asImageBitmap() }
@@ -735,7 +730,8 @@ private fun DrawingCanvas(
                                 })
                             } else if (moveMode) { moveBy += toDocStep(c.position - last); last = c.position }
                             else if (c.positionChanged()) add(c.position, c.pressure, c.type, ev.motionEvent?.let { m ->
-                                (0 until m.pointerCount).firstOrNull { m.getPointerId(it).toLong() == c.id.value }?.let { m.getAxisValue(android.view.MotionEvent.AXIS_TILT, it) }
+                                // Compose numbers pointers its own way, so the pen is found by its tool type, not its id
+                                (0 until m.pointerCount).firstOrNull { m.getToolType(it) == android.view.MotionEvent.TOOL_TYPE_STYLUS }?.let { m.getAxisValue(android.view.MotionEvent.AXIS_TILT, it) }
                             } ?: 0f)
                             c.consume()
                         }

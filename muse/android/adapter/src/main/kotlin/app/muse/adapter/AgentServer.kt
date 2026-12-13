@@ -30,6 +30,7 @@ class AgentServer(
     private var server: ServerSocket? = null
     private val clients = CopyOnWriteArrayList<Socket>()
     private val sessions = AtomicInteger()
+    private val open = AtomicInteger()
 
     val connections: Int get() = clients.size
     val isRunning: Boolean get() = server?.isClosed == false
@@ -59,7 +60,9 @@ class AgentServer(
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val c = try { s.accept() } catch (_: Exception) { break }
-            Thread({ serve(c) }, "muse-agent-client").apply { isDaemon = true }.start()
+            // each socket holds a thread: a flood of sockets (even ones that never pair) must not exhaust the app
+            if (open.incrementAndGet() > MAX_SOCKETS) { open.decrementAndGet(); runCatching { c.close() }; continue }
+            Thread({ try { serve(c) } finally { open.decrementAndGet() } }, "muse-agent-client").apply { isDaemon = true }.start()
         }
     }
 
@@ -115,6 +118,7 @@ class AgentServer(
     companion object {
         const val DEFAULT_PORT = 47615
         const val MAX_LINE = 1 shl 20 // 1 MiB per request
+        const val MAX_SOCKETS = 16
 
         fun newToken(): String = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 

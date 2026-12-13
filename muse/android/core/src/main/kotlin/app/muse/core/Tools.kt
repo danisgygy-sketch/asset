@@ -19,6 +19,8 @@ object Limits {
     const val MAX_COORD = 100_000f
     const val MAX_PREVIEW = 2048
     const val MAX_EXPORT = 8192
+    /** Pictures Muse makes for its own use (merged layers, library art): the renderer reads images back at most this big anyway. */
+    const val MAX_PICTURE = 4096
     const val MAX_CLIPS = 100
     const val MAX_MARKERS = 200
     /** Picture-in-picture tracks: each is decoded alongside the main track, so phones run out of decoders past a few. */
@@ -647,7 +649,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (i == 0) fail("There is no layer below '${top.id}' to merge into.")
         val low = p.editable(p.layers[i - 1].id)
         val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
-        val png = muse.platform.render(both, max(p.width, p.height))
+        val png = muse.platform.render(both, min(max(p.width, p.height), Limits.MAX_PICTURE))
         val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
         val merged = low.copy(opacity = 1f, strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)).tidy())
@@ -1098,7 +1100,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "apply" -> {
                 if (l.mask == null) fail("Layer '${l.name}' has no mask.")
                 val alone = p.copy(background = "#00000000", layers = listOf(l.copy(visible = true, opacity = 1f, blend = "normal", clip = false, folder = null)), folders = emptyList())
-                val png = muse.platform.render(alone, max(p.width, p.height))
+                val png = muse.platform.render(alone, min(max(p.width, p.height), Limits.MAX_PICTURE))
                 val asset = muse.assets.add(muse.newId(), "${p.name} – ${l.name} (masked)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
                 l.copy(strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
             }
@@ -1117,7 +1119,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val f = p.folder(a.str("folderId"))
         val members = p.members(f).onEach { p.editable(it.id) }
         val flat = p.copy(background = "#00000000", layers = members.map { it.copy(folder = null) }, folders = emptyList())
-        val png = muse.platform.render(flat, max(p.width, p.height))
+        val png = muse.platform.render(flat, min(max(p.width, p.height), Limits.MAX_PICTURE))
         val asset = muse.assets.add(muse.newId(), "${p.name} – ${f.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
         val merged = DrawingLayer(muse.newId(), f.name, visible = f.visible, opacity = f.opacity, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         val at = p.layers.indexOf(members.first())
@@ -1141,7 +1143,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             required = listOf("projectId"))) { a ->
         val p = drawing(a)
         val lid = a.opt("layerId") { str(it) }?.also { p.layer(it) }
-        val png = muse.platform.render(p, max(p.width, p.height), lid)
+        val png = muse.platform.render(p, min(max(p.width, p.height), Limits.MAX_PICTURE), lid)
         val asset = muse.assets.add(muse.newId(), a.opt("name") { name(it) } ?: p.name, png.bytes, "image/png", png.width, png.height, p.id, muse.clock())
         museJson.encodeToJsonElement(Asset.serializer(), asset)
     },

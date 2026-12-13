@@ -54,6 +54,8 @@ class Muse(
 
     private val lock = Any()
     private val projects = LinkedHashMap<String, Project>()
+    /** A copy of [projects] made on every change, so screens read without waiting for a slow tool to let go of [lock]. */
+    @Volatile private var snapshot: Map<String, Project> = emptyMap()
     private val history = ArrayList<Entry>()
     private val redoStack = ArrayList<Entry>()
     private val log = ArrayDeque<LogEntry>()
@@ -69,14 +71,15 @@ class Muse(
 
     init {
         store.loadAll().forEach { projects[it.id] = it }
+        snapshot = LinkedHashMap(projects)
         unreadableProjects = store.unreadable.toList()
     }
 
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
 
-    fun project(id: String): Project? = synchronized(lock) { projects[id] }
-    fun projectList(): List<Project> = synchronized(lock) { projects.values.toList() }
+    fun project(id: String): Project? = snapshot[id]
+    fun projectList(): List<Project> = snapshot.values.toList()
     fun modifiedAt(projectId: String) = store.modified(projectId)
     fun operationLog(): List<LogEntry> = synchronized(lock) { log.toList() }
     fun canUndo(projectId: String) = synchronized(lock) { history.lastOrNull { it.projectId == projectId }?.before != null }
@@ -99,6 +102,9 @@ class Muse(
             return error(actor, tool, ctx.projectId, e.message ?: "failed")
         } catch (e: IOException) {
             return error(actor, tool, ctx.projectId, "Storage error: ${e.message}")
+        } catch (e: OutOfMemoryError) {
+            // a picture too big for this phone's memory: refuse the call instead of closing the app
+            return error(actor, tool, ctx.projectId, "Not enough memory for that. Try a smaller size.")
         } catch (e: Exception) {
             return error(actor, tool, ctx.projectId, "Internal error: ${e.javaClass.simpleName}: ${e.message}")
         }
@@ -159,6 +165,7 @@ class Muse(
 
     private fun apply(id: String, p: Project?) {
         if (p == null) { store.delete(id); projects.remove(id) } else { store.save(p); projects[id] = p }
+        snapshot = LinkedHashMap(projects)
     }
 
     internal fun undo(ctx: Ctx, projectId: String) {

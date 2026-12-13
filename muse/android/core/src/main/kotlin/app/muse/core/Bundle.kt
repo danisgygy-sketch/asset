@@ -18,6 +18,8 @@ object Bundle {
     const val MAX_TOTAL = 8L shl 30  // 8 GiB per backup
     private val NAME = Regex("^(muse-bundle\\.json|library\\.json|assets/index\\.json|projects/[A-Za-z0-9_-]{1,64}\\.json|assets/[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9]{1,8})$")
     internal fun allowed(name: String) = NAME.matches(name)
+    /** Ids become file names, so a backup's ids must be plain (no "../"). */
+    internal val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 }
 
 data class ImportResult(val projects: Int, val assets: Int, val renamed: Int)
@@ -70,6 +72,7 @@ fun Muse.importBundle(input: InputStream, scratch: File): ImportResult {
         val index = File(tmp, "assets/index.json").takeIf { it.exists() }?.let {
             try { museJson.decodeFromString(ListSerializer(Asset.serializer()), it.readText()) } catch (e: Exception) { fail("The asset list in the backup is damaged.") }
         }.orEmpty()
+        (projects.map { it.id } + index.map { it.id }).firstOrNull { !Bundle.ID.matches(it) }?.let { fail("Not a Muse backup: bad id '${it.take(40)}'.") }
         index.forEach { a -> if (!Bundle.allowed("assets/${a.fileName}") || !File(tmp, "assets/${a.fileName}").isFile) fail("The backup is missing the file of asset '${a.name.take(40)}'.") }
 
         val lib = File(tmp, "library.json").takeIf { it.exists() }?.readText()?.also { BrushLibrary(null).mergeJson(it) } // checked on a scratch library first
