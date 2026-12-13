@@ -128,6 +128,15 @@ class ScreensTest {
             moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
         }
         rule.onNodeWithText("Drag to move").assertExists()
+        rule.onNodeWithText("Copy").performScrollTo().performClick() // the copy lands on a new layer, ready to move
+        assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
+        rule.onNodeWithText("Flip").performClick()
+        rule.onNodeWithContentDescription("Undo").performClick(); rule.onNodeWithContentDescription("Undo").performClick()
+        rule.onNodeWithContentDescription("Lasso").performScrollTo().performClick()
+        rule.onRoot().performTouchInput {
+            down(Offset(width * 0.2f, height * 0.1f)); moveTo(Offset(width * 0.98f, height * 0.1f))
+            moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
+        }
         val before = layer().strokes.sumOf { it.points.size }
         rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertTrue(layer().strokes.none { it.brush == "gradient" }) // its start was inside the lasso

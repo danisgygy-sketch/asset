@@ -204,10 +204,11 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
     val pxPerMs = with(LocalDensity.current) { DP_PER_SECOND.toPx() } / 1000f
     val scroll = rememberScrollState()
     val scrub by rememberUpdatedState(onScrub)
-    LaunchedEffect(playhead) { if (!scroll.isScrollInProgress) scroll.scrollTo((playhead * pxPerMs).roundToInt()) }
+    val target by rememberUpdatedState((playhead * pxPerMs).roundToInt())
+    LaunchedEffect(target) { if (!scroll.isScrollInProgress) scroll.scrollTo(target) }
     LaunchedEffect(scroll) {
-        // only a finger on the timeline moves the playhead; our own scrollTo above must not feed back
-        snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (v, moving) -> if (moving) scrub((v / pxPerMs).roundToLong()) }
+        // only a finger on the timeline moves the playhead: our own scrollTo above lands exactly on the target, so it never feeds back
+        snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (v, moving) -> if (moving && v != target) scrub((v / pxPerMs).roundToLong()) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val half = maxWidth / 2

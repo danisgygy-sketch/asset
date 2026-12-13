@@ -190,6 +190,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             AssistChip({ select("move", "rotation" to 90)?.let { selection = selection!!.turned90() } }, { Text("Turn 90°") })
                             AssistChip({ select("move", "scale" to 1.1f)?.let { selection = selection!!.scaled(1.1f) } }, { Text("Bigger") })
                             AssistChip({ select("move", "scale" to 1 / 1.1f)?.let { selection = selection!!.scaled(1 / 1.1f) } }, { Text("Smaller") })
+                            // copy, then drag and flip the copy: one eye drawn, the other one copied
+                            AssistChip({ select("copy")?.let { selection = null; special = null; moving = true; ctx.toast("Copied to a new layer: drag it into place, tap Flip to mirror") } },
+                                { Text("Copy") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
                             AssistChip({ select("new_layer")?.let { selection = null } }, { Text("To new layer") })
                             AssistChip({ select("delete")?.let { selection = null } }, { Text("Delete") })
                             TextButton({ selection = null }) { Text("Done") }

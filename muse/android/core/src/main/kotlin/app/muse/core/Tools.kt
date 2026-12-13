@@ -429,13 +429,13 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_gradient", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
-    Tool("drawing_selection", "Lasso selection on a drawing layer: the strokes inside the lasso (cut at its edge) are moved/scaled/turned/mirrored, deleted, or cut to a new layer. A picture on the layer is not cut.", false,
+    Tool("drawing_selection", "Lasso selection on a drawing layer: the strokes inside the lasso (cut at its edge) are moved/scaled/turned/mirrored, deleted, cut to a new layer, or copied to a new layer (e.g. draw one eye, copy it, then move and mirror the copy). A picture on the layer is not cut.", false,
         objectSchema(projectId, layerId,
             "lasso" to buildJsonObject {
                 put("type", "array"); put("description", "The lasso outline, [[x, y], ...], at least 3 points.")
                 putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
             },
-            "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, or new_layer.", "move", "delete", "new_layer"),
+            "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, new_layer (cut), or copy (to a new layer right above; dx/dy/scale/rotation/flip apply to the copy).", "move", "delete", "new_layer", "copy"),
             *transformProps, required = listOf("projectId", "layerId", "lasso"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
@@ -445,14 +445,18 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val picked = pieces.filter { it.second }.map { it.first }
         if (picked.isEmpty()) fail("Nothing on this layer is inside the lasso.")
         val rest = pieces.filter { !it.second }.map { it.first }
-        val action = a.opt("action") { choice(it, listOf("move", "delete", "new_layer")) } ?: "move"
+        val action = a.opt("action") { choice(it, listOf("move", "delete", "new_layer", "copy")) } ?: "move"
         val next = when (action) {
             "delete" -> p.withLayer(l.copy(strokes = rest))
-            "new_layer" -> {
+            "new_layer", "copy" -> {
                 checkLayerRoom(p.layers.size)
                 val i = p.layers.indexOf(l)
-                val n = DrawingLayer(muse.newId(), "${l.name} selection".take(100), strokes = picked)
-                p.copy(layers = p.layers.take(i) + l.copy(strokes = rest) + n + p.layers.drop(i + 1))
+                val copy = action == "copy"
+                val t = a.affine(DrawingLayer("", "", strokes = picked).bounds()!!)
+                val n = DrawingLayer(muse.newId(), "${l.name} ${if (copy) "copy" else "selection"}".take(100),
+                    strokes = picked.map { if (copy) t.stroke(it.copy(id = muse.newId())) else it }).also { it.checkInRange() }
+                // a copy leaves the original strokes whole; a cut keeps what was outside the lasso
+                p.copy(layers = p.layers.take(i) + (if (copy) l else l.copy(strokes = rest)) + n + p.layers.drop(i + 1))
             }
             else -> {
                 val t = a.affine(DrawingLayer("", "", strokes = picked).bounds()!!)
@@ -461,7 +465,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         }
         if (pieces.size > Limits.MAX_STROKES_PER_LAYER) fail("Cutting here would make too many strokes; add a new layer.")
         muse.commit(this, "drawing_selection", p, next)
-        buildJsonObject { put("selected", picked.size); if (action == "new_layer") put("layerId", next.layers[p.layers.indexOf(l) + 1].id) }
+        buildJsonObject { put("selected", picked.size); if (action == "new_layer" || action == "copy") put("layerId", next.layers[p.layers.indexOf(l) + 1].id) }
     },
     Tool("drawing_fill", "Bucket fill: fill the area around (x, y) on a drawing layer with a colour. The area is bounded by what is already painted on that layer.", false,
         objectSchema(projectId, layerId, "x" to coord("Seed x."), "y" to coord("Seed y."), "color" to sColor("Fill colour, default black."), opacity,

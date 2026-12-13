@@ -175,20 +175,21 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.trimStartMs).setEndPositionMs(c.trimEndMs).build()
         ).build()
         EditedMediaItem.Builder(item)
-            .apply { if (a.type == "image") setFrameRate(p.fps) }
+            // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
+            .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
             .setEffects(Effects(listOfNotNull(volume(c.volume)), listOf(fit)))
             .build()
     }
     // audio and video together, so images and silent clips still get a (silent) audio track
     val sequences = mutableListOf(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build())
     p.audio.forEach { ac ->
-        val (_, uri) = source(ac.assetId)
+        val (a, uri) = source(ac.assetId)
         val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(ac.trimStartMs).setEndPositionMs(ac.trimEndMs).build()
         ).build()
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
-            .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
+            .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
             .build()
     }
     return Composition.Builder(sequences)

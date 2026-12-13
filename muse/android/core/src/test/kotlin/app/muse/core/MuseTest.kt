@@ -468,6 +468,13 @@ class MuseTest {
         val cut = m.ok("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to lasso, "action" to "new_layer").s("layerId")
         assertEquals(listOf(1, 1), doc().layers.map { it.strokes.size }); assertEquals(cut, doc().layers[1].id)
         assertTrue(m.err("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to lasso, "action" to "delete").contains("Nothing"))
+        // copy: the original stays, the copy lands on a new layer mirrored around x = 50, like a second eye
+        val rightHalf = JsonArray(listOf(50f to 0f, 100f to 0f, 100f to 100f, 50f to 100f).map { (x, y) -> JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))) })
+        val eye = m.ok("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to rightHalf, "action" to "copy", "flipX" to true, "pivotX" to 50).s("layerId")
+        assertEquals(listOf(l, eye, cut), doc().layers.map { it.id })
+        assertEquals(1, doc().layers[0].strokes.size)
+        assertEquals(listOf(30f, 50f, 1f, 10f, 50f, 1f), doc().layers[1].strokes[0].points)
+        m.ok("projects_undo", "projectId" to id)
 
         // turn 90° around (50, 50): (70, 50) → (50, 70); then mirror left-right: x 50 stays
         m.ok("drawing_transform_layer", "projectId" to id, "layerId" to l, "rotation" to 90, "pivotX" to 50, "pivotY" to 50)

@@ -260,6 +260,15 @@ class RendererTest {
         assertEquals(0x0000FF, flipped.rgb(10, 50)); assertEquals(0xFF0000, flipped.rgb(90, 50))
     }
 
+    @Test fun previewCompositionGivesEveryClipItsSourceLength() {
+        // the preview player rejects items without a duration ("Playback failed: null"); export never needed it
+        val v = assets.add("v", "v", byteArrayOf(0), "video/mp4", 16, 16, null, 0, durationMs = 8000)
+        val m = assets.add("m", "m", byteArrayOf(0), "audio/mp4", 0, 0, null, 0, durationMs = 60000)
+        val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("c", v.id, 1000, 3000)), audio = listOf(AudioClip("a", m.id, 0, 0, 2000)))
+        val items = composition(p, assets, r).sequences.flatMap { it.editedMediaItems }
+        assertEquals(listOf(8_000_000L, 60_000_000L), items.map { it.durationUs })
+    }
+
     @Test fun eachBrushHasItsOwnLook() {
         fun paint(brush: String) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",
             strokes = listOf(Stroke("s", listOf(10f, 50f, 1f, 50f, 50f, 1f, 90f, 50f, 1f), "#FF000000", 20f, brush = brush))))), 100)
