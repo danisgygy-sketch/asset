@@ -284,7 +284,7 @@ class ScreenGalleryTest {
         app.palettes.setActive("skin")
         show { PaletteSheet("#FFC68642", {}, {}) }
         shot("54-palette-sheet")
-        app.palettes.setActive("builtin:skin-hair-skin-light")
+        app.palettes.setActive("builtin:skin-tones-portraits/skin-light")
         show { PaletteSheet("#FFF5C7A9", {}, {}) }
         shot("54b-palette-collections")
         app.palettes.setActive("skin")

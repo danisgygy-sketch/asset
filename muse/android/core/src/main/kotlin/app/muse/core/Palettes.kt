@@ -21,10 +21,13 @@ class PaletteLibrary(private val file: File?) {
         try { museJson.decodeFromString(State.serializer(), f.readText()) } catch (e: Exception) { State() }
     } ?: State()
 
-    /** The user's own palettes; the built-in ones are in [PALETTE_GROUPS]. */
-    @Synchronized fun palettes() = state.palettes
+    /** The user's own palettes, "My Palette" first (empty until they add colours); the built-in ones are in [PALETTE_CATEGORIES]. */
+    @Synchronized fun palettes(): List<Palette> {
+        val mine = state.palettes.firstOrNull { it.id == MY_PALETTE } ?: Palette(MY_PALETTE, "My Palette")
+        return listOf(mine) + state.palettes.filter { it.id != MY_PALETTE }
+    }
     @Synchronized fun history() = state.history
-    @Synchronized fun active() = state.palettes.firstOrNull { it.id == state.active } ?: BUILTIN_PALETTES.firstOrNull { it.id == state.active }
+    @Synchronized fun active() = state.active?.let { a -> palettes().firstOrNull { it.id == a } ?: BUILTIN_PALETTES.firstOrNull { it.id == a } }
     @Synchronized fun setActive(id: String?) = save(state.copy(active = id))
 
     /** Puts [color] first in the history. */

@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -178,7 +179,10 @@ fun StylusSheet(onDismiss: () -> Unit) {
 /** Bumped when palettes or the colour history change, so colour rows redraw. */
 internal var paletteVersion by mutableIntStateOf(0)
 
-/** Saved palettes, the active one's swatches, the colour history; import and export .gpl files. */
+/**
+ * Palettes: "Mine" (My Palette first, always there) and the built-in categories, each palette a 6 × 5 grid of colour
+ * slots. In your own palettes the next empty slot adds the current colour and a long press removes one.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaletteSheet(current: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
@@ -186,86 +190,103 @@ fun PaletteSheet(current: String?, onPick: (String) -> Unit, onDismiss: () -> Un
     val lib = ctx.museApp.palettes
     val v = paletteVersion
     val palettes = remember(v) { lib.palettes() }
-    val active = remember(v) { lib.active() }
+    val shown = remember(v) { lib.active() ?: palettes.first() }
     val history = remember(v) { lib.history() }
     var naming by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     fun changed() { paletteVersion++ }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         try {
             val text = ctx.contentResolver.openInputStream(uri)!!.use { it.reader().readText().take(2_000_000) }
-            val p = parsePalette(text, UUID.randomUUID().toString(), uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(40) ?: "Imported")
-            lib.save(p); lib.setActive(p.id); changed()
-            ctx.toast("Imported ${p.colors.size} colours")
+            val p = parsePalette(text, "", uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(36) ?: "Imported")
+            // a palette holds 30 slots: a longer file becomes several palettes, so no colour is lost
+            val parts = p.colors.chunked(PALETTE_SLOTS).mapIndexed { i, c -> Palette(UUID.randomUUID().toString(), if (i == 0) p.name else "${p.name} ${i + 1}", c) }
+            parts.forEach(lib::save); lib.setActive(parts.first().id); changed()
+            ctx.toast(if (parts.size == 1) "Imported ${p.colors.size} colours" else "Imported ${p.colors.size} colours as ${parts.size} palettes")
         } catch (e: Exception) { ctx.toast(e.message ?: "That palette could not be read.") }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        val p = active ?: return@rememberLauncherForActivityResult
         uri ?: return@rememberLauncherForActivityResult
-        runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(p.toGpl().toByteArray()) } }
+        runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(shown.toGpl().toByteArray()) } }
             .onSuccess { ctx.toast("Palette saved") }.onFailure { ctx.toast("Saving failed: ${it.message}") }
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Palettes", style = MaterialTheme.typography.titleMedium)
-            if (history.isNotEmpty()) {
-                Text("Recent", style = MaterialTheme.typography.labelLarge)
-                Swatches(history, current) { onPick(it) }
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Palettes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Box {
+                    IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "Palette options") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Import .gpl") }, { menu = false; import.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) })
+                        DropdownMenuItem({ Text("Export .gpl") }, { menu = false; export.launch("${shown.name}.gpl") }, enabled = shown.colors.isNotEmpty())
+                        if (!shown.builtin) DropdownMenuItem({ Text(if (shown.id == MY_PALETTE) "Clear" else "Delete") }, { menu = false; lib.delete(shown.id); changed() })
+                    }
+                }
             }
-            // collections first (Mine, then the built-in groups), then the palettes of the chosen one
-            var group by remember { mutableStateOf(PALETTE_GROUPS.firstOrNull { (_, ps) -> ps.any { it.id == active?.id } }?.first ?: MINE) }
+            if (history.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                history.forEach { hex -> Swatch(hex, hex.equals(current, true), Modifier.size(32.dp), "Recent colour ${hex.drop(3)}") { onPick(hex) } }
+            }
+            // categories (Mine first), then the palettes of the chosen one
+            var group by remember { mutableStateOf(PALETTE_CATEGORIES.firstOrNull { c -> c.palettes.any { it.id == shown.id } }?.name ?: MINE) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf(MINE) + PALETTE_GROUPS.map { it.first }).forEach { g -> FilterChip(group == g, { group = g }, { Text(g) }) }
+                (listOf(MINE) + PALETTE_CATEGORIES.map { it.name }).forEach { g -> FilterChip(group == g, { group = g }, { Text(g) }) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (group == MINE) FilterChip(active == null, { lib.setActive(null); changed() }, { Text("Basic") })
-                (if (group == MINE) palettes else PALETTE_GROUPS.first { it.first == group }.second).forEach { p ->
-                    FilterChip(active?.id == p.id, { lib.setActive(p.id); changed() }, { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                (if (group == MINE) palettes else PALETTE_CATEGORIES.first { it.name == group }.palettes).forEach { p ->
+                    FilterChip(shown.id == p.id, { lib.setActive(p.id); changed() }, { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }
-                if (group == MINE) AssistChip({ naming = true }, { Text("New palette") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
+                if (group == MINE) AssistChip({ naming = true }, { Text("New") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
             }
-            if (active == null) Text("Basic colours. Make a palette to keep your own swatches.", style = MaterialTheme.typography.bodySmall)
-            else if (active.builtin) {
-                Swatches(active.colors, current) { onPick(it) }
-                AssistChip({
-                    val p = active.copy(id = UUID.randomUUID().toString(), name = active.name.take(40))
-                    lib.save(p); lib.setActive(p.id); group = MINE; changed()
-                }, { Text("Copy to Mine") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
-            } else {
-                Swatches(active.colors, current) { c ->
-                    if (removing) { lib.save(active.copy(colors = active.colors - c)); changed() } else onPick(c)
-                }
-                if (active.colors.isEmpty()) Text("No swatches yet: pick a colour, then Add current colour.", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AssistChip({ current?.let { c -> lib.save(active.copy(colors = (active.colors - c.uppercase()) + c.uppercase())); changed() } },
-                        { Text("Add current colour") }, enabled = current != null && active.colors.size < MAX_SWATCHES)
-                    FilterChip(removing, { removing = !removing }, { Text(if (removing) "Tap a swatch to remove" else "Remove swatches") })
-                    AssistChip({ export.launch("${active.name}.gpl") }, { Text("Export .gpl") })
-                    AssistChip({ lib.delete(active.id); changed() }, { Text("Delete palette") })
-                }
-            }
-            OutlinedButton({ import.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }) { Text("Import palette (.gpl or hex list)") }
+            SlotGrid(shown.colors, current, editable = !shown.builtin, onPick = onPick,
+                onAdd = { c -> lib.save(shown.copy(colors = shown.colors + c.uppercase())); lib.setActive(shown.id); changed() },
+                onRemove = { i -> lib.save(shown.copy(colors = shown.colors.filterIndexed { k, _ -> k != i })); changed() })
+            if (shown.builtin) AssistChip({
+                val p = shown.copy(id = UUID.randomUUID().toString())
+                lib.save(p); lib.setActive(p.id); group = MINE; changed()
+            }, { Text("Copy to Mine") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
         }
     }
     if (naming) TextDialog("Palette name", "My palette", onDismiss = { naming = false }) { name ->
-        val p = Palette(UUID.randomUUID().toString(), name.take(40), listOfNotNull(current?.uppercase()))
+        val p = Palette(UUID.randomUUID().toString(), name.take(40))
         lib.save(p); lib.setActive(p.id); changed(); naming = false
     }
 }
 
 private const val MINE = "Mine"
 
+/** One round colour chip. */
 @Composable
-private fun Swatches(colors: List<String>, selected: String?, onPick: (String) -> Unit) {
-    // shortcut: a plain wrapping grid without lazy loading; fine up to the 256-swatch cap
-    @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        colors.forEach { hex ->
-            val sel = hex.equals(selected, ignoreCase = true)
-            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(colorToArgb(hex)))
-                .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                .clickable { onPick(hex) }.semantics { contentDescription = "Colour ${hex.drop(3)}" })
+private fun Swatch(hex: String, selected: Boolean, modifier: Modifier, description: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    Box(modifier.clip(CircleShape).background(Color(colorToArgb(hex)))
+        .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClick?.let { "Remove" })
+        .semantics { contentDescription = description })
+}
+
+/**
+ * [colors] in a 6-column grid of at least [PALETTE_SLOTS] slots. When [editable], the first empty slot adds the
+ * current colour and a long press on a colour removes it.
+ */
+@Composable
+private fun SlotGrid(colors: List<String>, current: String?, editable: Boolean, onPick: (String) -> Unit, onAdd: (String) -> Unit, onRemove: (Int) -> Unit) {
+    val slots = maxOf(PALETTE_SLOTS, (colors.size + 5) / 6 * 6)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in 0 until slots / 6) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (col in 0 until 6) {
+                val i = row * 6 + col
+                val cell = Modifier.weight(1f).aspectRatio(1f).widthIn(max = 56.dp)
+                val hex = colors.getOrNull(i)
+                when {
+                    hex != null -> Swatch(hex, hex.equals(current, true), cell, "Colour ${hex.drop(3)}", if (editable) ({ onRemove(i) }) else null) { onPick(hex) }
+                    editable && i == colors.size && current != null -> Box(cell.clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                        .clickable { onAdd(current) }.semantics { contentDescription = "Add current colour" }, contentAlignment = Alignment.Center) {
+                        Icon(MuseIcons.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    else -> Box(cell.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                }
+            }
         }
     }
 }

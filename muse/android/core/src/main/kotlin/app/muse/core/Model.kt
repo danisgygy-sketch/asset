@@ -93,6 +93,36 @@ data class DrawingLayer(
     val mask: LayerMask? = null,
     /** Tone curves, levels and a gradient map on the layer's pixels; null = none. */
     val tone: Tone? = null,
+    /** Comic speech balloons and captions, drawn over the layer's paint and kept editable. */
+    val balloons: List<Balloon> = emptyList(),
+)
+
+/** The balloon shapes: speech, rectangle, rounded box, shout (spiky), thought (cloud), whisper (dashed), narration (caption box), none (bare text, e.g. SFX). */
+val BALLOON_SHAPES = listOf("oval", "box", "round", "shout", "thought", "whisper", "narration", "none")
+
+/**
+ * A comic balloon: [text] inside a [shape] centred on ([x], [y]), [width] wide. [height] 0 = just tall enough for the
+ * text. The tail points at ([tailX], [tailY]) (the speaker); null = no tail.
+ */
+@Serializable
+data class Balloon(
+    val id: String,
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float = 0f,
+    val shape: String = "oval",
+    val tailX: Float? = null,
+    val tailY: Float? = null,
+    val fontSize: Float = 32f,
+    val font: String = "sans",
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val color: String = "#FF111111",
+    val fill: String = "#FFFFFFFF",
+    val stroke: String = "#FF111111",
+    val strokeWidth: Float = 4f,
 )
 
 /**

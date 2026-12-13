@@ -240,6 +240,21 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Brush preview").assertExists()
     }
 
+    @Test fun paletteSheetFillsMyPaletteAndCopiesBuiltIns() {
+        show { PaletteSheet("#FF123456", {}, {}) }
+        rule.onNodeWithText("My Palette").assertIsSelected()
+        rule.onNodeWithContentDescription("Add current colour").performClick()
+        assertEquals(listOf("#FF123456"), app.palettes.palettes()[0].colors)
+        rule.onNodeWithContentDescription("Colour 123456").performTouchInput { longClick() }
+        assertTrue(app.palettes.palettes()[0].colors.isEmpty())
+        val cat = PALETTE_CATEGORIES.first()
+        rule.onNodeWithText(cat.name).performScrollTo().performClick()
+        rule.onNodeWithText(cat.palettes[0].name).performClick()
+        rule.onNodeWithContentDescription("Add current colour").assertDoesNotExist() // built-ins are read-only
+        rule.onNodeWithText("Copy to Mine").performScrollTo().performClick()
+        assertEquals(cat.palettes[0].colors, app.palettes.palettes().last().colors)
+    }
+
     @Test fun drawingBrushLibraryShowsPresetsAndMaterials() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }

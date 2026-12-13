@@ -94,7 +94,7 @@ fun ColorRow(selected: String?, onPick: (String) -> Unit, modifier: Modifier = M
     val lib = LocalContext.current.museApp.palettes
     val v = paletteVersion
     // the active palette's swatches, else the basic colours; every pick goes into the colour history
-    val swatches = remember(v) { lib.active()?.colors?.map { it to "Colour ${it.drop(3)}" } ?: PALETTE }
+    val swatches = remember(v) { lib.active()?.colors?.takeIf { it.isNotEmpty() }?.map { it to "Colour ${it.drop(3)}" } ?: PALETTE }
     val recent = remember(v) { lib.history().take(6).filter { h -> swatches.none { it.first.equals(h, ignoreCase = true) } } }
     val pick = { c: String -> lib.used(c); paletteVersion++; onPick(c) }
     var managing by remember { mutableStateOf(false) }

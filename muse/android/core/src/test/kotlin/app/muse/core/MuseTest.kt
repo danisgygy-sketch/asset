@@ -1485,7 +1485,7 @@ class MuseTest {
         lib.setActive("p1")
         val back = PaletteLibrary(f)
         assertEquals("Skin", back.active()!!.name)
-        val gpl = back.palettes()[0].toGpl()
+        val gpl = back.active()!!.toGpl()
         assertTrue(gpl.startsWith("GIMP Palette"))
         val read = parsePalette(gpl, "p2", "x")
         assertEquals("Skin", read.name); assertEquals("#FFFFCCAA", read.colors[0]); assertEquals("#FF102030", read.colors[1]) // .gpl has no alpha
