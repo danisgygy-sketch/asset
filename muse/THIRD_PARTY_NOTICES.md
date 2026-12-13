@@ -25,3 +25,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## The bundled bridge (android/app/src/main/assets/bridge/muse-bridge.mjs)
+
+A single-file build of `bridge/` with its dependencies, shipped in the APK and served to Termux. Their licence texts
+ship next to it in `assets/bridge/LICENSES.txt` (written by `npm run bundle`):
+@modelcontextprotocol/sdk 1.32.2 (MIT), ajv 8.20.0 (MIT), ajv-formats 3.0.1 (MIT), fast-deep-equal 3.1.3 (MIT),
+fast-uri 3.1.9 (BSD-3-Clause), json-schema-traverse 1.0.0 (MIT), zod 4.6.7 (MIT), zod-to-json-schema 3.25.2 (ISC).

@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 1. client → `{"type":"hello","token":"…"}`  server → `{"type":"welcome",…}` or `{"type":"error",…}` and close
  * 2. client → `{"id":1,"tool":"…","args":{…}}`  server → `{"id":1,"ok":true,"result":…,"changed":[…]}` / `{"id":1,"ok":false,"error":"…"}`
+ *
+ * A plain HTTP `GET /<name>` instead of the hello gets one of the public [files] (the bridge script), so Termux can fetch
+ * it with curl; no token is needed for those and nothing else is served.
  */
 class AgentServer(
     private val muse: Muse,
@@ -26,6 +29,7 @@ class AgentServer(
     private val readOnly: () -> Boolean,
     val port: Int = DEFAULT_PORT,
     private val onConnectionsChanged: (Int) -> Unit = {},
+    private val files: (String) -> ByteArray? = { null },
 ) {
     private var server: ServerSocket? = null
     private val clients = CopyOnWriteArrayList<Socket>()
@@ -75,10 +79,12 @@ class AgentServer(
 
             // handshake: a short timeout so an idle unauthenticated socket cannot linger
             sock.soTimeout = 10_000
-            val hello = try { readLine(input)?.let { Json.parseToJsonElement(it).jsonObject } } catch (_: Exception) { null }
+            val first = try { readLine(input) } catch (_: Exception) { null }
+            if (first != null && first.startsWith("GET ")) { serveFile(first, input, sock); return }
+            val hello = try { first?.let { Json.parseToJsonElement(it).jsonObject } } catch (_: Exception) { null }
             val given = hello?.get("token")?.jsonPrimitive?.contentOrNull
             if (hello?.get("type")?.jsonPrimitive?.contentOrNull != "hello" || given == null || !sameToken(given, token())) {
-                send(buildJsonObject { put("type", "error"); put("error", "Pairing token rejected. Copy the pairing command from Muse → AI agent and run it in Termux.") })
+                send(buildJsonObject { put("type", "error"); put("error", "Pairing token rejected. In Muse → AI agent tap New token and paste the copied command in Termux.") })
                 return
             }
             sock.soTimeout = 0
@@ -99,6 +105,17 @@ class AgentServer(
                 onConnectionsChanged(clients.size)
             }
         }
+    }
+
+    /** Answers `GET /name HTTP/1.x` with [files]' bytes for that name, or 404. */
+    private fun serveFile(requestLine: String, input: BufferedReader, sock: Socket) {
+        runCatching { while (!readLine(input).isNullOrBlank()) Unit } // the headers, unread otherwise
+        val name = requestLine.split(' ').getOrNull(1)?.removePrefix("/").orEmpty()
+        val body = name.takeIf { Regex("[a-z0-9-]+\\.m?js").matches(it) }?.let(files)
+        val out = sock.getOutputStream()
+        val head = if (body != null) "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+            else "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        out.write(head.toByteArray()); body?.let(out::write); out.flush()
     }
 
     internal fun handle(line: String, session: String): JsonObject {

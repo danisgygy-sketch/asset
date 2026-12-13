@@ -1,11 +1,23 @@
 {
   "name": "muse-bridge",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "MCP server that lets AI clients (Claude Code, etc.) drive the Muse Android app over a paired loopback socket",
   "type": "module",
-  "bin": { "muse-bridge": "bin/muse-bridge.js" },
-  "engines": { "node": ">=18" },
-  "scripts": { "test": "node --test test/bridge.test.js" },
-  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2" },
-  "license": "MIT"
+  "bin": {
+    "muse-bridge": "bin/muse-bridge.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "npm run -s bundle && node --test test/bridge.test.js && MUSE_BRIDGE_BIN=../android/app/src/main/assets/bridge/muse-bridge.mjs node --test test/bridge.test.js",
+    "bundle": "esbuild bin/muse-bridge.js --bundle --platform=node --format=esm --target=node18 --minify --legal-comments=none --metafile=.bundle-meta.json --outfile=../android/app/src/main/assets/bridge/muse-bridge.mjs --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" && node scripts-licenses.mjs .bundle-meta.json ../android/app/src/main/assets/bridge/LICENSES.txt"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
 }

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -15,15 +16,32 @@ android {
         applicationId = "app.muse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 100
+        versionName = "1.0.0"
+    }
+
+    // The release key lives outside the repo (docs/release.md): MUSE_KEYSTORE_PROPERTIES or ~/.muse/keystore.properties
+    // with storeFile, storePassword, keyAlias, keyPassword. Without it the release is signed with the debug key (personal use only).
+    val keyProps = (System.getenv("MUSE_KEYSTORE_PROPERTIES") ?: "${System.getProperty("user.home")}/.muse/keystore.properties")
+        .let(::file).takeIf { it.isFile }?.let { f -> Properties().apply { f.inputStream().use(::load) } }
+    signingConfigs {
+        if (keyProps != null) create("release") {
+            storeFile = file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // personal use, sideloaded: signed with the debug key so it installs over a debug build of the same machine
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (keyProps != null) signingConfigs.getByName("release") else {
+                logger.warn("Muse: no release keystore found; signing the release with the debug key (see docs/release.md)")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

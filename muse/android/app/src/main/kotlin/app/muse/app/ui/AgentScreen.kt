@@ -40,7 +40,14 @@ fun AgentScreen(back: () -> Unit) {
     val error by agent.error.collectAsState()
     var enabled by remember { mutableStateOf(agent.enabled) }
     var readOnly by remember { mutableStateOf(agent.readOnly) }
-    var command by remember { mutableStateOf(agent.pairCommand) }
+    var token by remember { mutableIntStateOf(0) } // bumps when the token is rotated, so the commands re-read it
+    fun copy(label: String, text: String, secret: Boolean) {
+        val clip = ClipData.newPlainText(label, text)
+        // the token stays off clipboard previews and keyboard suggestions
+        if (secret && Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        ctx.toast("Copied")
+    }
     val tick = rememberTick()
     val log = remember(tick) { app.muse.operationLog().reversed().take(100) }
     val canUndoAgent = remember(tick) { app.muse.canUndoAgent() }
@@ -89,23 +96,28 @@ fun AgentScreen(back: () -> Unit) {
                 AgentCard {
                     // the token stays hidden on screen (screen sharing, screenshots) unless asked for
                     var reveal by remember { mutableStateOf(false) }
+                    val setup = remember(token) { agent.setupCommand }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconTile(MuseIcons.Terminal)
                         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                            Text("Pair Termux", style = MaterialTheme.typography.titleMedium)
-                            Text("Keep it private", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Connect from Termux", style = MaterialTheme.typography.titleMedium)
+                            Text(if (running) "Two pastes, then ask Claude Code" else "Turn on AI agent above first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton({ reveal = !reveal }) { Icon(if (reveal) MuseIcons.VisibilityOff else MuseIcons.Visibility, if (reveal) "Hide" else "Show") }
                     }
-                    if (reveal) SelectionContainer { Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-                    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val clip = ClipData.newPlainText("Muse pairing", command)
-                            if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                            ctx.toast("Copied")
-                        }, shape = androidx.compose.foundation.shape.CircleShape) { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy pairing command") }
-                        OutlinedButton(onClick = { agent.rotateToken(); command = agent.pairCommand; ctx.toast("New token. Pair again in Termux.") }, shape = androidx.compose.foundation.shape.CircleShape) { Text("New token") }
+                    if (reveal) SelectionContainer { Text("$setup\n${agent.claudeCommand}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                    Text("1. Install Node and the bridge, and pair (keep it private: it holds your key)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+                    Button(onClick = { copy("Muse setup", setup, secret = true) }, enabled = running, shape = androidx.compose.foundation.shape.CircleShape) {
+                        Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy setup command")
+                    }
+                    Text("2. Add Muse to Claude Code", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    FilledTonalButton(onClick = { copy("Claude Code", agent.claudeCommand, secret = false) }, shape = androidx.compose.foundation.shape.CircleShape) {
+                        Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy Claude Code command")
+                    }
+                    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { agent.rotateToken(); token++; copy("Muse pairing", agent.pairCommand, secret = true); ctx.toast("New token copied. Paste it in Termux to pair again.") }, shape = androidx.compose.foundation.shape.CircleShape) { Text("New token") }
+                        OutlinedButton(onClick = { copy("Update bridge", agent.fetchCommand, secret = false) }, enabled = running, shape = androidx.compose.foundation.shape.CircleShape) { Text("Update bridge") }
+                        OutlinedButton(onClick = { copy("MCP config", agent.clientConfig, secret = false) }, shape = androidx.compose.foundation.shape.CircleShape) { Text("Other apps (JSON)") }
                     }
                 }
             }
@@ -119,11 +131,13 @@ fun AgentScreen(back: () -> Unit) {
                     }
                     if (open) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            "pkg install nodejs",
-                            "cd muse/bridge && npm install && npm install -g .",
-                            "Paste the pairing command",
-                            "claude mcp add muse -- muse-bridge",
-                        ).forEachIndexed { i, step -> Text("${i + 1}.  $step", style = MaterialTheme.typography.bodySmall, fontFamily = if (i == 2) null else FontFamily.Monospace) }
+                            "Install Termux from F-Droid, and Claude Code in it: pkg install nodejs, then npm install -g @anthropic-ai/claude-code",
+                            "Turn on AI agent above (Muse keeps a small notification while it listens)",
+                            "Paste the setup command in Termux: it ends with \"OK: connected to Muse\"",
+                            "Paste the Claude Code command, then run claude",
+                            "Split the screen with Muse and ask, e.g. \"make a 4:5 concert poster in Muse\"",
+                            "After updating Muse, tap Update bridge and paste it in Termux",
+                        ).forEachIndexed { i, step -> Text("${i + 1}.  $step", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }

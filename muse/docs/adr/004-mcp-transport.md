@@ -28,5 +28,7 @@ from disk" does not carry over.
 | HTTP MCP server inside the APK | No bridge process | Many MCP clients in Termux expect stdio; harder to update tools |
 
 ## Consequences
-- Users install the bridge once in Termux (`npm i -g` from this repo for now).
+- Users install the bridge once in Termux. Since 1.0.0 the APK ships it as one bundled file, which the adapter serves on
+  the same loopback port (`GET /muse-bridge.mjs`, public, nothing else served), so setup is one pasted command and needs
+  neither the repo nor the npm registry (docs/mcp-setup.md).
 - A malicious app on the phone still cannot drive Muse without the token.

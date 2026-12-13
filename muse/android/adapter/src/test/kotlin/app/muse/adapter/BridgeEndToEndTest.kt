@@ -8,8 +8,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 /**
- * Real MCP client → real Node bridge (muse/bridge) → this Kotlin adapter → core.
- * Skipped when Node or the bridge's node_modules are missing (e.g. a machine without `npm install`).
+ * The phone setup, end to end: fetch the bridge the app ships from the adapter's port (as curl in Termux does), pair it,
+ * then a real MCP client → that single-file bridge → this Kotlin adapter → core.
+ * Skipped when Node or the bridge's node_modules (for the test's MCP client) are missing.
  */
 class BridgeEndToEndTest {
     private val bridgeDir = File("../../bridge").canonicalFile
@@ -28,7 +29,19 @@ class BridgeEndToEndTest {
         val muse = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), platform)
         val token = AgentServer.newToken()
         // below the ephemeral range (32768+), so a port Gradle just used for a connection is never in TIME_WAIT here
-        val server = AgentServer(muse, { token }, { false }, port = 17698).apply { start() }
+        val bundle = File("../app/src/main/assets/bridge/muse-bridge.mjs").canonicalFile
+        val server = AgentServer(muse, { token }, { false }, port = 17698, files = { if (it == "muse-bridge.mjs") bundle.readBytes() else null }).apply { start() }
+
+        // 1. curl -fsS http://127.0.0.1:17698/muse-bridge.mjs -o muse-bridge.mjs
+        fun get(path: String) = (java.net.URI("http://127.0.0.1:17698/$path").toURL().openConnection() as java.net.HttpURLConnection)
+        assertEquals(404, get("secret.json").responseCode)
+        val bridge = File(dir, "muse-bridge.mjs").apply { writeBytes(get("muse-bridge.mjs").inputStream.readBytes()) }
+        assertContentEquals(bundle.readBytes(), bridge.readBytes())
+        // 2. node muse-bridge.mjs pair <token> --port 17698
+        val pair = ProcessBuilder(node.path, bridge.path, "pair", token, "--port", "17698").redirectErrorStream(true)
+            .apply { environment()["MUSE_CONFIG_DIR"] = dir.path }.start()
+        assertTrue(pair.waitFor(30, TimeUnit.SECONDS))
+        assertContains(pair.inputStream.bufferedReader().readText(), "OK: connected to Muse")
 
         // a tiny MCP client script using the SDK's own client, run from the bridge folder
         val script = File(dir, "client.mjs").apply {
@@ -36,8 +49,8 @@ class BridgeEndToEndTest {
                 """
                 import { Client } from '${bridgeDir.toURI()}node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
                 import { StdioClientTransport } from '${bridgeDir.toURI()}node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js';
-                const t = new StdioClientTransport({ command: process.execPath, args: ['${bridgeDir}/bin/muse-bridge.js'],
-                  env: { ...process.env, MUSE_TOKEN: '$token', MUSE_PORT: '17698', MUSE_CONFIG_DIR: '${dir}' } });
+                const t = new StdioClientTransport({ command: process.execPath, args: ['${bridge.path}'],
+                  env: { ...process.env, MUSE_CONFIG_DIR: '${dir}' } });
                 const c = new Client({ name: 'e2e', version: '0' });
                 await c.connect(t);
                 const { tools } = await c.listTools();

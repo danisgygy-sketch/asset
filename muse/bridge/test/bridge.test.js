@@ -10,7 +10,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const TOKEN = 'a'.repeat(64);
-const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'muse-bridge.js');
+// MUSE_BRIDGE_BIN runs the same tests on the single-file bundle the app ships
+const bin = process.env.MUSE_BRIDGE_BIN ? path.resolve(process.env.MUSE_BRIDGE_BIN) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'muse-bridge.js');
 
 function fakeMuse(port) {
   const calls = [];

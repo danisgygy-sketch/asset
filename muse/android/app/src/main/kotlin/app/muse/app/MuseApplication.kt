@@ -153,6 +153,8 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
 }
 
 /** Owns the loopback server, its settings (enabled, read-only, token) and the status the UI shows. */
+private const val BRIDGE = "muse-bridge.mjs"
+
 class AgentController(private val context: Context, muse: Muse) {
     private val prefs = context.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
@@ -167,9 +169,25 @@ class AgentController(private val context: Context, muse: Muse) {
         set(v) { prefs.edit().putBoolean("readOnly", v).apply() }
     val enabled: Boolean get() = prefs.getBoolean("enabled", false)
 
-    val server = AgentServer(muse, { token }, { readOnly }, onConnectionsChanged = { connections.value = it })
+    // the bridge script ships in the APK and is served on the same loopback port, so Termux needs no repo or npm registry
+    val server = AgentServer(muse, { token }, { readOnly }, onConnectionsChanged = { connections.value = it },
+        files = { name -> if (name == BRIDGE) runCatching { context.assets.open("bridge/$BRIDGE").use { it.readBytes() } }.getOrNull() else null })
 
-    val pairCommand get() = "muse-bridge pair $token" + if (server.port != AgentServer.DEFAULT_PORT) " --port ${server.port}" else ""
+    private val portArg get() = if (server.port != AgentServer.DEFAULT_PORT) " --port ${server.port}" else ""
+
+    /** Fetches (or updates) the bridge into Termux's home; no secret in it. */
+    val fetchCommand get() = "curl -fsS http://127.0.0.1:${server.port}/$BRIDGE -o ~/$BRIDGE"
+
+    /** Everything Termux needs in one paste: Node, the bridge, and the pairing token. */
+    val setupCommand get() = "pkg install -y nodejs && $fetchCommand && node ~/$BRIDGE pair $token$portArg"
+
+    val pairCommand get() = "node ~/$BRIDGE pair $token$portArg"
+
+    /** Registers the bridge with Claude Code in Termux. */
+    val claudeCommand = "claude mcp add muse -- node ~/$BRIDGE"
+
+    /** For other MCP clients (Gemini CLI, Codex, ...): the usual mcpServers entry; Termux's home is fixed. */
+    val clientConfig = """{"mcpServers":{"muse":{"command":"node","args":["/data/data/com.termux/files/home/$BRIDGE"]}}}"""
 
     fun setEnabled(on: Boolean) {
         prefs.edit().putBoolean("enabled", on).apply()

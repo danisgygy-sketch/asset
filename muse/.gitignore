@@ -1,0 +1,4 @@
+# release signing stays out of the repo
+*.jks
+*.keystore
+keystore.properties

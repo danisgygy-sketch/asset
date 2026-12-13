@@ -40,7 +40,7 @@ export class AppClient {
   /** Connects and authenticates once; later calls reuse the socket until it drops. */
   connect() {
     if (this.ready) return this.ready;
-    if (!this.token) return Promise.reject(new Error('Not paired. In Muse open "AI agent", copy the pairing command and run it here (muse-bridge pair <token>).'));
+    if (!this.token) return Promise.reject(new Error('Not paired. In Muse open "AI agent", tap Copy setup command (or New token) and paste it here in Termux.'));
     this.ready = new Promise((resolve, reject) => {
       const s = net.createConnection({ host: '127.0.0.1', port: this.port });
       let buf = '';

@@ -29,7 +29,7 @@ export function toContent(reply) {
 
 export function createServer(client = new AppClient(loadConfig())) {
   const server = new Server(
-    { name: 'muse', version: '0.1.0' },
+    { name: 'muse', version: '1.0.0' },
     { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS },
   );
   let listedWithoutApp = false;

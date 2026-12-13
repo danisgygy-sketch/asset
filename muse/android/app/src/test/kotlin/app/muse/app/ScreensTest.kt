@@ -312,9 +312,9 @@ class ScreensTest {
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {
         val pid = f.poster()
         show { AgentScreen(back = {}) }
-        rule.onNodeWithText("muse-bridge pair", substring = true).assertDoesNotExist() // the token stays hidden until asked for
+        rule.onNodeWithText("muse-bridge.mjs pair", substring = true).assertDoesNotExist() // the token stays hidden until asked for
         rule.onNodeWithContentDescription("Show").performClick()
-        rule.onNodeWithText("muse-bridge pair", substring = true).assertExists()
+        rule.onNodeWithText("muse-bridge.mjs pair", substring = true).assertExists()
         rule.onNodeWithText("Undo AI").assertIsEnabled()
         rule.onNodeWithText("Undo AI").performClick()
         assertEquals(2, (app.muse.project(pid) as DesignProject).layers.size)
