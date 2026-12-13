@@ -316,14 +316,19 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_add_layer", p, p.copy(layers = p.layers + l))
         buildJsonObject { put("layerId", l.id) }
     },
-    Tool("drawing_update_layer", "Change a drawing layer's name, visibility or opacity.", false,
-        objectSchema(projectId, layerId, "name" to sStr("New name."), "visible" to sBool("Show or hide."), opacity, required = listOf("projectId", "layerId"))) { a ->
+    Tool("drawing_update_layer", "Change a drawing layer's name, visibility, opacity, blend mode or clipping.", false,
+        objectSchema(projectId, layerId, "name" to sStr("New name."), "visible" to sBool("Show or hide."), opacity,
+            "blend" to sEnum("How the layer mixes with the layers under it.", *BLENDS.toTypedArray()),
+            "clip" to sBool("Clipping mask: paint only where the nearest non-clipped layer below has paint."),
+            required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
         val n = l.copy(
             name = a.opt("name") { name(it) } ?: l.name,
             visible = a.opt("visible") { bool(it) } ?: l.visible,
             opacity = a.opt("opacity") { float(it, 0f, 1f) } ?: l.opacity,
+            blend = a.opt("blend") { choice(it, BLENDS) } ?: l.blend,
+            clip = a.opt("clip") { bool(it) } ?: l.clip,
         )
         muse.commit(this, "drawing_update_layer", p, p.withLayer(n))
         buildJsonObject { put("layerId", n.id) }
@@ -343,6 +348,43 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_delete_layer", p, p.copy(layers = p.layers - l))
         buildJsonObject { put("deleted", l.id) }
     },
+    Tool("drawing_duplicate_layer", "Copy a drawing layer; the copy goes right above it.", false,
+        objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
+        val p = drawing(a)
+        val l = p.layer(a.str("layerId"))
+        checkLayerRoom(p.layers.size)
+        val c = l.copy(id = muse.newId(), name = "${l.name} copy".take(100), strokes = l.strokes.map { it.copy(id = muse.newId()) })
+        val i = p.layers.indexOf(l)
+        muse.commit(this, "drawing_duplicate_layer", p, p.copy(layers = p.layers.take(i + 1) + c + p.layers.drop(i + 1)))
+        buildJsonObject { put("layerId", c.id) }
+    },
+    Tool("drawing_merge_down", "Merge a drawing layer into the layer below it. The result is one flat picture layer (strokes can no longer be changed one by one).", false,
+        objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
+        val p = drawing(a)
+        val top = p.layer(a.str("layerId"))
+        val i = p.layers.indexOf(top)
+        if (i == 0) fail("There is no layer below '${top.id}' to merge into.")
+        val low = p.layers[i - 1]
+        val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
+        val png = muse.platform.render(both, max(p.width, p.height))
+        // shortcut: the flattened picture is also listed in the Asset Library; hide it there if that becomes noise
+        val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock())
+        val merged = low.copy(opacity = 1f, strokes = emptyList(), image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+        muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)))
+        buildJsonObject { put("layerId", merged.id) }
+    },
+    Tool("drawing_fill", "Bucket fill: fill the area around (x, y) on a drawing layer with a colour. The area is bounded by what is already painted on that layer.", false,
+        objectSchema(projectId, layerId, "x" to coord("Seed x."), "y" to coord("Seed y."), "color" to sColor("Fill colour, default black."), opacity,
+            required = listOf("projectId", "layerId", "x", "y"))) { a ->
+        val p = drawing(a)
+        val l = p.layer(a.str("layerId"))
+        if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        val x = a.float("x", 0f, p.width.toFloat())
+        val y = a.float("y", 0f, p.height.toFloat())
+        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill")
+        muse.commit(this, "drawing_fill", p, p.withLayer(l.copy(strokes = l.strokes + s)))
+        buildJsonObject { put("strokeId", s.id) }
+    },
     Tool("drawing_draw_stroke", "Paint one brush stroke through the given points on a drawing layer. The brush is set per call. Coordinates are canvas pixels, origin top-left.", false,
         objectSchema(projectId, layerId,
             "points" to buildJsonObject {
@@ -354,6 +396,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             opacity,
             "erase" to sBool("Erase instead of paint. Default false."),
             "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
+            "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
             required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
@@ -361,7 +404,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, a.opt("erase") { bool(it) } ?: false,
             a.opt("brush") { choice(it, BRUSHES) } ?: "round")
-        muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + s)))
+        val added = if (a.opt("mirror") { bool(it) } == true) listOf(s, s.copy(id = muse.newId(), points = mirrored(s.points, p.width / 2f))) else listOf(s)
+        if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
         buildJsonObject { put("strokeId", s.id); put("points", s.points.size / 3) }
     },
     Tool("drawing_create_shape", "Draw the outline of a rectangle, ellipse or line as a stroke on a drawing layer. For a line, width and height are the offset to its end point.", false,

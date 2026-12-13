@@ -194,6 +194,28 @@ class RendererTest {
         assertEquals(0x000000, r.bitmap(v, 10, timeMs = 1000).rgb(5, 5)) // the joint is black
     }
 
+    @Test fun fillClipAndBlendOnDrawingLayers() {
+        // a black square outline on layer a, filled red inside; b is a clipped green bar; c multiplies grey over everything
+        val ring = listOf(20f, 20f, 80f, 20f, 80f, 80f, 20f, 80f, 20f, 20f, 80f, 20f).chunked(2).flatMap { it + 1f } // a closed square
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(
+            DrawingLayer("a", "a", strokes = listOf(Stroke("r", ring, "#FF000000", 4f), Stroke("f", listOf(50f, 50f, 1f), "#FFFF0000", 1f, brush = "fill"))),
+            DrawingLayer("b", "b", clip = true, strokes = listOf(Stroke("g", listOf(0f, 50f, 1f, 100f, 50f, 1f), "#FF00FF00", 10f))),
+        ))
+        val b = r.bitmap(p, 100)
+        assertEquals(0xFF0000, b.rgb(50, 35))   // filled inside the ring
+        assertEquals(0xFFFFFF, b.rgb(5, 5))     // fill stopped at the ring
+        assertEquals(0x00FF00, b.rgb(50, 50))   // clipped bar shows over the fill...
+        assertEquals(0xFFFFFF, b.rgb(5, 50))    // ...but not outside the ring
+        val m = r.bitmap(p.copy(layers = p.layers + DrawingLayer("c", "c", blend = "multiply",
+            strokes = listOf(Stroke("x", listOf(0f, 90f, 1f, 100f, 90f, 1f), "#FF808080", 10f), Stroke("y", listOf(50f, 30f, 1f, 50f, 40f, 1f), "#FF808080", 6f)))), 100)
+        assertEquals(128.0, Color.red(m.getPixel(5, 90)).toDouble(), 3.0)   // grey × white
+        assertEquals(128.0, Color.red(m.getPixel(50, 35)).toDouble(), 3.0)  // grey × red keeps red's hue
+        assertEquals(0, Color.green(m.getPixel(50, 35)))
+        // the cache draws the same picture when a clipped layer is the one being painted
+        val cached = DrawingCache(r, 100).render(p, "b")
+        assertEquals(b.getPixel(5, 50), cached.getPixel(5, 50)); assertEquals(b.getPixel(50, 50), cached.getPixel(50, 50))
+    }
+
     @Test fun eachBrushHasItsOwnLook() {
         fun paint(brush: String) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",
             strokes = listOf(Stroke("s", listOf(10f, 50f, 1f, 50f, 50f, 1f, 90f, 50f, 1f), "#FF000000", 20f, brush = brush))))), 100)

@@ -97,6 +97,23 @@ class ScreensTest {
         ys.forEach { assertEquals(ys[0], it, 0.01f) } // the ruler is horizontal, so every point keeps the start's height
     }
 
+    @Test fun fillEyedropperAndMirrorFromTheToolRail() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        fun strokes() = (app.muse.project(pid) as DrawingProject).layers.last().strokes
+        val before = strokes().size
+        rule.onNodeWithContentDescription("Fill").performClick()
+        rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
+        assertEquals("fill", strokes().last().brush)
+        rule.onNodeWithContentDescription("Eyedropper").performClick()
+        rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
+        rule.onNodeWithContentDescription("Brush").assertIsOn() // picking a colour hands back the brush
+        repeat(3) { rule.onNodeWithContentDescription("Ruler", substring = true).performClick() }
+        rule.onNodeWithContentDescription("Ruler: mirror").assertExists()
+        rule.onRoot().performTouchInput { down(Offset(width * 0.55f, height * 0.35f)); moveTo(Offset(width * 0.7f, height * 0.38f)); up() }
+        assertEquals(before + 3, strokes().size) // fill + stroke + its mirror
+    }
+
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {
         val pid = f.poster()
         show { AgentScreen(back = {}) }

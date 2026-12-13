@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import app.muse.app.DrawingCache
 import app.muse.app.Renderer
 import app.muse.app.museApp
+import app.muse.core.BLENDS
 import app.muse.core.DrawingProject
 import app.muse.core.Ruler
 import app.muse.core.Stroke as MuseStroke
@@ -86,18 +87,21 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var steady by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(false) }
     var ruler by remember { mutableStateOf<Ruler?>(null) }
+    var mirror by remember { mutableStateOf(false) }
+    var special by remember { mutableStateOf<String?>(null) } // "fill" or "pick": a tap, not a stroke
     var panel by remember { mutableStateOf<String?>(null) } // "brush" while its options are open
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     val cache = remember(id) { DrawingCache(app.renderer, 2048) }
-    val bitmap = remember(project, layerId) { cache.render(project, layerId).asImageBitmap() }
+    val rendered = remember(project, layerId) { cache.render(project, layerId) }
+    val bitmap = remember(rendered) { rendered.asImageBitmap() }
     // in Move mode the active layer is drawn separately so it can follow the finger before the change is committed
     val split = remember(project, layerId, moving) { if (moving) splitAt(app.renderer, project, layerId) else null }
     fun shape(pts: List<Float>) = smooth(pts, 3, steady).let { s -> ruler?.let { snap(s, 3, it) } ?: s }
     fun tool(e: Boolean, m: Boolean, opens: String?) {
-        panel = if (erase == e && moving == m && panel == null) opens else null
-        erase = e; moving = m
+        panel = if (erase == e && moving == m && special == null && panel == null) opens else null
+        erase = e; moving = m; special = null
     }
 
     Scaffold(
@@ -176,27 +180,41 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             // the tool rail, Ibis Paint style: one tap picks a tool, tapping the active brush opens its options
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight().width(56.dp)) {
                 Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ToolButton(MuseIcons.Brush, "Brush", !erase && !moving) { tool(false, false, "brush") }
-                    ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving) { tool(true, false, null) }
+                    ToolButton(MuseIcons.Brush, "Brush", !erase && !moving && special == null) { tool(false, false, "brush") }
+                    ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving && special == null) { tool(true, false, null) }
+                    ToolButton(MuseIcons.PaintBucket, "Fill", special == "fill") { tool(false, false, null); special = "fill" }
+                    ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
                     ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
-                    ToolButton(if (ruler?.circle == true) MuseIcons.RadioButtonUnchecked else MuseIcons.Straighten,
-                        when { ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null) {
+                    ToolButton(when { mirror -> MuseIcons.FlipHorizontal; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
+                        when { mirror -> "Ruler: mirror"; ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null || mirror) {
                         val (w, h) = project.width.toFloat() to project.height.toFloat()
-                        ruler = when {
+                        // off → straight → circle → mirror (symmetry) → off
+                        if (mirror) mirror = false
+                        else ruler = when {
                             ruler == null -> Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2)
                             !ruler!!.circle -> Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2)
-                            else -> null
+                            else -> null.also { mirror = true }
                         }
                     }
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                DrawingCanvas(project, bitmap, split, cache, ruler, { ruler = it }, Modifier.fillMaxSize(),
-                    liveStroke = { pts -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush) },
+                DrawingCanvas(project, bitmap, split, cache, ruler, mirror, { ruler = it }, Modifier.fillMaxSize(),
+                    liveStroke = { pts -> MuseStroke("live", shape(pts), color, size, opacity, erase, special ?: brush) },
                     onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
-                    val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
-                    ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                        "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush)
+                    val (x, y) = pts[0].coerceIn(0f, project.width.toFloat()) to pts[1].coerceIn(0f, project.height.toFloat())
+                    when (special) {
+                        "fill" -> ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity)
+                        "pick" -> {
+                            val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
+                            color = "#%08X".format(px); special = null
+                        }
+                        else -> {
+                            val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
+                            ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror)
+                        }
+                    }
                 }
                 if (!moving) Surface(
                     Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
@@ -270,7 +288,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
  */
 @Composable
 private fun DrawingCanvas(
-    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, onRuler: (Ruler) -> Unit, modifier: Modifier,
+    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, mirror: Boolean, onRuler: (Ruler) -> Unit, modifier: Modifier,
     liveStroke: (List<Float>) -> MuseStroke, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
@@ -360,6 +378,8 @@ private fun DrawingCanvas(
                 live.isNotEmpty() -> drawIntoCanvas { cache.drawLive(it.nativeCanvas, project.width, project.height, liveStroke(live.toList())) }
                 else -> drawImage(bitmap, dstSize = dst, filterQuality = FilterQuality.Medium)
             }
+            // shortcut: the mirrored half appears when the finger lifts, not while painting
+            if (mirror) drawLine(RULER_COLOR, Offset(project.width / 2f, 0f), Offset(project.width / 2f, project.height.toFloat()), 2.dp.toPx() / scale, alpha = 0.8f)
             ruler?.let { r ->
                 val line = 2.dp.toPx() / scale
                 val handle = 10.dp.toPx() / scale
@@ -427,7 +447,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     }
                     Thumb(project, l.id, 44.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text(l.name + if (l.image != null) " · image" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (l.clip) "↳ " else "") + l.name + if (l.image != null) " · image" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index + 1) }, enabled = index < project.layers.size - 1) { Icon(MuseIcons.ExpandLess, "Move ${l.name} up") }
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index - 1) }, enabled = index > 0) { Icon(MuseIcons.ExpandMore, "Move ${l.name} down") }
                     IconButton({ ctx.run("drawing_delete_layer", "projectId" to id, "layerId" to l.id) }, enabled = project.layers.size > 1) { Icon(MuseIcons.Delete, "Delete ${l.name}") }
@@ -441,7 +461,17 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f),
                         onValueChangeFinished = { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "opacity" to op) })
                 }
-                TextButton(onClick = { ctx.run("drawing_clear_layer", "projectId" to id, "layerId" to l.id) }) { Text("Clear this layer") }
+                val below = project.layers.indexOf(l) > 0
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AssistChip({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "blend" to BLENDS.next(l.blend)) },
+                        { Text("Blend: ${l.blend.replaceFirstChar { it.uppercase() }}") })
+                    FilterChip(l.clip, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "clip" to !l.clip) }, { Text("Clip to layer below") }, enabled = below)
+                    AssistChip({ ctx.run("drawing_duplicate_layer", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
+                        { Text("Duplicate") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
+                    AssistChip({ ctx.run("drawing_merge_down", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
+                        { Text("Merge down") }, enabled = below, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
+                    TextButton(onClick = { ctx.run("drawing_clear_layer", "projectId" to id, "layerId" to l.id) }) { Text("Clear this layer") }
+                }
             }
         }
     }

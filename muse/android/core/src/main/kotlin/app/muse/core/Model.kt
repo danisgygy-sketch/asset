@@ -47,6 +47,10 @@ data class DrawingLayer(
     val strokes: List<Stroke> = emptyList(),
     /** An imported picture under the strokes, e.g. for tracing. Erasing on this layer erases it too. */
     val image: PlacedImage? = null,
+    /** How the layer mixes with the layers under it: normal, multiply, screen or overlay. */
+    val blend: String = "normal",
+    /** Clipping mask: paint only where the nearest non-clipped layer below has paint. */
+    val clip: Boolean = false,
 )
 
 @Serializable
@@ -61,7 +65,7 @@ data class Stroke(
     val size: Float,
     val opacity: Float = 1f,
     val erase: Boolean = false,
-    /** round, pencil, marker or airbrush; the eraser is always round. */
+    /** round, pencil, marker or airbrush; the eraser is always round. "fill" is a bucket fill seeded at the first point. */
     val brush: String = "round",
 )
 

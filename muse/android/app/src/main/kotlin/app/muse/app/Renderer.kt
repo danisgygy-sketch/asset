@@ -100,7 +100,7 @@ class Renderer(private val assets: AssetStore) {
     fun draw(c: Canvas, p: Project, onlyLayer: String? = null, timeMs: Long = 0) {
         if (onlyLayer == null) c.drawColor(colorToArgb(p.background))
         when (p) {
-            is DrawingProject -> p.layers.filter { if (onlyLayer != null) it.id == onlyLayer else it.visible }.forEach { drawLayer(c, it) }
+            is DrawingProject -> if (onlyLayer != null) p.layers.filter { it.id == onlyLayer }.forEach { drawLayer(c, it, p) } else drawLayers(c, p)
             is DesignProject -> p.layers.filter { it.visible }.forEach { drawLayer(c, it) }
             is VideoProject -> {
                 val starts = p.clipStarts()
@@ -123,17 +123,50 @@ class Renderer(private val assets: AssetStore) {
 
     // ------------------------------------------------ drawing layers
 
-    private fun drawLayer(c: Canvas, l: DrawingLayer) {
+    /** Visible layers bottom to top; a layer and the clipped layers right above it draw as one group with its blend. */
+    private fun drawLayers(c: Canvas, p: DrawingProject) {
+        var i = 0
+        while (i < p.layers.size) {
+            val base = p.layers[i]
+            val clipped = p.layers.drop(i + 1).takeWhile { it.clip }
+            i += 1 + clipped.size
+            if (!base.visible) continue
+            val group = if (base.blend == "normal" && clipped.isEmpty()) null else c.saveLayer(null, Paint().apply { if (base.blend != "normal") blend(base.blend) })
+            drawLayer(c, base, p)
+            clipped.filter { it.visible }.forEach { cl ->
+                val save = c.saveLayer(null, Paint().apply { alpha = (cl.opacity * 255).roundToInt(); xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) })
+                drawLayerContent(c, cl, p.width, p.height)
+                c.restoreToCount(save)
+            }
+            group?.let { c.restoreToCount(it) }
+        }
+    }
+
+    private fun drawLayer(c: Canvas, l: DrawingLayer, p: DrawingProject) {
         // an offscreen layer so the eraser only removes pixels of this layer
         val save = c.saveLayerAlpha(null, (l.opacity * 255).roundToInt())
-        drawLayerContent(c, l)
+        drawLayerContent(c, l, p.width, p.height)
         c.restoreToCount(save)
     }
 
-    /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own. */
-    internal fun drawLayerContent(c: Canvas, l: DrawingLayer) {
-        l.image?.let { im -> image(im.assetId)?.let { c.drawBitmap(it, null, RectF(im.x, im.y, im.x + im.width, im.y + im.height), Paint(Paint.FILTER_BITMAP_FLAG)) } }
-        l.strokes.forEach { drawStroke(c, it) }
+    /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own; [w]×[h] is the document size. */
+    internal fun drawLayerContent(c: Canvas, l: DrawingLayer, w: Int, h: Int) {
+        fun content(c: Canvas) = l.image?.let { im -> image(im.assetId)?.let { c.drawBitmap(it, null, RectF(im.x, im.y, im.x + im.width, im.y + im.height), Paint(Paint.FILTER_BITMAP_FLAG)) } }
+        if (l.strokes.none { it.brush == "fill" }) { content(c); l.strokes.forEach { drawStroke(c, it) }; return }
+        // a fill reads the pixels painted so far, so a layer with fills is painted on a bitmap of its own
+        val s = minOf(1f, FILL_MAX / maxOf(w, h).toFloat())
+        val bmp = Bitmap.createBitmap(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()), Bitmap.Config.ARGB_8888)
+        val bc = Canvas(bmp).apply { scale(s, s) }
+        content(bc)
+        l.strokes.forEach { st ->
+            if (st.brush != "fill") return@forEach drawStroke(bc, st)
+            val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+            val argb = colorToArgb(st.color).let { (((it ushr 24) * st.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
+            floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb)
+            bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        }
+        c.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        bmp.recycle()
     }
 
     fun strokePaint(color: String, opacity: Float, erase: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -155,10 +188,11 @@ class Renderer(private val assets: AssetStore) {
         }
     }
 
+    /** One stroke onto [c]; fills need the layer's pixels and are painted by [drawLayerContent]. */
     internal fun drawStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
-        if (n == 0) return
+        if (n == 0 || s.brush == "fill") return
         val paint = strokePaint(s.color, s.opacity, s.erase).apply { if (!s.erase) brush(s.brush, s.size) }
         val uniform = (0 until n).all { pts[it * 3 + 2] == pts[2] }
         if (n == 1) { paint.strokeWidth = s.size * pts[2]; c.drawPoint(pts[0], pts[1], paint); return }
@@ -271,20 +305,22 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 
         val old = activeLayer
         val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size &&
-            old.strokes.indices.all { l.strokes[it] === old.strokes[it] }
+            old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" }
         if (appended) {
             val c = canvas(active!!)
             l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it); strokesDrawn++ }
         } else if (old !== l) {
-            active = blank().also { r.drawLayerContent(canvas(it), l) }
+            active = blank().also { r.drawLayerContent(canvas(it), l, p.width, p.height) }
             strokesDrawn += l.strokes.size
         }
         activeLayer = l
 
         val out = blank()
+        // shortcut: clipping and blended layers above can't be split into three rasters, so those draw in full (slower on big drawings)
+        if (l.clip || p.layers.drop(i + 1).any { it.clip || it.blend != "normal" }) return out.also { r.draw(canvas(it), p) }
         Canvas(out).apply {
             drawBitmap(below!!, 0f, 0f, null)
-            if (l.visible) drawBitmap(active!!, 0f, 0f, Paint().apply { alpha = (l.opacity * 255).roundToInt() })
+            if (l.visible) drawBitmap(active!!, 0f, 0f, layerPaint(l))
             drawBitmap(above!!, 0f, 0f, null)
         }
         return out
@@ -300,7 +336,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         val f = Paint(Paint.FILTER_BITMAP_FLAG)
         c.drawBitmap(below!!, null, dst, f)
         if (l.visible) {
-            val save = c.saveLayerAlpha(dst, (l.opacity * 255).roundToInt())
+            val save = c.saveLayer(dst, layerPaint(l))
             c.drawBitmap(active!!, null, dst, f)
             r.drawStroke(c, stroke)
             c.restoreToCount(save)
@@ -308,6 +344,10 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         c.drawBitmap(above!!, null, dst, f)
     }
 }
+
+private const val FILL_MAX = 2048
+
+private fun layerPaint(l: DrawingLayer) = Paint().apply { alpha = (l.opacity * 255).roundToInt(); if (l.blend != "normal") blend(l.blend) }
 
 /** PorterDuff's MULTIPLY clears wherever the layer is transparent, so API 29+ uses the true blend modes. */
 private fun Paint.blend(name: String) {

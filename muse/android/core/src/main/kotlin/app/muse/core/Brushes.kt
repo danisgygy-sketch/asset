@@ -46,3 +46,43 @@ fun snap(points: List<Float>, stride: Int, r: Ruler): List<Float> {
     }
     return out
 }
+
+/**
+ * Bucket fill: paints [fill] over the region of [px] (ARGB, row-major) connected to (x, y) whose colours are within
+ * [tolerance] of the seed's on every channel, then grows it by one pixel, under the existing paint, so anti-aliased line edges leave no gap.
+ */
+fun floodFill(px: IntArray, w: Int, h: Int, x: Int, y: Int, fill: Int, tolerance: Int = 32) {
+    if (x !in 0 until w || y !in 0 until h) return
+    val seed = px[y * w + x]
+    fun near(c: Int) = (0..24 step 8).all { sh -> kotlin.math.abs((c ushr sh and 0xFF) - (seed ushr sh and 0xFF)) <= tolerance }
+    val hit = BooleanArray(w * h)
+    val stack = ArrayDeque<Int>().apply { add(y * w + x) }
+    hit[y * w + x] = true
+    while (stack.isNotEmpty()) {
+        val i = stack.removeLast()
+        val (cx, cy) = i % w to i / w
+        for ((nx, ny) in arrayOf(cx - 1 to cy, cx + 1 to cy, cx to cy - 1, cx to cy + 1)) {
+            if (nx !in 0 until w || ny !in 0 until h) continue
+            val j = ny * w + nx
+            if (!hit[j] && near(px[j])) { hit[j] = true; stack.add(j) }
+        }
+    }
+    for (i in hit.indices) {
+        val (cx, cy) = i % w to i / w
+        if (hit[i]) px[i] = fill
+        else if ((cx > 0 && hit[i - 1]) || (cx < w - 1 && hit[i + 1]) || (cy > 0 && hit[i - w]) || (cy < h - 1 && hit[i + w])) px[i] = over(px[i], fill)
+    }
+}
+
+/** Source-over of two non-premultiplied ARGB colours. */
+fun over(top: Int, bottom: Int): Int {
+    val ta = (top ushr 24) / 255f
+    val ba = (bottom ushr 24) / 255f
+    val a = ta + ba * (1 - ta)
+    if (a == 0f) return 0
+    fun ch(sh: Int) = (((top ushr sh and 0xFF) * ta + (bottom ushr sh and 0xFF) * ba * (1 - ta)) / a).toInt().coerceIn(0, 255)
+    return ((a * 255).toInt() shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+}
+
+/** [points] (stride 3) mirrored left-right about the vertical line x = [axis]. */
+fun mirrored(points: List<Float>, axis: Float) = points.mapIndexed { i, v -> if (i % 3 == 0) 2 * axis - v else v }

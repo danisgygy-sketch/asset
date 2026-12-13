@@ -421,6 +421,39 @@ class MuseTest {
         assertEquals(0f, ring[3], 1e-4f); assertEquals(10f, ring[4], 1e-4f)
     }
 
+    @Test fun `flood fill stops at lines and tucks under their soft edge`() {
+        val w = 5; val ink = 0xFF000000.toInt(); val red = 0xFFFF0000.toInt()
+        val px = IntArray(w * 3).also { for (y in 0 until 3) it[y * w + 2] = ink } // a vertical line at x = 2
+        px[7] = 0x80000000.toInt() // soft edge pixel on the line
+        floodFill(px, w, 3, 0, 0, red)
+        assertEquals(red, px[0]); assertEquals(red, px[1]); assertEquals(0, px[3]) // right of the line stays empty
+        assertEquals(ink, px[2]) // the line keeps its colour
+        assertEquals(0xFF, px[7] ushr 24); assertTrue(px[7] and 0xFF0000 != 0) // soft edge now sits on red
+        assertEquals(listOf(90f, 5f, 1f), mirrored(listOf(10f, 5f, 1f), 50f))
+    }
+
+    @Test fun `layers duplicate, merge down, blend, clip, fill and mirror`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val id = d.s("projectId"); val base = d.s("layerId")
+        fun doc() = m.project(id) as DrawingProject
+        m.ok("drawing_draw_stroke", "projectId" to id, "layerId" to base, "points" to pts(10f, 10f, 20f, 20f), "mirror" to true)
+        assertEquals(90f, doc().layers[0].strokes[1].points[0])
+        m.ok("drawing_fill", "projectId" to id, "layerId" to base, "x" to 50, "y" to 50, "color" to "#FF0000")
+        assertEquals("fill", doc().layers[0].strokes.last().brush)
+        val copy = m.ok("drawing_duplicate_layer", "projectId" to id, "layerId" to base).s("layerId")
+        assertEquals(listOf(base, copy), doc().layers.map { it.id })
+        assertTrue(doc().layers[1].strokes.map { it.id }.none { it in doc().layers[0].strokes.map { s -> s.id } })
+        m.ok("drawing_update_layer", "projectId" to id, "layerId" to copy, "blend" to "multiply", "clip" to true)
+        assertEquals("multiply" to true, doc().layers[1].let { it.blend to it.clip })
+        assertTrue(m.err("drawing_merge_down", "projectId" to id, "layerId" to base).contains("no layer below"))
+        m.ok("drawing_merge_down", "projectId" to id, "layerId" to copy)
+        val merged = doc().layers.single()
+        assertEquals(base, merged.id); assertTrue(merged.strokes.isEmpty()); assertEquals(100f, merged.image!!.width)
+        m.ok("projects_undo", "projectId" to id)
+        assertEquals(2, doc().layers.size)
+    }
+
     @Test fun `smoothing steadies the middle and keeps the ends and pressure`() {
         val zigzag = listOf(0f, 0f, 1f, 10f, 10f, 0.5f, 20f, 0f, 1f, 30f, 10f, 1f, 40f, 0f, 1f)
         val s = smooth(zigzag, 3, 1)
