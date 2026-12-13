@@ -51,10 +51,17 @@ data class DrawingLayer(
     val blend: String = "normal",
     /** Clipping mask: paint only where the nearest non-clipped layer below has paint. */
     val clip: Boolean = false,
+    /** Filters on the whole layer: colour adjustment and blur radius in px. */
+    val adjust: Adjust? = null,
+    val blur: Float = 0f,
 )
 
 @Serializable
-data class PlacedImage(val assetId: String, val x: Float, val y: Float, val width: Float, val height: Float)
+data class PlacedImage(
+    val assetId: String, val x: Float, val y: Float, val width: Float, val height: Float,
+    /** Degrees clockwise around the box centre, applied after [flip] (a left-right mirror). */
+    val rotation: Float = 0f, val flip: Boolean = false,
+)
 
 /** A brush stroke. [points] is flat: x0, y0, pressure0, x1, y1, pressure1, ... in canvas pixels. */
 @Serializable
@@ -65,8 +72,13 @@ data class Stroke(
     val size: Float,
     val opacity: Float = 1f,
     val erase: Boolean = false,
-    /** round, pencil, marker or airbrush; the eraser is always round. "fill" is a bucket fill seeded at the first point. */
+    /**
+     * round, pencil, marker or airbrush; the eraser is always round. "fill" is a bucket fill seeded at the first point;
+     * "gradient" / "radial" fade [color] to transparent from the first point to the second.
+     */
     val brush: String = "round",
+    /** When it was painted (ms), for the time-lapse; 0 for strokes from before it was recorded. */
+    val at: Long = 0,
 )
 
 // ---------------------------------------------------------------- Creative Studio (design)
@@ -212,7 +224,7 @@ data class VideoProject(
 
 /** Brightness, contrast and saturation, each -1..1 with 0 = unchanged (-1 saturation = grey). */
 @Serializable
-data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f)
+data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f, val hue: Float = 0f)
 
 @Serializable
 data class TimeRange(val startMs: Long, val endMs: Long)

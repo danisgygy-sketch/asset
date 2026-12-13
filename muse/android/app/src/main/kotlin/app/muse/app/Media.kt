@@ -86,7 +86,7 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
     val status = MutableStateFlow(ExportStatus("idle"))
     private val main = Handler(Looper.getMainLooper())
 
-    fun start(p: VideoProject, fileName: String) {
+    fun start(p: Project, fileName: String) {
         status.value = ExportStatus("running", 0f, p.id)
         // Transformer must be built and driven on a thread with a Looper
         main.post {
@@ -98,9 +98,13 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
         }
     }
 
-    private fun run(p: VideoProject, fileName: String) {
+    private fun run(p: Project, fileName: String) {
         val out = File(context.cacheDir, "export-${p.id}.mp4").apply { delete() }
-        val composition = composition(p, assets, renderer)
+        val composition = when (p) {
+            is VideoProject -> composition(p, assets, renderer)
+            is DrawingProject -> timelapse(p, renderer, context.cacheDir)
+            else -> error("Only videos and drawings export to MP4.")
+        }
         val progress = ProgressHolder()
         lateinit var transformer: Transformer
         val poll = object : Runnable {
@@ -219,6 +223,44 @@ private class Overlays(private val p: VideoProject, private val renderer: Render
         if (visible != key || bitmap == null) {
             bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height))
             key = visible
+        }
+        return bitmap!!
+    }
+}
+
+/**
+ * A drawing's time-lapse: a blank still of the canvas carries an overlay that paints the strokes in the order they were
+ * made, then holds the finished picture for 2 s.
+ */
+@OptIn(UnstableApi::class)
+fun timelapse(p: DrawingProject, renderer: Renderer, dir: File): Composition {
+    // encoders want even sizes, and phones rarely encode past 1920
+    val s = minOf(1f, 1920f / maxOf(p.width, p.height))
+    val (w, h) = ((p.width * s).toInt() / 2 * 2).coerceAtLeast(2) to ((p.height * s).toInt() / 2 * 2).coerceAtLeast(2)
+    val still = File(dir, "timelapse-${p.id}.png").apply {
+        outputStream().use { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    val total = timelapseMs(p)
+    val item = MediaItem.Builder().setUri(Uri.fromFile(still)).setImageDurationMs(total).build()
+    val edited = EditedMediaItem.Builder(item).setFrameRate(30)
+        .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT), OverlayEffect(listOf(Growth(p, renderer, total - 2000, maxOf(w, h)))))))
+        .build()
+    return Composition.Builder(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItem(edited).build()).build()
+}
+
+/** The drawing after as many strokes as fit [playMs] by this frame; re-rendered only when that count changes. */
+@OptIn(UnstableApi::class)
+private class Growth(private val p: DrawingProject, private val renderer: Renderer, private val playMs: Long, private val size: Int) : BitmapOverlay() {
+    private val strokes = p.layers.sumOf { it.strokes.size }
+    private var shown = -1
+    private var bitmap: Bitmap? = null
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val n = (presentationTimeUs / 1000 * strokes / playMs.coerceAtLeast(1)).toInt().coerceAtMost(strokes)
+        if (n != shown || bitmap == null) {
+            // shortcut: each step renders the whole drawing; fine for a few hundred strokes, make it incremental if long drawings export slowly
+            bitmap = renderer.bitmap(p.upTo(n), size)
+            shown = n
         }
         return bitmap!!
     }

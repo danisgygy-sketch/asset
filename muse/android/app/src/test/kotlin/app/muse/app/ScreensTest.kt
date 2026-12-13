@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.muse.app.ui.*
 import app.muse.core.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,6 +113,28 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Ruler: mirror").assertExists()
         rule.onRoot().performTouchInput { down(Offset(width * 0.55f, height * 0.35f)); moveTo(Offset(width * 0.7f, height * 0.38f)); up() }
         assertEquals(before + 3, strokes().size) // fill + stroke + its mirror
+    }
+
+    @Test fun gradientLassoAndViewTools() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        fun layer() = (app.muse.project(pid) as DrawingProject).layers.last()
+        rule.onNodeWithContentDescription("Gradient").performScrollTo().performClick()
+        rule.onRoot().performTouchInput { down(center); moveTo(center + Offset(120f, 0f)); up() }
+        assertEquals("gradient", layer().strokes.last().brush)
+        rule.onNodeWithContentDescription("Lasso").performScrollTo().performClick()
+        rule.onRoot().performTouchInput {
+            down(Offset(width * 0.2f, height * 0.1f)); moveTo(Offset(width * 0.98f, height * 0.1f))
+            moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
+        }
+        rule.onNodeWithText("Drag to move").assertExists()
+        val before = layer().strokes.sumOf { it.points.size }
+        rule.onNodeWithText("Delete").performScrollTo().performClick()
+        assertTrue(layer().strokes.none { it.brush == "gradient" }) // its start was inside the lasso
+        assertTrue(layer().strokes.sumOf { it.points.size } < before) // the circle was cut at the lasso's edge
+        rule.onNodeWithContentDescription("Flip view").performClick()
+        rule.onNodeWithContentDescription("Reset view").performClick()
+        rule.onNodeWithContentDescription("Flip view").assertExists()
     }
 
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {

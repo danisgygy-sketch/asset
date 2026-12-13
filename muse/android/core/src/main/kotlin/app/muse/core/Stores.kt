@@ -63,6 +63,8 @@ data class Asset(
     val createdAt: Long,
     /** Video and audio only. */
     val durationMs: Long? = null,
+    /** Kept out of the Library lists: a picture a project needs, such as a merged layer. */
+    val hidden: Boolean = false,
 ) {
     val type: String get() = mimeType.substringBefore('/')
 }
@@ -77,23 +79,24 @@ class AssetStore(private val dir: File) {
         if (index.exists()) museJson.decodeFromString(ListSerializer(Asset.serializer()), index.readText()).forEach { assets[it.id] = it }
     }
 
-    @Synchronized fun list(): List<Asset> = assets.values.toList()
+    /** What the Library shows; [all] includes hidden assets (for backups). */
+    @Synchronized fun list(all: Boolean = false): List<Asset> = assets.values.filter { all || !it.hidden }
     @Synchronized fun get(id: String): Asset? = assets[id]
     fun file(a: Asset) = File(dir, a.fileName)
 
-    fun add(id: String, name: String, bytes: ByteArray, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long? = null): Asset =
-        add(id, name, mimeType, width, height, sourceProjectId, now, durationMs) { it.write(bytes) }
+    fun add(id: String, name: String, bytes: ByteArray, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long? = null, hidden: Boolean = false): Asset =
+        add(id, name, mimeType, width, height, sourceProjectId, now, durationMs, hidden) { it.write(bytes) }
 
     /** Streams the file in (for large videos); [write] fills it. Nothing is indexed if [write] throws. */
     @Synchronized
-    fun add(id: String, name: String, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long?, write: (java.io.OutputStream) -> Unit): Asset {
+    fun add(id: String, name: String, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long?, hidden: Boolean = false, write: (java.io.OutputStream) -> Unit): Asset {
         val ext = when (mimeType) {
             "image/jpeg" -> "jpg"; "audio/mpeg" -> "mp3"; "audio/mp4" -> "m4a"
             else -> mimeType.substringAfter('/').filter { it.isLetterOrDigit() }.take(5).ifEmpty { "bin" }
         }
         val file = File(dir, "$id.$ext")
         writeAtomically(file, write)
-        val a = Asset(id, name, mimeType, file.name, width, height, file.length(), sourceProjectId, now, durationMs)
+        val a = Asset(id, name, mimeType, file.name, width, height, file.length(), sourceProjectId, now, durationMs, hidden)
         assets[id] = a
         writeAtomically(index, museJson.encodeToString(ListSerializer(Asset.serializer()), assets.values.toList()).toByteArray())
         return a
@@ -110,8 +113,8 @@ interface Platform {
     /** Saves an image where the user can find it (e.g. Pictures/Muse) and says where. */
     fun export(fileName: String, image: Image): String
 
-    /** Starts encoding [project] to MP4 in the background (one job at a time); progress via [videoExportStatus]. */
-    fun startVideoExport(project: VideoProject, fileName: String): Unit = fail("Video export is not available on this platform.")
+    /** Starts encoding [project] to MP4 in the background (one job at a time): a video, or a drawing's time-lapse. Progress via [videoExportStatus]. */
+    fun startVideoExport(project: Project, fileName: String): Unit = fail("Video export is not available on this platform.")
 
     fun videoExportStatus(): ExportStatus = ExportStatus("idle")
 }

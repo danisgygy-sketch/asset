@@ -15,9 +15,16 @@ fun colorMatrix(adjust: Adjust?, fade: Float = 1f): FloatArray? {
     val c = 1 + a.contrast
     val lum = floatArrayOf(0.2126f, 0.7152f, 0.0722f)
     val offset = fade * (0.5f * (1 - c) + a.brightness)
+    // hue turns colours around the grey axis (the SVG hueRotate matrix), then saturation and contrast apply
+    val (cos, sin) = Math.toRadians(a.hue.toDouble()).let { kotlin.math.cos(it).toFloat() to kotlin.math.sin(it).toFloat() }
+    val hue = floatArrayOf(
+        0.213f + cos * 0.787f - sin * 0.213f, 0.715f - cos * 0.715f - sin * 0.715f, 0.072f - cos * 0.072f + sin * 0.928f,
+        0.213f - cos * 0.213f + sin * 0.143f, 0.715f + cos * 0.285f + sin * 0.140f, 0.072f - cos * 0.072f - sin * 0.283f,
+        0.213f - cos * 0.213f - sin * 0.787f, 0.715f - cos * 0.715f + sin * 0.715f, 0.072f + cos * 0.928f + sin * 0.072f,
+    )
     val m = FloatArray(20)
     for (row in 0..2) {
-        for (col in 0..2) m[row * 5 + col] = fade * c * ((1 - s) * lum[col] + if (row == col) s else 0f)
+        for (col in 0..2) m[row * 5 + col] = fade * c * (0..2).sumOf { k -> (((1 - s) * lum[k] + if (row == k) s else 0f) * hue[k * 3 + col]).toDouble() }.toFloat()
         m[row * 5 + 4] = offset
     }
     m[18] = 1f

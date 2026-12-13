@@ -454,6 +454,41 @@ class MuseTest {
         assertEquals(2, doc().layers.size)
     }
 
+    @Test fun `lasso cuts strokes at its edge, transforms turn and mirror, time-lapse replays in paint order`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val id = d.s("projectId"); val l = d.s("layerId")
+        fun doc() = m.project(id) as DrawingProject
+        m.ok("drawing_draw_stroke", "projectId" to id, "layerId" to l, "points" to pts(10f, 50f, 30f, 50f, 70f, 50f, 90f, 50f))
+        val lasso = JsonArray(listOf(0f to 0f, 50f to 0f, 50f to 100f, 0f to 100f).map { (x, y) -> JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))) })
+        assertEquals(1, m.ok("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to lasso, "dy" to 10).s("selected").toInt())
+        val (left, right) = doc().layers[0].strokes
+        assertEquals(listOf(10f, 60f, 1f, 30f, 60f, 1f), left.points) // the inside half moved down
+        assertEquals(70f, right.points[0]); assertEquals(50f, right.points[1])
+        val cut = m.ok("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to lasso, "action" to "new_layer").s("layerId")
+        assertEquals(listOf(1, 1), doc().layers.map { it.strokes.size }); assertEquals(cut, doc().layers[1].id)
+        assertTrue(m.err("drawing_selection", "projectId" to id, "layerId" to l, "lasso" to lasso, "action" to "delete").contains("Nothing"))
+
+        // turn 90° around (50, 50): (70, 50) → (50, 70); then mirror left-right: x 50 stays
+        m.ok("drawing_transform_layer", "projectId" to id, "layerId" to l, "rotation" to 90, "pivotX" to 50, "pivotY" to 50)
+        assertEquals(50f, doc().layers[0].strokes[0].points[0], 1e-3f); assertEquals(70f, doc().layers[0].strokes[0].points[1], 1e-3f)
+
+        m.ok("drawing_gradient", "projectId" to id, "layerId" to cut, "x1" to 0, "y1" to 0, "x2" to 100, "y2" to 0, "shape" to "radial")
+        m.ok("drawing_update_layer", "projectId" to id, "layerId" to cut, "hue" to 90, "blur" to 4)
+        assertEquals(90f, doc().layers[1].adjust!!.hue); assertEquals(4f, doc().layers[1].blur)
+        val p = doc()
+        assertEquals("radial", p.paintOrder().last().let { (li, si) -> p.layers[li].strokes[si].brush })
+        assertEquals(0, p.upTo(0).layers.sumOf { it.strokes.size }); assertEquals(3, p.upTo(99).layers.sumOf { it.strokes.size })
+    }
+
+    @Test fun `blur keeps colour and spreads alpha, hue turns red towards green`() {
+        val px = IntArray(9).also { it[4] = 0xFFFF0000.toInt() }
+        blur(px, 3, 3, 1)
+        assertEquals(0xFF0000, px[0] and 0xFFFFFF); assertTrue(px[0] ushr 24 in 1..254)
+        val m = colorMatrix(Adjust(hue = 120f))!!
+        assertTrue(m[5] > 0.4f && m[0] < 0f) // red input lands mostly in green
+    }
+
     @Test fun `smoothing steadies the middle and keeps the ends and pressure`() {
         val zigzag = listOf(0f, 0f, 1f, 10f, 10f, 0.5f, 20f, 0f, 1f, 30f, 10f, 1f, 40f, 0f, 1f)
         val s = smooth(zigzag, 3, 1)

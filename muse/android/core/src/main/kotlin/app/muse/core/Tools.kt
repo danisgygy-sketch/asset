@@ -110,16 +110,16 @@ private fun shapePoints(shape: String, x: Float, y: Float, w: Float, h: Float): 
     return pts.flatMap { (px, py) -> listOf(px, py, 1f) }
 }
 
-private fun Args.points(): List<Float> {
-    val arr = array("points")
-    if (arr.isEmpty()) fail("'points' must not be empty.")
+private fun Args.points(k: String = "points"): List<Float> {
+    val arr = array(k)
+    if (arr.isEmpty()) fail("'$k' must not be empty.")
     if (arr.size > Limits.MAX_POINTS) fail("A stroke can have at most ${Limits.MAX_POINTS} points; split it into several strokes.")
     val out = ArrayList<Float>(arr.size * 3)
     arr.forEachIndexed { i, el ->
-        val p = (el as? JsonArray)?.map { it.jsonPrimitive.floatOrNull } ?: fail("points[$i] must be [x, y] or [x, y, pressure].")
-        if (p.size !in 2..3 || p.any { it == null || !it.isFinite() }) fail("points[$i] must be [x, y] or [x, y, pressure] with numbers.")
+        val p = (el as? JsonArray)?.map { it.jsonPrimitive.floatOrNull } ?: fail("$k[$i] must be [x, y] or [x, y, pressure].")
+        if (p.size !in 2..3 || p.any { it == null || !it.isFinite() }) fail("$k[$i] must be [x, y] or [x, y, pressure] with numbers.")
         val (x, y) = p[0]!! to p[1]!!
-        if (kotlin.math.abs(x) > Limits.MAX_COORD || kotlin.math.abs(y) > Limits.MAX_COORD) fail("points[$i] is out of range.")
+        if (kotlin.math.abs(x) > Limits.MAX_COORD || kotlin.math.abs(y) > Limits.MAX_COORD) fail("$k[$i] is out of range.")
         out += x; out += y; out += (p.getOrNull(2) ?: 1f).coerceIn(0.05f, 1f)
     }
     return out
@@ -151,14 +151,47 @@ private fun Args.crop(): List<Float>? {
 }
 
 /** Moves and scales every stroke and the image of a drawing layer: p' = pivot + (p - pivot) * scale + (dx, dy). */
-private fun DrawingLayer.transformed(dx: Float, dy: Float, scale: Float, px: Float, py: Float): DrawingLayer {
-    fun x(v: Float) = px + (v - px) * scale + dx
-    fun y(v: Float) = py + (v - py) * scale + dy
-    return copy(
-        strokes = strokes.map { s -> s.copy(size = (s.size * scale).coerceIn(0.5f, 1000f), points = s.points.mapIndexed { i, v -> when (i % 3) { 0 -> x(v); 1 -> y(v); else -> v } }) },
-        image = image?.let { it.copy(x = x(it.x), y = y(it.y), width = it.width * scale, height = it.height * scale) },
+/** Mirror ([flipX] left-right, [flipY] top-bottom), scale, then turn [rotation]° clockwise around ([px], [py]), then move. */
+private class Affine(val dx: Float, val dy: Float, val scale: Float, val rotation: Float, val flipX: Boolean, val flipY: Boolean, val px: Float, val py: Float) {
+    private val cos = kotlin.math.cos(Math.toRadians(rotation.toDouble())).toFloat()
+    private val sin = kotlin.math.sin(Math.toRadians(rotation.toDouble())).toFloat()
+    fun map(x: Float, y: Float): Pair<Float, Float> {
+        val u = (x - px) * scale * (if (flipX) -1 else 1)
+        val v = (y - py) * scale * (if (flipY) -1 else 1)
+        return px + u * cos - v * sin + dx to py + u * sin + v * cos + dy
+    }
+    fun stroke(s: Stroke) = s.copy(
+        size = (s.size * scale).coerceIn(0.5f, 1000f),
+        points = s.points.chunked(3).flatMap { (x, y, p) -> map(x, y).let { (a, b) -> listOf(a, b, p) } },
     )
+    fun image(im: PlacedImage): PlacedImage {
+        val (cx, cy) = map(im.x + im.width / 2, im.y + im.height / 2)
+        val (w, h) = im.width * scale to im.height * scale
+        // a mirror reverses the turn already on the image; top-bottom = left-right plus a half turn
+        val turned = if (flipX != flipY) -im.rotation else im.rotation
+        return im.copy(x = cx - w / 2, y = cy - h / 2, width = w, height = h, flip = im.flip != (flipX != flipY),
+            rotation = ((turned + rotation + if (flipY) 180f else 0f) % 360f + 360f) % 360f)
+    }
 }
+
+private fun DrawingLayer.transformed(t: Affine) = copy(strokes = strokes.map(t::stroke), image = image?.let(t::image))
+
+private val transformProps = arrayOf(
+    "dx" to coord("Move right by this many px."), "dy" to coord("Move down by this many px."),
+    "scale" to sNum("Size factor, e.g. 0.5 or 2. Default 1.", 0.05, 20), "rotation" to sNum("Turn clockwise by this many degrees.", -360, 360),
+    "flipX" to sBool("Mirror left-right."), "flipY" to sBool("Mirror top-bottom."),
+    "pivotX" to coord("Origin x for scale, turn and mirror."), "pivotY" to coord("Origin y for scale, turn and mirror."),
+)
+
+/** The transform asked for in this call, around the centre of [b] unless pivotX/pivotY are given. */
+private fun Args.affine(b: FloatArray): Affine {
+    val m = Limits.MAX_COORD
+    return Affine(opt("dx") { float(it, -m, m) } ?: 0f, opt("dy") { float(it, -m, m) } ?: 0f, opt("scale") { float(it, 0.05f, 20f) } ?: 1f,
+        opt("rotation") { float(it, -360f, 360f) } ?: 0f, opt("flipX") { bool(it) } ?: false, opt("flipY") { bool(it) } ?: false,
+        opt("pivotX") { float(it, -m, m) } ?: (b[0] + b[2]) / 2, opt("pivotY") { float(it, -m, m) } ?: (b[1] + b[3]) / 2)
+}
+
+private fun DrawingLayer.checkInRange() { if (strokes.any { s -> s.points.any { kotlin.math.abs(it) > Limits.MAX_COORD } }) fail("The result would be out of range.") }
 
 // ---------------------------------------------------------------- the catalog
 
@@ -257,7 +290,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         buildJsonObject { put("deleted", p.id) }
     },
     Tool("projects_export", "Export into the phone's Pictures/Muse (images) or Movies/Muse (video) folder. png/jpeg export a still (a video's first frame); mp4 encodes a video project in the background: poll projects_get_export_status. For a drawing, layerId exports one layer on transparency.", false,
-        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (video projects).", "png", "jpeg", "mp4"),
+        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (a video project, or a drawing's time-lapse).", "png", "jpeg", "mp4"),
             "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
             "layerId" to sStr("Drawing only: export just this layer."),
             "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()), required = listOf("projectId"))) { a ->
@@ -267,12 +300,18 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (a.has("timeMs") && (p !is VideoProject || format == "mp4")) fail("'timeMs' only applies to a still (png/jpeg) of a video project.")
         val base = p.name.replace(Regex("[^A-Za-z0-9 _-]"), "_")
         if (format == "mp4") {
-            val v = p as? VideoProject ?: fail("mp4 export needs a video project.")
-            if (v.clips.isEmpty()) fail("The video has no clips yet.")
+            when (p) {
+                is VideoProject -> if (p.clips.isEmpty()) fail("The video has no clips yet.")
+                is DrawingProject -> if (p.layers.all { it.strokes.isEmpty() }) fail("The drawing has no strokes to replay yet.")
+                else -> fail("mp4 export needs a video project, or a drawing (its time-lapse).")
+            }
             if (a.has("layerId") || a.has("maxSize")) fail("mp4 export takes no 'layerId' or 'maxSize'; it uses the project size.")
             if (muse.platform.videoExportStatus().state == "running") fail("Another video is being exported. Check projects_get_export_status.")
-            muse.platform.startVideoExport(v, "$base.mp4")
-            return@Tool buildJsonObject { put("started", true); put("durationMs", v.durationMs); put("note", "Poll projects_get_export_status until state is done or failed.") }
+            muse.platform.startVideoExport(p, if (p is DrawingProject) "$base-timelapse.mp4" else "$base.mp4")
+            return@Tool buildJsonObject {
+                put("started", true); put("durationMs", (p as? VideoProject)?.durationMs ?: timelapseMs(p as DrawingProject))
+                put("note", "Poll projects_get_export_status until state is done or failed.")
+            }
         }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
         if (lid != null && format == "jpeg") fail("A single layer is exported as PNG to keep its transparency.")
@@ -316,10 +355,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_add_layer", p, p.copy(layers = p.layers + l))
         buildJsonObject { put("layerId", l.id) }
     },
-    Tool("drawing_update_layer", "Change a drawing layer's name, visibility, opacity, blend mode or clipping.", false,
+    Tool("drawing_update_layer", "Change a drawing layer's name, visibility, opacity, blend mode, clipping or filters (brightness, contrast, saturation, hue, blur).", false,
         objectSchema(projectId, layerId, "name" to sStr("New name."), "visible" to sBool("Show or hide."), opacity,
             "blend" to sEnum("How the layer mixes with the layers under it.", *BLENDS.toTypedArray()),
             "clip" to sBool("Clipping mask: paint only where the nearest non-clipped layer below has paint."),
+            *adjustProps, "blur" to sNum("Blur the layer by this radius in px, 0 = sharp.", 0, 200),
             required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
@@ -329,6 +369,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             opacity = a.opt("opacity") { float(it, 0f, 1f) } ?: l.opacity,
             blend = a.opt("blend") { choice(it, BLENDS) } ?: l.blend,
             clip = a.opt("clip") { bool(it) } ?: l.clip,
+            adjust = if (ADJUST_KEYS.any { a.has(it) }) a.adjust(l.adjust) else l.adjust,
+            blur = a.opt("blur") { float(it, 0f, 200f) } ?: l.blur,
         )
         muse.commit(this, "drawing_update_layer", p, p.withLayer(n))
         buildJsonObject { put("layerId", n.id) }
@@ -367,11 +409,59 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val low = p.layers[i - 1]
         val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
         val png = muse.platform.render(both, max(p.width, p.height))
-        // shortcut: the flattened picture is also listed in the Asset Library; hide it there if that becomes noise
-        val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock())
+        val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
         val merged = low.copy(opacity = 1f, strokes = emptyList(), image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)))
         buildJsonObject { put("layerId", merged.id) }
+    },
+    Tool("drawing_gradient", "Gradient tool: fade a colour to transparent across a whole drawing layer, from (x1, y1) to (x2, y2). Clip the layer to limit where it shows.", false,
+        objectSchema(projectId, layerId, "x1" to coord("Start x (full colour)."), "y1" to coord("Start y."), "x2" to coord("End x (transparent)."), "y2" to coord("End y."),
+            "color" to sColor("Colour, default black."), opacity, "shape" to sEnum("linear (default) or radial (start = centre, end = edge).", "linear", "radial"),
+            required = listOf("projectId", "layerId", "x1", "y1", "x2", "y2"))) { a ->
+        val p = drawing(a)
+        val l = p.layer(a.str("layerId"))
+        if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        val m = Limits.MAX_COORD
+        val pts = listOf(a.float("x1", -m, m), a.float("y1", -m, m), 1f, a.float("x2", -m, m), a.float("y2", -m, m), 1f)
+        val shape = a.opt("shape") { choice(it, listOf("linear", "radial")) } ?: "linear"
+        val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
+            brush = if (shape == "radial") "radial" else "gradient", at = muse.clock())
+        muse.commit(this, "drawing_gradient", p, p.withLayer(l.copy(strokes = l.strokes + s)))
+        buildJsonObject { put("strokeId", s.id) }
+    },
+    Tool("drawing_selection", "Lasso selection on a drawing layer: the strokes inside the lasso (cut at its edge) are moved/scaled/turned/mirrored, deleted, or cut to a new layer. A picture on the layer is not cut.", false,
+        objectSchema(projectId, layerId,
+            "lasso" to buildJsonObject {
+                put("type", "array"); put("description", "The lasso outline, [[x, y], ...], at least 3 points.")
+                putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
+            },
+            "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, or new_layer.", "move", "delete", "new_layer"),
+            *transformProps, required = listOf("projectId", "layerId", "lasso"))) { a ->
+        val p = drawing(a)
+        val l = p.layer(a.str("layerId"))
+        val poly = a.points("lasso").chunked(3).flatMap { it.take(2) }
+        if (poly.size < 6) fail("The lasso needs at least 3 points.")
+        val pieces = lassoSplit(l.strokes, poly, muse.newId)
+        val picked = pieces.filter { it.second }.map { it.first }
+        if (picked.isEmpty()) fail("Nothing on this layer is inside the lasso.")
+        val rest = pieces.filter { !it.second }.map { it.first }
+        val action = a.opt("action") { choice(it, listOf("move", "delete", "new_layer")) } ?: "move"
+        val next = when (action) {
+            "delete" -> p.withLayer(l.copy(strokes = rest))
+            "new_layer" -> {
+                checkLayerRoom(p.layers.size)
+                val i = p.layers.indexOf(l)
+                val n = DrawingLayer(muse.newId(), "${l.name} selection".take(100), strokes = picked)
+                p.copy(layers = p.layers.take(i) + l.copy(strokes = rest) + n + p.layers.drop(i + 1))
+            }
+            else -> {
+                val t = a.affine(DrawingLayer("", "", strokes = picked).bounds()!!)
+                p.withLayer(l.copy(strokes = pieces.map { (s, inside) -> if (inside) t.stroke(s) else s }).also { it.checkInRange() })
+            }
+        }
+        if (pieces.size > Limits.MAX_STROKES_PER_LAYER) fail("Cutting here would make too many strokes; add a new layer.")
+        muse.commit(this, "drawing_selection", p, next)
+        buildJsonObject { put("selected", picked.size); if (action == "new_layer") put("layerId", next.layers[p.layers.indexOf(l) + 1].id) }
     },
     Tool("drawing_fill", "Bucket fill: fill the area around (x, y) on a drawing layer with a colour. The area is bounded by what is already painted on that layer.", false,
         objectSchema(projectId, layerId, "x" to coord("Seed x."), "y" to coord("Seed y."), "color" to sColor("Fill colour, default black."), opacity,
@@ -381,7 +471,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val x = a.float("x", 0f, p.width.toFloat())
         val y = a.float("y", 0f, p.height.toFloat())
-        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill")
+        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill", at = muse.clock())
         muse.commit(this, "drawing_fill", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -403,7 +493,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, a.opt("erase") { bool(it) } ?: false,
-            a.opt("brush") { choice(it, BRUSHES) } ?: "round")
+            a.opt("brush") { choice(it, BRUSHES) } ?: "round", muse.clock())
         val added = if (a.opt("mirror") { bool(it) } == true) listOf(s, s.copy(id = muse.newId(), points = mirrored(s.points, p.width / 2f))) else listOf(s)
         if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
@@ -424,17 +514,12 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_create_shape", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
-    Tool("drawing_transform_layer", "Move and/or scale everything on a drawing layer (strokes and image). Scaling is around the layer's content centre unless pivotX/pivotY are given.", false,
-        objectSchema(projectId, layerId, "dx" to coord("Move right by this many px."), "dy" to coord("Move down by this many px."),
-            "scale" to sNum("Size factor, e.g. 0.5 or 2. Default 1.", 0.05, 20), "pivotX" to coord("Scale origin x."), "pivotY" to coord("Scale origin y."),
-            required = listOf("projectId", "layerId"))) { a ->
+    Tool("drawing_transform_layer", "Move, scale, turn and/or mirror everything on a drawing layer (strokes and image). Scale, turn and mirror go around the layer's content centre unless pivotX/pivotY are given.", false,
+        objectSchema(projectId, layerId, *transformProps, required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
-        val m = Limits.MAX_COORD
         val b = l.bounds() ?: fail("Layer '${l.id}' is empty; nothing to transform.")
-        val n = l.transformed(a.opt("dx") { float(it, -m, m) } ?: 0f, a.opt("dy") { float(it, -m, m) } ?: 0f, a.opt("scale") { float(it, 0.05f, 20f) } ?: 1f,
-            a.opt("pivotX") { float(it, -m, m) } ?: (b[0] + b[2]) / 2, a.opt("pivotY") { float(it, -m, m) } ?: (b[1] + b[3]) / 2)
-        if (n.strokes.any { s -> s.points.any { kotlin.math.abs(it) > m } }) fail("The result would be out of range.")
+        val n = l.transformed(a.affine(b)).also { it.checkInRange() }
         muse.commit(this, "drawing_transform_layer", p, p.withLayer(n))
         val nb = n.bounds()!!
         buildJsonObject { put("layerId", n.id); putJsonArray("bounds") { nb.forEach { add(it) } } }
@@ -787,15 +872,17 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
 
 // ---------------------------------------------------------------- video helpers
 
-private val ADJUST_KEYS = listOf("brightness", "contrast", "saturation")
+private val ADJUST_KEYS = listOf("brightness", "contrast", "saturation", "hue")
 private val adjustProps = arrayOf(
     "brightness" to sNum("-1..1, 0 = unchanged.", -1, 1), "contrast" to sNum("-1..1, 0 = unchanged.", -1, 1),
     "saturation" to sNum("-1..1, 0 = unchanged, -1 = black and white.", -1, 1),
+    "hue" to sNum("Turn every colour around the colour wheel by this many degrees, 0 = unchanged.", -180, 180),
 )
 /** [old] with the adjust values given in this call; null when everything is back to 0. */
 private fun Args.adjust(old: Adjust?): Adjust? {
     val o = old ?: Adjust()
-    val n = Adjust(opt("brightness") { float(it, -1f, 1f) } ?: o.brightness, opt("contrast") { float(it, -1f, 1f) } ?: o.contrast, opt("saturation") { float(it, -1f, 1f) } ?: o.saturation)
+    val n = Adjust(opt("brightness") { float(it, -1f, 1f) } ?: o.brightness, opt("contrast") { float(it, -1f, 1f) } ?: o.contrast,
+        opt("saturation") { float(it, -1f, 1f) } ?: o.saturation, opt("hue") { float(it, -180f, 180f) } ?: o.hue)
     return n.takeIf { it != Adjust() }
 }
 private fun Args.ms(k: String): Long = int(k, 0, Limits.MAX_VIDEO_MS.toInt()).toLong()

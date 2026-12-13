@@ -23,11 +23,31 @@
 | **Duplicate layer** | yes | yes | ➕ |
 | **Merge down** | yes | yes | ➕ (flattens to a picture) |
 | **Symmetry ruler** | yes | yes | ➕ left/right mirror |
-| Lasso selection, cut/copy selection | yes | yes | ⏭ needs a selection model |
-| Filters (blur, hue, etc.) on a drawing layer | yes | yes | ⏭ adjust exists in Studio only |
-| Rotate / flip layer, view rotate / flip | yes | yes | ⏭ |
-| Gradient tool, screentones | yes | yes | ⏭ |
+| Lasso selection (move, scale, turn, flip, delete, cut to new layer) | yes | yes | ➕ strokes are cut at the lasso edge |
+| Layer filters: hue, saturation, brightness, contrast, blur | yes | yes | ➕ |
+| Rotate / flip layer | yes | yes | ➕ |
+| Rotate view (two fingers) / flip view | yes | yes | ➕ |
+| Gradient tool (linear, radial) | yes | yes | ➕ colour to transparent; clip the layer to limit it |
+| Screentones | yes | yes | ⏭ niche (manga); import a tone PNG and clip it |
 | Perspective rulers, 3D models, comic frames | partly | yes | ⏭ out of scope for v1 |
 | Animation timeline (frame by frame) | yes | yes | ⏭ the video editor covers motion |
-| Custom brush import | yes | yes | ⏭ |
-| Time-lapse recording | yes | yes | ⏭ |
+| Custom brush import | yes | yes | ⏭ .abr/.sut formats are proprietary and engine-specific |
+| Time-lapse video | yes | yes | ➕ replayed from the strokes in paint order, MP4 to Movies/Muse |
+
+## Round 2 (with Gemini's ranking as advice)
+
+Gemini ranked these next: view rotate/flip, lasso, layer rotate/flip, filters, time-lapse, gradient. All six are done.
+It advised skipping 3D models, frame-by-frame animation, custom brush import, comic frames and screentones for a small team. Those remain ⏭.
+
+Limits from round 1, now fixed:
+- The symmetry (mirror) half shows live while painting.
+- A merged layer's picture is a hidden asset. It is kept in backups but not listed in the Library.
+- Clipping masks and blend modes no longer force a full redraw. The cache keeps, as rasters:
+  - what lies under the active layer's clip group;
+  - the group's layers around the active layer;
+  - runs of layers above: normal ones merged, each blended group on its own.
+
+Known limits:
+- A layer with filters or fills is redrawn in full on each new stroke.
+- Each time-lapse frame renders the drawing from scratch.
+- A lasso cuts strokes, not the picture placed on a layer.

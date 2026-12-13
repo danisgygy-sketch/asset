@@ -2,6 +2,9 @@ package app.muse.core
 
 val BRUSHES = listOf("round", "pencil", "marker", "airbrush")
 
+/** Stroke kinds that are not painted along their points (see [Stroke.brush]). */
+val AREA_BRUSHES = setOf("fill", "gradient", "radial")
+
 /**
  * Steadies a hand-drawn line: each point's x and y become the average of up to [window] neighbours on each side.
  * [points] holds [stride] values per point (x, y first); the other values and both ends stay as they are.
@@ -86,3 +89,73 @@ fun over(top: Int, bottom: Int): Int {
 
 /** [points] (stride 3) mirrored left-right about the vertical line x = [axis]. */
 fun mirrored(points: List<Float>, axis: Float) = points.mapIndexed { i, v -> if (i % 3 == 0) 2 * axis - v else v }
+
+/** Blurs [px] (ARGB, row-major) in place: two box passes each way, close to a gaussian of [radius]. Edges stay soft into transparency. */
+fun blur(px: IntArray, w: Int, h: Int, radius: Int) {
+    if (radius < 1) return
+    // premultiplied channels, so transparent pixels don't darken the edges
+    val ch = Array(4) { IntArray(w * h) }
+    for (i in px.indices) {
+        val a = px[i] ushr 24
+        ch[0][i] = a
+        for (c in 1..3) ch[c][i] = (px[i] ushr (24 - 8 * c) and 0xFF) * a / 255
+    }
+    val tmp = IntArray(w * h)
+    repeat(2) { ch.forEach { c -> boxPass(c, tmp, w, h, radius, true); boxPass(tmp, c, w, h, radius, false) } }
+    for (i in px.indices) {
+        val a = ch[0][i]
+        px[i] = if (a == 0) 0 else (a shl 24) or (1..3).fold(0) { acc, c -> acc or ((ch[c][i] * 255 / a).coerceAtMost(255) shl (24 - 8 * c)) }
+    }
+}
+
+private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val (n, lines) = if (horizontal) w to h else h to w
+    for (line in 0 until lines) {
+        fun at(k: Int) = if (horizontal) line * w + k.coerceIn(0, n - 1) else k.coerceIn(0, n - 1) * w + line
+        var sum = 0
+        for (k in -r..r) sum += src[at(k)]
+        for (k in 0 until n) {
+            dst[at(k)] = sum / (2 * r + 1)
+            sum += src[at(k + r + 1)] - src[at(k - r)]
+        }
+    }
+}
+
+/** Whether (x, y) is inside the polygon [poly] (flat x, y pairs), by the even-odd rule. */
+fun inside(x: Float, y: Float, poly: List<Float>): Boolean {
+    var hit = false
+    var j = poly.size - 2
+    for (i in poly.indices step 2) {
+        val (xi, yi, xj, yj) = listOf(poly[i], poly[i + 1], poly[j], poly[j + 1])
+        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit
+        j = i
+    }
+    return hit
+}
+
+/**
+ * Cuts [strokes] at the lasso [poly]: each stroke becomes runs of points inside or outside, in order, each paired with
+ * whether it is inside. A stroke wholly on one side is kept as it is (same object); fills and gradients go by their first point.
+ */
+fun lassoSplit(strokes: List<Stroke>, poly: List<Float>, newId: () -> String): List<Pair<Stroke, Boolean>> = strokes.flatMap { s ->
+    val pts = s.points.chunked(3)
+    if (s.brush in AREA_BRUSHES) return@flatMap listOf(s to inside(pts[0][0], pts[0][1], poly))
+    val flags = pts.map { inside(it[0], it[1], poly) }
+    if (flags.all { it == flags[0] }) return@flatMap listOf(s to flags[0])
+    val runs = mutableListOf<Pair<MutableList<List<Float>>, Boolean>>()
+    pts.forEachIndexed { i, p -> if (runs.isEmpty() || runs.last().second != flags[i]) runs += mutableListOf<List<Float>>() to flags[i]; runs.last().first += p }
+    runs.map { (r, f) -> s.copy(id = newId(), points = r.flatten()) to f }
+}
+
+/** Every stroke as (layer index, stroke index), in the order it was painted; older strokes without a time go by layer order. */
+fun DrawingProject.paintOrder(): List<Pair<Int, Int>> =
+    layers.flatMapIndexed { li, l -> l.strokes.indices.map { si -> Triple(li, si, l.strokes[si].at) } }.sortedBy { it.third }.map { it.first to it.second }
+
+/** The drawing as it looked after its first [count] strokes; pictures on layers are there from the start. */
+fun DrawingProject.upTo(count: Int): DrawingProject {
+    val keep = paintOrder().take(count).toSet()
+    return copy(layers = layers.mapIndexed { li, l -> l.copy(strokes = l.strokes.filterIndexed { si, _ -> (li to si) in keep }) })
+}
+
+/** Length of a drawing's time-lapse: 1/15 s per stroke, 3 to 30 seconds, plus a 2 s hold on the finished picture. */
+fun timelapseMs(p: DrawingProject): Long = (p.layers.sumOf { it.strokes.size } * 1000L / 15).coerceIn(3000, 30000) + 2000

@@ -38,7 +38,7 @@ class MuseApplication : Application() {
 val Context.museApp get() = applicationContext as MuseApplication
 
 class AndroidPlatform(private val context: Context, private val renderer: Renderer, private val exporter: VideoExporter) : Platform {
-    override fun startVideoExport(project: VideoProject, fileName: String) = exporter.start(project, fileName)
+    override fun startVideoExport(project: Project, fileName: String) = exporter.start(project, fileName)
     override fun videoExportStatus() = exporter.status.value
 
     override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = renderer.encode(project, maxSize, layerId, format, timeMs)

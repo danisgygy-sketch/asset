@@ -27,7 +27,7 @@ fun Muse.exportBundle(out: OutputStream) {
         fun put(name: String, write: (OutputStream) -> Unit) { z.putNextEntry(ZipEntry(name)); write(z); z.closeEntry() }
         put("muse-bundle.json") { it.write("""{"format":${Bundle.FORMAT}}""".toByteArray()) }
         projectList().forEach { p -> put("projects/${p.id}.json") { it.write(museJson.encodeToString(Project.serializer(), p).toByteArray()) } }
-        val list = assets.list().filter { assets.file(it).exists() }
+        val list = assets.list(all = true).filter { assets.file(it).exists() }
         put("assets/index.json") { it.write(museJson.encodeToString(ListSerializer(Asset.serializer()), list).toByteArray()) }
         list.forEach { a -> put("assets/${a.fileName}") { o -> assets.file(a).inputStream().use { it.copyTo(o) } } }
     }
@@ -73,7 +73,7 @@ fun Muse.importBundle(input: InputStream, scratch: File): ImportResult {
 
         // everything checked: now change the library
         val added = index.filter { assets.get(it.id) == null }.onEach { a ->
-            assets.add(a.id, a.name, a.mimeType, a.width, a.height, a.sourceProjectId, a.createdAt, a.durationMs) { o -> File(tmp, "assets/${a.fileName}").inputStream().use { it.copyTo(o) } }
+            assets.add(a.id, a.name, a.mimeType, a.width, a.height, a.sourceProjectId, a.createdAt, a.durationMs, a.hidden) { o -> File(tmp, "assets/${a.fileName}").inputStream().use { it.copyTo(o) } }
         }
         val renamed = addImported(projects)
         return ImportResult(projects.size, added.size, renamed)

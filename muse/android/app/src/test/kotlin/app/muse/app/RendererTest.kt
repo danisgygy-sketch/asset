@@ -148,7 +148,7 @@ class RendererTest {
         withB { it.copy(visible = true) }; cache.render(p, "b")
         val live = stroke(50f, "#FF000000", erase = true)
         val shown = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
-        cache.drawLive(android.graphics.Canvas(shown), 100, 100, live)
+        cache.drawLive(android.graphics.Canvas(shown), 100, 100, listOf(live))
         withB { it.copy(strokes = it.strokes + live) }; check("live erase", shown)
     }
 
@@ -214,6 +214,50 @@ class RendererTest {
         // the cache draws the same picture when a clipped layer is the one being painted
         val cached = DrawingCache(r, 100).render(p, "b")
         assertEquals(b.getPixel(5, 50), cached.getPixel(5, 50)); assertEquals(b.getPixel(50, 50), cached.getPixel(50, 50))
+    }
+
+    @Test fun cacheMatchesAFullRenderWithClipsAndBlendsForEveryActiveLayer() {
+        fun line(id: String, y: Float, c: String) = Stroke(id, listOf(0f, y, 1f, 100f, y, 1f), c, 30f)
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(
+            DrawingLayer("a", "a", strokes = listOf(line("1", 30f, "#FF0000FF"))),
+            DrawingLayer("b", "b", clip = true, opacity = 0.5f, strokes = listOf(Stroke("2", listOf(50f, 0f, 1f, 50f, 100f, 1f), "#FFFF0000", 30f))),
+            DrawingLayer("c", "c", blend = "multiply", strokes = listOf(line("3", 40f, "#FF808080"))),
+            DrawingLayer("d", "d", clip = true, strokes = listOf(Stroke("4", listOf(10f, 0f, 1f, 10f, 100f, 1f), "#FF00FF00", 10f))),
+            DrawingLayer("e", "e", strokes = listOf(line("5", 80f, "#FF000000")), adjust = Adjust(hue = 180f), blur = 2f),
+        ))
+        val want = r.bitmap(p, 100)
+        p.layers.forEach { l ->
+            val got = DrawingCache(r, 100).render(p, l.id)
+            for (x in 0 until 100 step 5) for (y in 0 until 100 step 5) {
+                val (g, w) = got.getPixel(x, y) to want.getPixel(x, y)
+                for (sh in listOf(0, 8, 16)) assertEquals("active ${l.id} at $x,$y", (w ushr sh and 0xFF).toDouble(), (g ushr sh and 0xFF).toDouble(), 3.0)
+            }
+        }
+        // a live stroke and its mirror both show on the clipped layer, inside the base only
+        val cache = DrawingCache(r, 100).also { it.render(p, "b") }
+        val shown = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        val live = Stroke("live", listOf(5f, 18f, 1f, 20f, 18f, 1f), "#FF00FFFF", 6f)
+        cache.drawLive(android.graphics.Canvas(shown), 100, 100, listOf(live, live.copy(points = mirrored(live.points, 50f))))
+        assertTrue(Color.green(shown.getPixel(12, 18)) > 100 && Color.green(shown.getPixel(88, 18)) > 100)
+        assertEquals(0xFFFFFF, shown.rgb(12, 60)) // outside the base: clipped away
+    }
+
+    @Test fun gradientsFiltersAndTurnedImages() {
+        val g = r.bitmap(DrawingProject("d", "D", 100, 10, "#FFFFFFFF", listOf(DrawingLayer("a", "a", strokes = listOf(
+            Stroke("g", listOf(0f, 5f, 1f, 100f, 5f, 1f), "#FF000000", 1f, brush = "gradient"))))), 100)
+        assertTrue(Color.red(g.getPixel(2, 5)) < 20 && Color.red(g.getPixel(97, 5)) > 235 && Color.red(g.getPixel(50, 5)) in 100..160)
+
+        val red = DrawingLayer("a", "a", strokes = listOf(Stroke("s", listOf(0f, 50f, 1f, 100f, 50f, 1f), "#FFFF0000", 20f)))
+        val turned = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(red.copy(adjust = Adjust(hue = 120f)))), 100)
+        assertTrue(Color.green(turned.getPixel(50, 50)) > Color.red(turned.getPixel(50, 50))) // red turned towards green
+        val soft = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(red.copy(blur = 8f))), 100)
+        assertTrue(Color.green(soft.getPixel(50, 63)) < 255 && Color.green(soft.getPixel(50, 63)) > 0) // spreads past the edge
+
+        val src = Bitmap.createBitmap(2, 1, Bitmap.Config.ARGB_8888).apply { setPixel(0, 0, Color.RED); setPixel(1, 0, Color.BLUE) }
+        val bytes = java.io.ByteArrayOutputStream().also { src.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val a = assets.add("lr", "lr", bytes, "image/png", 2, 1, null, 0)
+        val flipped = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("i", "i", image = PlacedImage(a.id, 0f, 0f, 100f, 100f, flip = true)))), 100)
+        assertEquals(0x0000FF, flipped.rgb(10, 50)); assertEquals(0xFF0000, flipped.rgb(90, 50))
     }
 
     @Test fun eachBrushHasItsOwnLook() {

@@ -8,6 +8,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.PathEffect
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.horizontalScroll
@@ -49,7 +54,10 @@ import androidx.compose.ui.unit.dp
 import app.muse.app.DrawingCache
 import app.muse.app.Renderer
 import app.muse.app.museApp
+import app.muse.core.Adjust
 import app.muse.core.BLENDS
+import app.muse.core.lassoSplit
+import app.muse.core.mirrored
 import app.muse.core.DrawingProject
 import app.muse.core.Ruler
 import app.muse.core.Stroke as MuseStroke
@@ -88,20 +96,39 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var moving by remember { mutableStateOf(false) }
     var ruler by remember { mutableStateOf<Ruler?>(null) }
     var mirror by remember { mutableStateOf(false) }
-    var special by remember { mutableStateOf<String?>(null) } // "fill" or "pick": a tap, not a stroke
+    var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient" or "lasso": not a brush stroke
+    var radial by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<List<Float>?>(null) } // the lasso outline, x, y pairs in document units
+    var view by remember(id) { mutableStateOf(View()) }
     var panel by remember { mutableStateOf<String?>(null) } // "brush" while its options are open
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
+    val export by app.exporter.status.collectAsState()
+    LaunchedEffect(export.state) {
+        if (export.projectId != id) return@LaunchedEffect
+        if (export.state == "done") ctx.toast("Time-lapse saved to ${export.savedTo}")
+        if (export.state == "failed") ctx.toast("Time-lapse failed: ${export.error}")
+    }
     val cache = remember(id) { DrawingCache(app.renderer, 2048) }
     val rendered = remember(project, layerId) { cache.render(project, layerId) }
     val bitmap = remember(rendered) { rendered.asImageBitmap() }
-    // in Move mode the active layer is drawn separately so it can follow the finger before the change is committed
-    val split = remember(project, layerId, moving) { if (moving) splitAt(app.renderer, project, layerId) else null }
+    if (selection != null && special != "lasso") selection = null
+    // in Move mode the active layer (or the selection) is drawn separately so it can follow the finger before the change is committed
+    val split = remember(project, layerId, moving, selection) {
+        selection?.let { splitAt(app.renderer, project, layerId, it) } ?: if (moving) splitAt(app.renderer, project, layerId) else null
+    }
+    fun select(action: String, vararg extra: Pair<String, Any?>) = selection?.let { poly ->
+        val lasso = JsonArray(poly.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) })
+        val b = poly.chunked(2).let { pts -> floatArrayOf(pts.minOf { it[0] }, pts.minOf { it[1] }, pts.maxOf { it[0] }, pts.maxOf { it[1] }) }
+        val (px, py) = (b[0] + b[2]) / 2 to (b[1] + b[3]) / 2
+        ctx.run("drawing_selection", "projectId" to id, "layerId" to layerId, "lasso" to lasso, "action" to action, "pivotX" to px, "pivotY" to py, *extra)
+            ?.also { r -> r.jsonObject["layerId"]?.let { layerId = it.jsonPrimitive.content } }
+    }
     fun shape(pts: List<Float>) = smooth(pts, 3, steady).let { s -> ruler?.let { snap(s, 3, it) } ?: s }
     fun tool(e: Boolean, m: Boolean, opens: String?) {
         panel = if (erase == e && moving == m && special == null && panel == null) opens else null
-        erase = e; moving = m; special = null
+        erase = e; moving = m; special = null; selection = null
     }
 
     Scaffold(
@@ -113,9 +140,15 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 actions = {
                     IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
                     IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
+                    IconButton({ view = view.copy(flipped = !view.flipped) }) { Icon(MuseIcons.FlipHorizontal, if (view.flipped) "Unflip view" else "Flip view") }
+                    if (view != View()) IconButton({ view = View() }) { Icon(MuseIcons.ResetView, "Reset view") }
                     Box {
                         IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "More") }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Export time-lapse video") }, onClick = {
+                                menu = false
+                                ctx.run("projects_export", "projectId" to id, "format" to "mp4")?.let { ctx.toast("Making the time-lapse… it goes to Movies/Muse") }
+                            })
                             DropdownMenuItem(text = { Text("Send artwork to Asset Library") }, onClick = {
                                 menu = false
                                 ctx.run("drawing_publish_to_library", "projectId" to id)?.let { ctx.toast("Added to the Asset Library") }
@@ -148,6 +181,24 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             Text("Drag to move the layer", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                             AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1 / 1.1f) }, { Text("Smaller") })
                             AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "flipX" to true) }, { Text("Flip") })
+                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "rotation" to 90) }, { Text("Turn 90°") })
+                        }
+                        selection != null -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Drag to move", style = MaterialTheme.typography.labelMedium)
+                            AssistChip({ select("move", "flipX" to true)?.let { selection = selection!!.flippedX() } }, { Text("Flip") })
+                            AssistChip({ select("move", "rotation" to 90)?.let { selection = selection!!.turned90() } }, { Text("Turn 90°") })
+                            AssistChip({ select("move", "scale" to 1.1f)?.let { selection = selection!!.scaled(1.1f) } }, { Text("Bigger") })
+                            AssistChip({ select("move", "scale" to 1 / 1.1f)?.let { selection = selection!!.scaled(1 / 1.1f) } }, { Text("Smaller") })
+                            AssistChip({ select("new_layer")?.let { selection = null } }, { Text("To new layer") })
+                            AssistChip({ select("delete")?.let { selection = null } }, { Text("Delete") })
+                            TextButton({ selection = null }) { Text("Done") }
+                        }
+                        special == "lasso" -> Text("Draw around what you want to select", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        special == "gradient" -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Drag from the colour to clear", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            FilterChip(!radial, { radial = false }, { Text("Linear") })
+                            FilterChip(radial, { radial = true }, { Text("Radial") })
                         }
                         panel == "brush" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("round" to "Round", "pencil" to "Pencil", "marker" to "Marker", "airbrush" to "Airbrush").forEach { (b, label) ->
@@ -179,11 +230,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         Row(Modifier.padding(pad).fillMaxSize()) {
             // the tool rail, Ibis Paint style: one tap picks a tool, tapping the active brush opens its options
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight().width(56.dp)) {
-                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ToolButton(MuseIcons.Brush, "Brush", !erase && !moving && special == null) { tool(false, false, "brush") }
                     ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving && special == null) { tool(true, false, null) }
                     ToolButton(MuseIcons.PaintBucket, "Fill", special == "fill") { tool(false, false, null); special = "fill" }
+                    ToolButton(MuseIcons.Gradient, "Gradient", special == "gradient") { tool(false, false, null); special = "gradient" }
                     ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
+                    ToolButton(MuseIcons.Lasso, "Lasso", special == "lasso") { tool(false, false, null); special = "lasso" }
                     ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
                     ToolButton(when { mirror -> MuseIcons.FlipHorizontal; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
                         when { mirror -> "Ruler: mirror"; ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null || mirror) {
@@ -199,11 +252,26 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                DrawingCanvas(project, bitmap, split, cache, ruler, mirror, { ruler = it }, Modifier.fillMaxSize(),
-                    liveStroke = { pts -> MuseStroke("live", shape(pts), color, size, opacity, erase, special ?: brush) },
-                    onMoved = { d -> ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y) }) { pts ->
+                DrawingCanvas(project, bitmap, split, cache, ruler, mirror, { ruler = it }, view, { view = it }, Modifier.fillMaxSize(),
+                    outline = if (special == "lasso") selection ?: emptyList() else null,
+                    liveStrokes = { pts ->
+                        when (special) {
+                            "lasso", "pick", "fill" -> emptyList()
+                            "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
+                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush).let { s ->
+                                if (mirror) listOf(s, s.copy(points = mirrored(s.points, project.width / 2f))) else listOf(s)
+                            }
+                        }
+                    },
+                    onMoved = { d ->
+                        if (selection != null) select("move", "dx" to d.x, "dy" to d.y)?.let { selection = selection!!.mapIndexed { i, v -> v + if (i % 2 == 0) d.x else d.y } }
+                        else ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y)
+                    }) { pts ->
                     val (x, y) = pts[0].coerceIn(0f, project.width.toFloat()) to pts[1].coerceIn(0f, project.height.toFloat())
                     when (special) {
+                        "lasso" -> if (pts.size >= 9) selection = pts.chunked(3).flatMap { it.take(2) }
+                        "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
+                            "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear")
                         "fill" -> ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity)
                         "pick" -> {
                             val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
@@ -280,33 +348,66 @@ private fun splitAt(r: Renderer, p: DrawingProject, layerId: String): Split {
     )
 }
 
+/** Like [splitAt], with only what is inside [lasso] on the active layer lifted out. */
+private fun splitAt(r: Renderer, p: DrawingProject, layerId: String, lasso: List<Float>): Split {
+    val i = p.layers.indexOfFirst { it.id == layerId }
+    val l = p.layers[i]
+    val pieces = lassoSplit(l.strokes, lasso) { "" }
+    val lifted = l.copy(strokes = pieces.filter { it.second }.map { it.first }, image = null, visible = true)
+    return Split(
+        r.bitmap(p.copy(layers = p.layers.take(i) + l.copy(strokes = pieces.filter { !it.second }.map { it.first })), 2048).asImageBitmap(),
+        r.bitmap(p.copy(layers = listOf(lifted)), 2048, lifted.id).asImageBitmap(),
+        r.bitmap(p.copy(background = "#00000000", layers = p.layers.drop(i + 1)), 2048).asImageBitmap(),
+    )
+}
+
+/** How the canvas is shown: zoom, pan in screen px, turn in degrees and a left-right mirror. Painting is unaffected. */
+data class View(val zoom: Float = 1f, val pan: Offset = Offset.Zero, val angle: Float = 0f, val flipped: Boolean = false)
+
+// the lasso outline follows the selection; the pivot is its box centre, as in select()
+private fun List<Float>.pivot() = chunked(2).let { p -> ((p.minOf { it[0] } + p.maxOf { it[0] }) / 2) to ((p.minOf { it[1] } + p.maxOf { it[1] }) / 2) }
+private fun List<Float>.flippedX() = pivot().let { (px, _) -> mapIndexed { i, v -> if (i % 2 == 0) 2 * px - v else v } }
+private fun List<Float>.scaled(f: Float) = pivot().let { (px, py) -> mapIndexed { i, v -> if (i % 2 == 0) px + (v - px) * f else py + (v - py) * f } }
+private fun List<Float>.turned90() = pivot().let { (px, py) -> chunked(2).flatMap { (x, y) -> listOf(px - (y - py), py + (x - px)) } }
+
 private val RULER_COLOR = Color(0xFF00B0FF)
 
 /**
- * One finger or stylus paints (or, with [split], drags the active layer); two fingers pan and zoom.
+ * One finger or stylus paints (or, with [split], drags the active layer or selection); two fingers pan, zoom and turn the view.
  * A touch that starts on a ruler handle moves the ruler instead. Strokes and moves are committed when the finger lifts.
+ * With [outline] set (the lasso tool), the finger draws a selection outline instead of paint.
  */
 @Composable
 private fun DrawingCanvas(
-    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, mirror: Boolean, onRuler: (Ruler) -> Unit, modifier: Modifier,
-    liveStroke: (List<Float>) -> MuseStroke, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
+    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, mirror: Boolean, onRuler: (Ruler) -> Unit,
+    view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?,
+    liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
     val currentSplit by rememberUpdatedState(split)
     val currentRuler by rememberUpdatedState(ruler)
     val rulerMoved by rememberUpdatedState(onRuler)
     val moveDone by rememberUpdatedState(onMoved)
-    var zoom by remember(project.id) { mutableFloatStateOf(1f) }
-    var pan by remember(project.id) { mutableStateOf(Offset.Zero) }
+    val currentView by rememberUpdatedState(view)
+    val viewChanged by rememberUpdatedState(onView)
     val live = remember { mutableStateListOf<Float>() } // x, y, pressure in document units
     var box by remember { mutableStateOf(IntSize.Zero) }
 
     val fit = if (box.width == 0) 1f else min(box.width.toFloat() / project.width, box.height.toFloat() / project.height) * 0.92f
-    val scale = fit * zoom
-    val origin = Offset((box.width - project.width * scale) / 2, (box.height - project.height * scale) / 2) + pan
-    val toDoc by rememberUpdatedState { p: Offset -> (p - origin) / scale }
+    val scale = fit * view.zoom
+    val centre = Offset(box.width / 2f, box.height / 2f) + view.pan
+    val docCentre = Offset(project.width / 2f, project.height / 2f)
+    // screen = centre + turn(mirror(doc - docCentre) * scale), so a screen step maps back by undoing each part in reverse
+    val toDocStep by rememberUpdatedState { d: Offset ->
+        val r = Math.toRadians(-view.angle.toDouble())
+        val (c, sn) = kotlin.math.cos(r).toFloat() to kotlin.math.sin(r).toFloat()
+        val u = Offset(d.x * c - d.y * sn, d.x * sn + d.y * c) / scale
+        if (view.flipped) Offset(-u.x, u.y) else u
+    }
+    val toDoc by rememberUpdatedState { p: Offset -> docCentre + toDocStep(p - centre) }
     val docScale by rememberUpdatedState(scale)
     val strokeDone by rememberUpdatedState(onStroke)
+    val lassoing by rememberUpdatedState(outline != null && currentSplit == null)
 
     Canvas(
         modifier
@@ -319,7 +420,7 @@ private fun DrawingCanvas(
                     val start = toDoc(down.position)
                     val reach = 32.dp.toPx() / docScale
                     // 0: first handle (a straight ruler's end, a round ruler's centre), 1: second handle
-                    val grab = currentRuler?.let { r ->
+                    val grab = if (lassoing) null else currentRuler?.let { r ->
                         listOf(r.x1 to r.y1, r.x2 to r.y2).indexOfFirst { (x, y) -> hypot(start.x - x, start.y - y) <= reach }.takeIf { it >= 0 }
                     }
                     val pts = ArrayList<Float>()
@@ -340,20 +441,20 @@ private fun DrawingCanvas(
                         if (pressed.isEmpty()) break
                         if (pressed.size > 1) {
                             if (!transforming) { transforming = true; live.clear() }
-                            zoom = (zoom * ev.calculateZoom()).coerceIn(0.2f, 20f)
-                            pan += ev.calculatePan()
+                            val v = currentView
+                            viewChanged(v.copy(zoom = (v.zoom * ev.calculateZoom()).coerceIn(0.2f, 20f), pan = v.pan + ev.calculatePan(), angle = (v.angle + ev.calculateRotation()) % 360f))
                             ev.changes.forEach { it.consume() }
                         } else if (!transforming) {
                             val c = pressed[0]
                             val r = currentRuler
                             if (grab != null && r != null) {
-                                val d = (c.position - last) / docScale; last = c.position
+                                val d = toDocStep(c.position - last); last = c.position
                                 rulerMoved(when {
                                     grab == 1 -> r.copy(x2 = r.x2 + d.x, y2 = r.y2 + d.y)
                                     r.circle -> r.copy(x1 = r.x1 + d.x, y1 = r.y1 + d.y, x2 = r.x2 + d.x, y2 = r.y2 + d.y)
                                     else -> r.copy(x1 = r.x1 + d.x, y1 = r.y1 + d.y)
                                 })
-                            } else if (moveMode) { moveBy += (c.position - last) / docScale; last = c.position }
+                            } else if (moveMode) { moveBy += toDocStep(c.position - last); last = c.position }
                             else if (c.positionChanged()) add(c.position, c.pressure, c.type)
                             c.consume()
                         }
@@ -366,8 +467,14 @@ private fun DrawingCanvas(
                 }
             }
     ) {
-        withTransform({ translate(origin.x, origin.y); scale(scale, scale, pivot = Offset.Zero) }) {
+        withTransform({
+            translate(centre.x, centre.y)
+            rotate(view.angle, pivot = Offset.Zero)
+            scale(if (view.flipped) -scale else scale, scale, pivot = Offset.Zero)
+            translate(-docCentre.x, -docCentre.y)
+        }) {
             val dst = IntSize(project.width, project.height)
+            val line = 2.dp.toPx() / scale
             when {
                 split != null -> {
                     drawImage(split.below, dstSize = dst, filterQuality = FilterQuality.Medium)
@@ -375,13 +482,21 @@ private fun DrawingCanvas(
                     drawImage(split.above, dstSize = dst, filterQuality = FilterQuality.Medium)
                 }
                 // the stroke in progress is painted by the real renderer, so the brush and the eraser look as they will
-                live.isNotEmpty() -> drawIntoCanvas { cache.drawLive(it.nativeCanvas, project.width, project.height, liveStroke(live.toList())) }
+                live.isNotEmpty() && !lassoing -> drawIntoCanvas { cache.drawLive(it.nativeCanvas, project.width, project.height, liveStrokes(live.toList())) }
                 else -> drawImage(bitmap, dstSize = dst, filterQuality = FilterQuality.Medium)
             }
-            // shortcut: the mirrored half appears when the finger lifts, not while painting
-            if (mirror) drawLine(RULER_COLOR, Offset(project.width / 2f, 0f), Offset(project.width / 2f, project.height.toFloat()), 2.dp.toPx() / scale, alpha = 0.8f)
+            // the lasso being drawn, or the selection (following a drag)
+            val path = if (lassoing && live.isNotEmpty()) live.chunked(3).map { Offset(it[0], it[1]) }
+                else outline.orEmpty().chunked(2).map { Offset(it[0], it[1]) + moveBy }
+            if (path.size > 1) {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(line * 4, line * 3))
+                (path + path.first()).zipWithNext { a, b ->
+                    drawLine(Color.White, a, b, line * 1.5f)
+                    drawLine(Color.Black, a, b, line, pathEffect = dash)
+                }
+            }
+            if (mirror) drawLine(RULER_COLOR, Offset(project.width / 2f, 0f), Offset(project.width / 2f, project.height.toFloat()), line, alpha = 0.8f)
             ruler?.let { r ->
-                val line = 2.dp.toPx() / scale
                 val handle = 10.dp.toPx() / scale
                 val a = Offset(r.x1, r.y1); val b = Offset(r.x2, r.y2)
                 if (r.circle) drawCircle(RULER_COLOR, (b - a).getDistance(), a, alpha = 0.8f, style = Stroke(line))
@@ -462,6 +577,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                         onValueChangeFinished = { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "opacity" to op) })
                 }
                 val below = project.layers.indexOf(l) > 0
+                var filters by remember { mutableStateOf(false) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssistChip({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "blend" to BLENDS.next(l.blend)) },
                         { Text("Blend: ${l.blend.replaceFirstChar { it.uppercase() }}") })
@@ -470,9 +586,29 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                         { Text("Duplicate") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
                     AssistChip({ ctx.run("drawing_merge_down", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
                         { Text("Merge down") }, enabled = below, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
+                    FilterChip(filters, { filters = !filters }, { Text("Filters") }, leadingIcon = { Icon(MuseIcons.Tune, null, Modifier.size(18.dp)) })
                     TextButton(onClick = { ctx.run("drawing_clear_layer", "projectId" to id, "layerId" to l.id) }) { Text("Clear this layer") }
+                }
+                if (filters) {
+                    val a = l.adjust ?: Adjust()
+                    fun set(k: String, v: Float) { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, k to v) }
+                    FilterSlider("Hue", a.hue, -180f..180f, "${a.hue.roundToInt()}°") { set("hue", it) }
+                    FilterSlider("Saturation", a.saturation, -1f..1f, "${(a.saturation * 100).roundToInt()}") { set("saturation", it) }
+                    FilterSlider("Brightness", a.brightness, -1f..1f, "${(a.brightness * 100).roundToInt()}") { set("brightness", it) }
+                    FilterSlider("Contrast", a.contrast, -1f..1f, "${(a.contrast * 100).roundToInt()}") { set("contrast", it) }
+                    FilterSlider("Blur", l.blur, 0f..50f, "${l.blur.roundToInt()} px") { set("blur", it) }
                 }
             }
         }
+    }
+}
+
+/** A filter slider that commits once the finger lifts, so one drag is one undo step. */
+@Composable
+private fun FilterSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onDone: (Float) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$label $shown", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(148.dp))
+        Slider(v, { v = it }, valueRange = range, modifier = Modifier.weight(1f).semantics { contentDescription = label }, onValueChangeFinished = { onDone(v) })
     }
 }
