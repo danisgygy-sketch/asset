@@ -135,7 +135,7 @@ fun AgentScreen(back: () -> Unit) {
                     }
                 }
             }
-            if (log.isEmpty()) item { EmptyHint(MuseIcons.Sparkle) }
+            if (log.isEmpty()) item { EmptyHint(MuseIcons.Sparkle, "meditating", "What the AI does will be listed here.") }
             items(log, key = { it.seq }) { e ->
                 ListItem(
                     headlineContent = { Text((if (e.ok) "" else "✗ ") + e.tool) },

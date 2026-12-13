@@ -582,10 +582,10 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     // ------------------------------------------------ assets
     Tool("assets_search", "Find assets (imported images, published artwork, and the app's sticker, comic and background packs) by name and type. Pack files appear once the app has opened them (the AI server opens them when it starts).", true,
         objectSchema("query" to sStr("Text to match in the name; empty lists all."), "type" to sEnum("Asset type.", "image", "video", "audio", "font"),
-            "pack" to sEnum("Only this pack: stickers (emoji), comic (speed lines, bursts, screentones, panel frames), backgrounds (paper, marble, wood...), or mine (the user's own files).", "stickers", "comic", "backgrounds", "mine"))) { a ->
+            "pack" to sEnum("Only this pack: stickers (emoji), comic (speed lines, bursts, screentones, panel frames), backgrounds (paper, marble, wood...), doodles (hand-drawn people), or mine (the user's own files).", "stickers", "comic", "backgrounds", "doodles", "mine"))) { a ->
         val q = a.opt("query") { str(it) }?.lowercase().orEmpty()
         val type = a.opt("type") { choice(it, listOf("image", "video", "audio", "font")) }
-        val pack = a.opt("pack") { choice(it, listOf("stickers", "comic", "backgrounds", "mine")) }
+        val pack = a.opt("pack") { choice(it, listOf("stickers", "comic", "backgrounds", "doodles", "mine")) }
         buildJsonArray {
             muse.assets.list().filter { q in it.name.lowercase() && (type == null || it.type == type) && (pack == null || it.pack == pack.takeIf { p -> p != "mine" }) }
                 .forEach { add(museJson.encodeToJsonElement(Asset.serializer(), it)) }

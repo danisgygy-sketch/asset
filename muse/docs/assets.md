@@ -86,5 +86,6 @@ These are seamless grey tiles, 512 px each. Light parts take paint.
 | `stickers` | 429 emoji, 256 px PNG | [Twemoji](https://github.com/jdecked/twemoji) 15, rendered from SVG | CC-BY 4.0: credit shown in Settings → Credits & licences; licence text in `library/LICENSE-TWEMOJI.txt` |
 | `comic` | 25 marks: focus/speed lines, bursts, anger vein, sweat drops, blush, gloom, glints, !/?, screentones, panel frames | Made for Muse (drawn by a script, then shipped as files) | Muse's own |
 | `backgrounds` | 31 colour surfaces, 1024 px JPEG: paper, kraft, marble, onyx, travertine, wood, parquet, concrete, plaster, linen, canvas, felt, velvet, leather, cardboard | [ambientCG](https://ambientcg.com) colour maps | CC0 1.0 |
+| `doodles` | 28 hand-drawn people, 640 px transparent PNG (also used on Home's empty screens) | [Open Doodles](https://www.opendoodles.com) by Pablo Stanley, rendered from SVG | CC0 1.0 |
 
 The credits and licence texts are in the app under Settings → **Credits & licences** (`assets/licenses/CREDITS.txt`, together with the fonts' and Twemoji's licences).

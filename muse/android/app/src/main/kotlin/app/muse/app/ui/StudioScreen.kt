@@ -581,7 +581,7 @@ fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, o
     }
 }
 
-private val PICKER_PACKS = listOf("Mine" to null, "Stickers" to "stickers", "Comic" to "comic", "Backgrounds" to "backgrounds")
+private val PICKER_PACKS = listOf("Mine" to null, "Stickers" to "stickers", "Comic" to "comic", "Backgrounds" to "backgrounds", "Doodles" to "doodles")
 
 /** 83500 → "1:23.5" */
 fun formatMs(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)

@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.muse.app.Screen
@@ -290,6 +291,7 @@ private fun HomeTab(
                 Icon(MuseIcons.ChevronRight, null, tint = colors.onSurfaceVariant)
             }
         }
+        if (projects.isEmpty()) item { EmptyHint(MuseIcons.Folder, "reading", "Your first project will show up here.") }
         if (projects.isNotEmpty()) {
             item { SectionHeader("Recent", "See all") { seeAll(1) } }
             item {
@@ -345,7 +347,7 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
                 FILTERS.forEach { f -> Pill(filter == f, f) { filter = f } }
             }
         }
-        if (shown.isEmpty()) item { EmptyHint(MuseIcons.Folder) }
+        if (shown.isEmpty()) item { EmptyHint(MuseIcons.Folder, "plant", "No projects here yet.") }
         items(shown, key = { it.id }) { p ->
             Card(onClick = { open(p) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -364,7 +366,7 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
 }
 
 private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio", "Exported" to "exported",
-    "Stickers" to "pack:stickers", "Comic" to "pack:comic", "Backgrounds" to "pack:backgrounds")
+    "Stickers" to "pack:stickers", "Comic" to "pack:comic", "Backgrounds" to "pack:backgrounds", "Doodles" to "pack:doodles")
 
 @Composable
 private fun LibraryTab(modifier: Modifier, tick: Long, query: String = "") {
@@ -396,7 +398,7 @@ private fun LibraryTab(modifier: Modifier, tick: Long, query: String = "") {
             }
         }
         gridItems(exported, key = { "x" + it.id }) { ExportTile(it) }
-        if (filter == "exported" && exported.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyHint(MuseIcons.Download) }
+        if (filter == "exported" && exported.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyHint(MuseIcons.Download, "unboxing", "Things you export show up here.") }
         gridItems(assets, key = { it.id }) { AssetTile(it) }
     }
 }
@@ -419,10 +421,19 @@ internal fun CreditsSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** An empty list: one faint icon instead of a paragraph. */
+/** An empty list: a doodle from the shipped pack and one short line, or a faint icon if the file is missing. */
 @Composable
-internal fun EmptyHint(icon: ImageVector) = Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-    Icon(icon, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.outlineVariant)
+internal fun EmptyHint(icon: ImageVector, art: String? = null, text: String? = null) {
+    val ctx = LocalContext.current
+    // Small (<100 KB) file, decoded once on first show.
+    val img = remember(art) { art?.let { a -> runCatching { ctx.assets.open("library/doodles/$a.png").use { android.graphics.BitmapFactory.decodeStream(it).asImageBitmap() } }.getOrNull() } }
+    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The doodles are black ink, so they sit on a light card in dark mode too.
+        if (img != null) Box(Modifier.size(200.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFFF7F4F2)).padding(20.dp)) {
+            Image(img, null, Modifier.fillMaxSize())
+        } else Icon(icon, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.outlineVariant)
+        if (text != null) Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp, start = 24.dp, end = 24.dp))
+    }
 }
 
 /** A saved export: its gallery thumbnail, read off the main thread; tap opens it in the gallery or player. */

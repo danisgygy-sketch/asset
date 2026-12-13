@@ -4363,5 +4363,257 @@
 "mimeType": "image/jpeg",
 "width": 1024,
 "height": 1024
+},
+{
+"id": "pack-doodle-ballet",
+"name": "Ballet",
+"pack": "doodles",
+"path": "library/doodles/ballet.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 558
+},
+{
+"id": "pack-doodle-chilling",
+"name": "Chilling",
+"pack": "doodles",
+"path": "library/doodles/chilling.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 407
+},
+{
+"id": "pack-doodle-clumsy",
+"name": "Clumsy",
+"pack": "doodles",
+"path": "library/doodles/clumsy.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 508
+},
+{
+"id": "pack-doodle-dancing",
+"name": "Dancing",
+"pack": "doodles",
+"path": "library/doodles/dancing.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 540
+},
+{
+"id": "pack-doodle-dog-jump",
+"name": "Dog jump",
+"pack": "doodles",
+"path": "library/doodles/dog-jump.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 516
+},
+{
+"id": "pack-doodle-float",
+"name": "Float",
+"pack": "doodles",
+"path": "library/doodles/float.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 456
+},
+{
+"id": "pack-doodle-groovy",
+"name": "Groovy",
+"pack": "doodles",
+"path": "library/doodles/groovy.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 523
+},
+{
+"id": "pack-doodle-ice-cream",
+"name": "Ice cream",
+"pack": "doodles",
+"path": "library/doodles/ice-cream.png",
+"mimeType": "image/png",
+"width": 562,
+"height": 640
+},
+{
+"id": "pack-doodle-jumping",
+"name": "Jumping",
+"pack": "doodles",
+"path": "library/doodles/jumping.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 518
+},
+{
+"id": "pack-doodle-laying",
+"name": "Laying",
+"pack": "doodles",
+"path": "library/doodles/laying.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 339
+},
+{
+"id": "pack-doodle-loving",
+"name": "Loving",
+"pack": "doodles",
+"path": "library/doodles/loving.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 457
+},
+{
+"id": "pack-doodle-meditating",
+"name": "Meditating",
+"pack": "doodles",
+"path": "library/doodles/meditating.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 492
+},
+{
+"id": "pack-doodle-moshing",
+"name": "Moshing",
+"pack": "doodles",
+"path": "library/doodles/moshing.png",
+"mimeType": "image/png",
+"width": 552,
+"height": 640
+},
+{
+"id": "pack-doodle-petting",
+"name": "Petting",
+"pack": "doodles",
+"path": "library/doodles/petting.png",
+"mimeType": "image/png",
+"width": 634,
+"height": 640
+},
+{
+"id": "pack-doodle-plant",
+"name": "Plant",
+"pack": "doodles",
+"path": "library/doodles/plant.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 599
+},
+{
+"id": "pack-doodle-reading-side",
+"name": "Reading side",
+"pack": "doodles",
+"path": "library/doodles/reading-side.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 396
+},
+{
+"id": "pack-doodle-reading",
+"name": "Reading",
+"pack": "doodles",
+"path": "library/doodles/reading.png",
+"mimeType": "image/png",
+"width": 553,
+"height": 640
+},
+{
+"id": "pack-doodle-roller-skating",
+"name": "Roller skating",
+"pack": "doodles",
+"path": "library/doodles/roller-skating.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 479
+},
+{
+"id": "pack-doodle-rolling",
+"name": "Rolling",
+"pack": "doodles",
+"path": "library/doodles/rolling.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 498
+},
+{
+"id": "pack-doodle-running",
+"name": "Running",
+"pack": "doodles",
+"path": "library/doodles/running.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 423
+},
+{
+"id": "pack-doodle-selfie",
+"name": "Selfie",
+"pack": "doodles",
+"path": "library/doodles/selfie.png",
+"mimeType": "image/png",
+"width": 449,
+"height": 640
+},
+{
+"id": "pack-doodle-sitting-reading",
+"name": "Sitting reading",
+"pack": "doodles",
+"path": "library/doodles/sitting-reading.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 507
+},
+{
+"id": "pack-doodle-sitting",
+"name": "Sitting",
+"pack": "doodles",
+"path": "library/doodles/sitting.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 591
+},
+{
+"id": "pack-doodle-sleek",
+"name": "Sleek",
+"pack": "doodles",
+"path": "library/doodles/sleek.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 490
+},
+{
+"id": "pack-doodle-strolling",
+"name": "Strolling",
+"pack": "doodles",
+"path": "library/doodles/strolling.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 619
+},
+{
+"id": "pack-doodle-swinging",
+"name": "Swinging",
+"pack": "doodles",
+"path": "library/doodles/swinging.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 601
+},
+{
+"id": "pack-doodle-unboxing",
+"name": "Unboxing",
+"pack": "doodles",
+"path": "library/doodles/unboxing.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 500
+},
+{
+"id": "pack-doodle-zombieing",
+"name": "Zombieing",
+"pack": "doodles",
+"path": "library/doodles/zombieing.png",
+"mimeType": "image/png",
+"width": 640,
+"height": 602
 }
 ]
