@@ -61,9 +61,13 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** The editors are dark, like a cutting room: the picture is the brightest thing on screen. */
+@Composable
+fun StudioScreen(id: String, back: () -> Unit) = app.muse.app.MuseTheme(dark = true) { StudioScreenEditor(id, back) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudioScreen(id: String, back: () -> Unit) {
+private fun StudioScreenEditor(id: String, back: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.museApp
     val project = rememberProject<DesignProject>(id)
@@ -113,135 +117,117 @@ fun StudioScreen(id: String, back: () -> Unit) {
     fun transform(vararg p: Pair<String, Any?>) { if (sel.isNotEmpty()) ctx.run("studio_transform_layers", "projectId" to id, "layerIds" to ids(sel), *p) }
     fun update(vararg p: Pair<String, Any?>) = selected?.let { ctx.run("studio_update_layer", "projectId" to id, "layerId" to it.id, *p) }
 
-    val wide = isWide()
-    val tools: @Composable ColumnScope.() -> Unit = {
-                    if (chosen.isEmpty()) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
-                            ToolItem(MuseIcons.TextFields, "Text") { addingText = true }
-                            ToolItem(MuseIcons.Shapes, "Shapes") { showShapes = true }
-                            ToolItem(MuseIcons.Image, "Image") { showImages = true }
-                            ToolItem(MuseIcons.FormatColorFill, "Background") { showBackground = true }
-                            ToolItem(MuseIcons.SelectAll, "Select", project.layers.size > 1) { sel = project.layers.filter { it.visible }.map { it.id }.toSet() }
-                        }
-                        Text("Tap a layer to select it, long-press to add more. Drag to move, pinch to resize and turn.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        val groups = chosen.mapNotNull { it.group }.toSet()
-                        val oneGroup = groups.size == 1 && chosen.all { it.group != null } && project.layers.count { it.group in groups } == chosen.size
+    val bar: @Composable () -> Unit = {
+        if (chosen.isEmpty()) EditorBar(listOf(
+            BarTool(MuseIcons.TextFields, "Text") { addingText = true },
+            BarTool(MuseIcons.Shapes, "Shapes") { showShapes = true },
+            BarTool(MuseIcons.Image, "Image") { showImages = true },
+            BarTool(MuseIcons.FormatColorFill, "Background") { showBackground = true },
+            BarTool(MuseIcons.SelectAll, "Select all", project.layers.size > 1) { sel = project.layers.filter { it.visible }.map { it.id }.toSet() },
+            BarTool(MuseIcons.FrameCorners, "Canvas") { showCanvas = true },
+        ), key = "root") else {
+            val groups = chosen.mapNotNull { it.group }.toSet()
+            val oneGroup = groups.size == 1 && chosen.all { it.group != null } && project.layers.count { it.group in groups } == chosen.size
+            val units = arrangeUnits(chosen).size
+            val toPage = units == 1 || alignToPage
+            val index = selected?.let { project.layers.indexOf(it) } ?: -1
+            val kind: List<BarTool> = when (selected) {
+                is TextLayer -> listOf(
+                    BarTool(MuseIcons.Edit, "Edit") { editText = selected },
+                    BarTool(MuseIcons.TextAa, "Font") { showFonts = true },
+                    BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(selected.color, { update("color" to it) }) }),
+                    BarTool(MuseIcons.TextStyle, "Style", children = listOf(
+                        BarTool(MuseIcons.Sliders, "More") { showTextStyle = true },
+                        BarTool(MuseIcons.TextFields, "Bold", active = selected.bold) { update("bold" to !selected.bold) },
+                        BarTool(MuseIcons.TextFields, "Italic", active = selected.italic) { update("italic" to !selected.italic) },
+                        BarTool(MuseIcons.TextFields, "Underline", active = selected.underline) { update("underline" to !selected.underline) },
+                        BarTool(MuseIcons.TextAa, "Caps", active = selected.caps) { update("caps" to !selected.caps) },
+                        BarTool(MuseIcons.Drop, "Shadow", active = selected.shadow) { update("shadow" to !selected.shadow) },
+                        BarTool(when (selected.align) { "left" -> MuseIcons.AlignLeft; "right" -> MuseIcons.AlignRight; else -> MuseIcons.AlignCenterH }, "Align") { update("align" to ALIGNS.next(selected.align)) },
+                        BarTool(MuseIcons.DistributeV, "${selected.lineSpacing}×") { update("lineSpacing" to SPACINGS.next(selected.lineSpacing)) },
+                    )),
+                )
+                is ShapeLayer -> listOfNotNull(
+                    BarTool(MuseIcons.FormatColorFill, "Fill", panel = { ColorRow(selected.fill, { update("fill" to it) }) }),
+                    BarTool(MuseIcons.Gradient, "Gradient", active = selected.gradient != null, children = listOfNotNull(
+                        BarTool(MuseIcons.Gradient, if (selected.gradient != null) "Off" else "On") { if (selected.gradient != null) update("removeGradient" to true) else update("gradient" to "#FF111111") },
+                        selected.gradient?.let { g -> BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(g, { update("gradient" to it) }) }) },
+                        if (selected.gradient != null) BarTool(MuseIcons.RotateRight, "${selected.gradientAngle.roundToInt()}°") { update("gradientAngle" to (selected.gradientAngle + 45) % 360) } else null,
+                    )),
+                    BarTool(MuseIcons.RadioButtonUnchecked, "Outline", active = selected.strokeWidth > 0f, children = listOfNotNull(
+                        BarTool(MuseIcons.Sliders, if (selected.strokeWidth == 0f) "Off" else "${selected.strokeWidth.roundToInt()} px") { update("strokeWidth" to OUTLINES.next(OUTLINES.minByOrNull { kotlin.math.abs(it - selected.strokeWidth) }!!)) },
+                        if (selected.strokeWidth > 0f) BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(selected.strokeColor, { update("strokeColor" to it) }) }) else null,
+                    )),
+                    if (selected.shape == "polygon" || selected.shape == "star") BarTool(MuseIcons.Star, "${selected.sides}", panel = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(selected?.name ?: if (oneGroup) "Group · ${chosen.size} layers" else "${chosen.size} layers", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { sel = emptySet() }) { Text("Done") }
+                            IconButton({ update("sides" to selected.sides - 1) }, enabled = selected.sides > 3) { Icon(MuseIcons.ZoomOut, "Fewer") }
+                            Text(if (selected.shape == "star") "${selected.sides} points" else "${selected.sides} sides", style = MaterialTheme.typography.labelLarge)
+                            IconButton({ update("sides" to selected.sides + 1) }, enabled = selected.sides < MAX_SIDES) { Icon(MuseIcons.ZoomIn, "More") }
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            if (selected is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { editText = selected }
-                            if (chosen.size > 1 && !oneGroup) ToolItem(MuseIcons.Group, "Group") { ctx.run("studio_group_layers", "projectId" to id, "layerIds" to ids(sel)) }
-                            if (groups.isNotEmpty()) ToolItem(MuseIcons.Ungroup, "Ungroup") { groups.forEach { g -> ctx.run("studio_ungroup", "projectId" to id, "groupId" to g) } }
-                            ToolItem(MuseIcons.ZoomOut, "Smaller") { transform("scale" to 1 / 1.1f) }
-                            ToolItem(MuseIcons.ZoomIn, "Bigger") { transform("scale" to 1.1f) }
-                            ToolItem(MuseIcons.RotateLeft, "−15°") { transform("rotation" to -15) }
-                            ToolItem(MuseIcons.RotateRight, "+15°") { transform("rotation" to 15) }
-                            if (selected != null) {
-                                val index = project.layers.indexOf(selected)
-                                ToolItem(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }
-                                ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
-                                ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
-                                ToolItem(MuseIcons.MagicWand, if (selected.effects.isEmpty()) "Effects" else "Effects (${selected.effects.size})") { showFx = true }
-                                ToolItem(MuseIcons.Drop, if (selected.appearance == null) "Style" else "Style (on)") { showStyle = true }
-                                ToolItem(MuseIcons.Mask, if (selected.mask == null) "Mask" else "Mask (on)") { showMask = true }
-                                if (selected is ImageLayer) ToolItem(MuseIcons.Key, if (selected.key == null) "Remove BG" else "Remove BG (on)") { showKey = true }
-                            }
-                            ToolItem(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layers", "projectId" to id, "layerIds" to ids(sel))?.let { r -> sel = r.jsonObject["layerIds"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet() } }
-                            ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layers", "projectId" to id, "layerIds" to ids(sel)); sel = emptySet() }
-                        }
-                        val units = arrangeUnits(chosen).size
-                        val toPage = units == 1 || alignToPage
-                        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                            ALIGN_EDGES.zip(listOf(MuseIcons.AlignLeft, MuseIcons.AlignCenterH, MuseIcons.AlignRight, MuseIcons.AlignTop, MuseIcons.AlignMiddle, MuseIcons.AlignBottom)).forEach { (edge, icon) ->
-                                ToolItem(icon, edge.replaceFirstChar { it.uppercase() }) { ctx.run("studio_align_layers", "projectId" to id, "layerIds" to ids(sel), "edge" to edge, "to" to if (toPage) "canvas" else "selection") }
-                            }
-                            if (units > 1) FilterChip(alignToPage, { alignToPage = !alignToPage }, { Text("To page") })
-                            if (units > 2) {
-                                ToolItem(MuseIcons.DistributeH, "Space across") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "horizontal") }
-                                ToolItem(MuseIcons.DistributeV, "Space down") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "vertical") }
-                            }
-                        }
-                        when (selected) {
-                            null, is VideoLayer -> {}
-                            is TextLayer -> {
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    val fontName = selected.fontAsset?.let { app.muse.assets.get(it)?.name } ?: selected.font
-                                    AssistChip({ showFonts = true }, { Text("Font: $fontName", maxLines = 1) }, leadingIcon = { Icon(MuseIcons.TextAa, null, Modifier.size(18.dp)) })
-                                    AssistChip({ showTextStyle = true }, { Text("Style") }, leadingIcon = { Icon(MuseIcons.TextStyle, null, Modifier.size(18.dp)) })
-                                    FilterChip(selected.bold, { update("bold" to !selected.bold) }, { Text("Bold") })
-                                    FilterChip(selected.italic, { update("italic" to !selected.italic) }, { Text("Italic") })
-                                    FilterChip(selected.underline, { update("underline" to !selected.underline) }, { Text("Underline") })
-                                    FilterChip(selected.caps, { update("caps" to !selected.caps) }, { Text("CAPS") })
-                                    FilterChip(selected.shadow, { update("shadow" to !selected.shadow) }, { Text("Shadow") })
-                                    AssistChip({ update("align" to ALIGNS.next(selected.align)) }, { Text("Align: ${selected.align}") })
-                                    AssistChip({ update("lineSpacing" to SPACINGS.next(selected.lineSpacing)) }, { Text("Line spacing ${selected.lineSpacing}×") })
-                                }
-                                ColorRow(selected.color, { update("color" to it) })
-                            }
-                            is ShapeLayer -> {
-                                ColorRow(selected.fill, { update("fill" to it) })
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    FilterChip(selected.gradient != null, {
-                                        if (selected.gradient != null) update("removeGradient" to true) else update("gradient" to "#FF111111")
-                                    }, { Text("Gradient") })
-                                    if (selected.gradient != null) AssistChip({ update("gradientAngle" to (selected.gradientAngle + 45) % 360) }, { Text("Direction ${selected.gradientAngle.roundToInt()}°") })
-                                }
-                                selected.gradient?.let { g -> ColorRow(g, { update("gradient" to it) }) }
-                                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (selected.shape == "polygon" || selected.shape == "star") {
-                                        AssistChip({ update("sides" to selected.sides - 1) }, { Text("−") }, enabled = selected.sides > 3)
-                                        Text(if (selected.shape == "star") "${selected.sides} points" else "${selected.sides} sides", style = MaterialTheme.typography.labelMedium)
-                                        AssistChip({ update("sides" to selected.sides + 1) }, { Text("+") }, enabled = selected.sides < MAX_SIDES)
-                                    }
-                                    AssistChip({ update("strokeWidth" to OUTLINES.next(OUTLINES.minByOrNull { kotlin.math.abs(it - selected.strokeWidth) }!!)) },
-                                        { Text(if (selected.strokeWidth == 0f) "Outline: off" else "Outline ${selected.strokeWidth.roundToInt()} px") })
-                                }
-                                if (selected.shape in listOf("star", "arrow", "cross"))
-                                    FilterSlider(if (selected.shape == "star") "Inner" else "Thickness", selected.inner, 0.1f..0.9f, "${(selected.inner * 100).roundToInt()}%") { update("inner" to it) }
-                                if (selected.strokeWidth > 0f) ColorRow(selected.strokeColor, { update("strokeColor" to it) })
-                            }
-                            is ImageLayer -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                ToolItem(MuseIcons.Crop, if (selected.crop == null) "Crop" else "Crop (on)") { showCrop = true }
-                                ToolItem(MuseIcons.Tune, if (selected.adjust == null) "Adjust" else "Adjust (on)") { showAdjust = true }
-                            }
-                        }
-                        if (selected != null) {
-                            var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Opacity ${(op * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-                                Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("opacity" to op) })
-                            }
-                        }
-                    }
+                    }) else null,
+                    if (selected.shape in listOf("star", "arrow", "cross")) BarTool(MuseIcons.Diamond, if (selected.shape == "star") "Inner" else "Thickness", panel = {
+                        FilterSlider("", selected.inner, 0.1f..0.9f, "${(selected.inner * 100).roundToInt()}%") { update("inner" to it) }
+                    }) else null,
+                )
+                is ImageLayer -> listOf(
+                    BarTool(MuseIcons.Crop, "Crop", active = selected.crop != null) { showCrop = true },
+                    BarTool(MuseIcons.Tune, "Filter", active = selected.adjust != null) { showAdjust = true },
+                )
+                else -> emptyList()
+            }
+            EditorBar(kind + listOfNotNull(
+                BarTool(MuseIcons.Move, "Arrange", children = listOfNotNull(
+                    BarTool(MuseIcons.ZoomIn, "Bigger") { transform("scale" to 1.1f) },
+                    BarTool(MuseIcons.ZoomOut, "Smaller") { transform("scale" to 1 / 1.1f) },
+                    BarTool(MuseIcons.RotateLeft, "−15°") { transform("rotation" to -15) },
+                    BarTool(MuseIcons.RotateRight, "+15°") { transform("rotation" to 15) },
+                    if (selected != null) BarTool(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) } else null,
+                    if (selected != null) BarTool(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) } else null,
+                    if (chosen.size > 1 && !oneGroup) BarTool(MuseIcons.Group, "Group") { ctx.run("studio_group_layers", "projectId" to id, "layerIds" to ids(sel)) } else null,
+                    if (groups.isNotEmpty()) BarTool(MuseIcons.Ungroup, "Ungroup") { groups.forEach { g -> ctx.run("studio_ungroup", "projectId" to id, "groupId" to g) } } else null,
+                )),
+                BarTool(MuseIcons.AlignCenterH, "Align", children = ALIGN_EDGES.zip(listOf(MuseIcons.AlignLeft, MuseIcons.AlignCenterH, MuseIcons.AlignRight, MuseIcons.AlignTop, MuseIcons.AlignMiddle, MuseIcons.AlignBottom)).map { (edge, icon) ->
+                    BarTool(icon, edge.replaceFirstChar { it.uppercase() }) { ctx.run("studio_align_layers", "projectId" to id, "layerIds" to ids(sel), "edge" to edge, "to" to if (toPage) "canvas" else "selection") }
+                } + listOfNotNull(
+                    if (units > 1) BarTool(MuseIcons.FrameCorners, "To page", active = alignToPage) { alignToPage = !alignToPage } else null,
+                    if (units > 2) BarTool(MuseIcons.DistributeH, "Space across") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "horizontal") } else null,
+                    if (units > 2) BarTool(MuseIcons.DistributeV, "Space down") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "vertical") } else null,
+                )),
+                if (selected != null) BarTool(MuseIcons.Contrast, "Look", children = listOfNotNull(
+                    BarTool(MuseIcons.Drop, "Opacity", panel = { FilterSlider("", selected.opacity, 0f..1f, "${(selected.opacity * 100).roundToInt()}%") { update("opacity" to it) } }),
+                    BarTool(MuseIcons.Contrast, selected.blend.replaceFirstChar { it.uppercase() }, active = selected.blend != "normal") { update("blend" to BLENDS.next(selected.blend)) },
+                    BarTool(MuseIcons.Star, "Effects", active = selected.effects.isNotEmpty()) { showFx = true },
+                    BarTool(MuseIcons.Drop, "Style", active = selected.appearance != null) { showStyle = true },
+                    BarTool(MuseIcons.Mask, "Mask", active = selected.mask != null) { showMask = true },
+                    if (selected is ImageLayer) BarTool(MuseIcons.Key, "Remove BG", active = selected.key != null) { showKey = true } else null,
+                )) else null,
+                BarTool(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layers", "projectId" to id, "layerIds" to ids(sel))?.let { r -> sel = r.jsonObject["layerIds"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet() } },
+                BarTool(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layers", "projectId" to id, "layerIds" to ids(sel)); sel = emptySet() },
+            ), key = sel, onClose = { sel = emptySet() })
+        }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BackButton(back) },
-                actions = {
-                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
-                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
-                    IconButton({ showCanvas = true }) { Icon(MuseIcons.FrameCorners, "Canvas size and guides") }
-                    Box {
-                        Button(onClick = { exportMenu = true }, modifier = Modifier.padding(end = 8.dp)) { Text("Export") }
-                        DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
-                            listOf("png" to "PNG (keeps transparency)", "jpeg" to "JPEG (smaller file)").forEach { (f, label) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    exportMenu = false
-                                    ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
-                                })
-                            }
+            Row(Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(back) { Icon(MuseIcons.Close, "Exit") }
+                Spacer(Modifier.weight(1f))
+                IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo", Modifier.size(20.dp)) }
+                IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo", Modifier.size(20.dp)) }
+                Box(Modifier.padding(start = 4.dp, end = 8.dp)) {
+                    Button(onClick = { exportMenu = true }, shape = RoundedCornerShape(12.dp)) { Text("Export") }
+                    DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
+                        listOf("png" to "PNG", "jpeg" to "JPEG").forEach { (f, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                exportMenu = false
+                                ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                            })
                         }
                     }
-                },
-            )
+                }
+            }
         },
-        bottomBar = { if (!wide) BottomTools(6.dp, tools) },
+        bottomBar = bar,
     ) { pad ->
         Row(Modifier.padding(pad).fillMaxSize()) {
         var box by remember { mutableStateOf(IntSize.Zero) }
@@ -253,7 +239,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         fun withGroup(p: DesignProject, l: DesignLayer) = l.group?.let { g -> p.layers.filter { it.group == g }.map { it.id }.toSet() } ?: setOf(l.id)
 
         Canvas(
-            Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceDim).clipToBounds().onSizeChanged { box = it }
+            Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.background).clipToBounds().onSizeChanged { box = it }
                 .then(if (trace == null) Modifier else Modifier.pointerInput("trace") {
                     // drawing your own shape: the finger's path becomes a smooth closed shape
                     awaitEachGesture {
@@ -334,7 +320,6 @@ fun StudioScreen(id: String, back: () -> Unit) {
                 }
             }
         }
-        if (wide) SidePanel(6.dp, tools)
         }
     }
 

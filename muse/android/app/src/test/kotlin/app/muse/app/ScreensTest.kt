@@ -28,9 +28,9 @@ class ScreensTest {
 
     @Test fun homeListsProjectsAndAgentState() {
         show { HomeScreen(open = {}) }
-        rule.onNodeWithText("No projects yet", substring = true).assertExists()
+        rule.onNodeWithText("New Project").assertExists()
         f.poster()
-        rule.onAllNodesWithText("Night Show poster").assertCountEquals(2) // the Continue card and the Recent row
+        rule.onAllNodesWithText("Night Show poster").assertCountEquals(1) // the Recent row
         rule.onNodeWithText("Projects").performClick()
         rule.onNodeWithText("Design · 1080×1350 · 3 layer(s)").assertExists()
     }
@@ -40,10 +40,12 @@ class ScreensTest {
         show { StudioScreen(pid, back = {}) }
         rule.onNodeWithText("Shapes").performClick()
         rule.onNodeWithText("Rectangle").performClick()
+        rule.onNodeWithText("Arrange").performClick()
         rule.onNodeWithText("Bigger").performClick()
         rule.onNodeWithText("Forward").assertIsNotEnabled() // the new shape is on top
         val shape = (app.muse.project(pid) as DesignProject).layers.last() as ShapeLayer
         assertEquals(1080 * 0.4f * 1.1f, shape.width, 0.5f)
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertEquals(3, (app.muse.project(pid) as DesignProject).layers.size)
         rule.onNodeWithContentDescription("Undo").performClick()
@@ -106,7 +108,8 @@ class ScreensTest {
     @Test fun markersAndMagneticRippleDelete() {
         val pid = f.video()
         show { VideoScreen(pid, back = {}) }
-        rule.onNodeWithContentDescription("Add marker").performClick()
+        rule.onNodeWithText("Markers").performScrollTo().performClick()
+        rule.onNodeWithText("Add").performClick()
         assertEquals(1, (app.muse.project(pid) as app.muse.core.VideoProject).markers.size)
         rule.onNodeWithText("Delete").assertExists() // the new marker's panel
         // ripple delete of the first (2 s) clip, magnet on by default: a caption over the second clip moves 2 s earlier with it
@@ -120,10 +123,13 @@ class ScreensTest {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
         rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Wand").performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) }
         rule.onNodeWithContentDescription("Deselect").assertExists()
-        rule.onNodeWithText("Feather").performScrollTo().performClick()
-        rule.onNodeWithContentDescription("Brush").performClick()
+        rule.onNodeWithText("Edge").performClick()
+        rule.onNodeWithText("Feather").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Paint").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { down(center); moveTo(center + Offset(width * 0.3f, 0f)); up() }
         val sel = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last().within
         assertTrue(sel != null && app.muse.assets.get(sel)!!.hidden)
@@ -139,9 +145,11 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Fill").performClick()
         rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
         assertEquals("fill", strokes().last().brush)
-        rule.onNodeWithContentDescription("Eyedropper").performClick()
+        rule.onNodeWithContentDescription("Tools").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Picker").performClick()
         rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
-        rule.onNodeWithContentDescription("Brush").assertIsOn() // picking a colour hands back the brush
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Brush").assertIsSelected() // picking a colour hands back the brush
         rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
         rule.onNodeWithText("Mirror left-right").performClick()
         rule.onRoot().performTouchInput { down(Offset(width * 0.55f, height * 0.35f)); moveTo(Offset(width * 0.7f, height * 0.38f)); up() }
@@ -160,20 +168,24 @@ class ScreensTest {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
         fun layer() = (app.muse.project(pid) as DrawingProject).layers.last()
-        rule.onNodeWithContentDescription("Gradient").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Tools").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Gradient").performClick()
         rule.onRoot().performTouchInput { down(center); moveTo(center + Offset(120f, 0f)); up() }
         assertEquals("gradient", layer().strokes.last().brush)
-        rule.onNodeWithContentDescription("Lasso").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Lasso").performClick()
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.2f, height * 0.1f)); moveTo(Offset(width * 0.98f, height * 0.1f))
             moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
         }
-        rule.onNodeWithText("Drag to move").assertExists()
         rule.onNodeWithText("Copy").performScrollTo().performClick() // the copy lands on a new layer, ready to move
         assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
         rule.onNodeWithText("Flip").performClick()
         rule.onNodeWithContentDescription("Undo").performClick(); rule.onNodeWithContentDescription("Undo").performClick()
-        rule.onNodeWithContentDescription("Lasso").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
+        rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Lasso").performClick()
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.2f, height * 0.1f)); moveTo(Offset(width * 0.98f, height * 0.1f))
             moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
@@ -182,28 +194,37 @@ class ScreensTest {
         rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertTrue(layer().strokes.none { it.brush == "gradient" }) // its start was inside the lasso
         assertTrue(layer().strokes.sumOf { it.points.size } < before) // the circle was cut at the lasso's edge
-        rule.onNodeWithContentDescription("Flip view").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Flip view").performClick()
         rule.onNodeWithContentDescription("Reset view").performClick()
-        rule.onNodeWithContentDescription("Flip view").assertExists()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Flip view").assertExists()
     }
 
     @Test fun studioSelectsAllGroupsAlignsAndSpaces() {
         val pid = f.poster()
         show { StudioScreen(pid, back = {}) }
         fun layers() = (app.muse.project(pid) as DesignProject).layers
-        rule.onNodeWithText("Select").performScrollTo().performClick()
-        rule.onNodeWithText("3 layers").assertExists()
-        rule.onNodeWithText("Group").performClick()
-        rule.onNodeWithText("Group · 3 layers").assertExists()
+        rule.onNodeWithText("Select all").performScrollTo().performClick()
+        rule.onNodeWithText("Arrange").performClick()
+        rule.onNodeWithText("Group").performScrollTo().performClick()
         assertEquals(1, layers().map { it.group }.distinct().size)
+        assertTrue(layers().all { it.group != null })
         val bandY = layers()[0].y
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Align").performClick()
         rule.onNodeWithText("Top").performScrollTo().performClick() // one group: aligns to the page as a whole
         assertEquals(bandY - 120f, layers()[0].y, 0.5f)
-        rule.onNodeWithText("Ungroup").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Arrange").performClick()
+        rule.onNodeWithText("Ungroup").performScrollTo().performClick()
         assertTrue(layers().all { it.group == null })
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Align").performClick()
         rule.onNodeWithText("Space down").performScrollTo().performClick()
-        rule.onNodeWithText("Done").performClick()
-        rule.onNodeWithText("Select").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
+        rule.onNodeWithText("Select all").assertExists()
     }
 
     @Test fun drawingUsesPresetsAndOpensTheBrushEditorAndLibrary() {
@@ -234,9 +255,11 @@ class ScreensTest {
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {
         val pid = f.poster()
         show { AgentScreen(back = {}) }
+        rule.onNodeWithText("muse-bridge pair", substring = true).assertDoesNotExist() // the token stays hidden until asked for
+        rule.onNodeWithContentDescription("Show").performClick()
         rule.onNodeWithText("muse-bridge pair", substring = true).assertExists()
-        rule.onNodeWithText("Undo last AI change").assertIsEnabled()
-        rule.onNodeWithText("Undo last AI change").performClick()
+        rule.onNodeWithText("Undo AI").assertIsEnabled()
+        rule.onNodeWithText("Undo AI").performClick()
         assertEquals(2, (app.muse.project(pid) as DesignProject).layers.size)
     }
 
@@ -246,14 +269,16 @@ class ScreensTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Preview", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("0:00.0 / 0:05.0").assertExists()
         rule.onNodeWithText("T SUMMER").performClick()
-        rule.onNodeWithText("Text overlay").assertExists()
+        rule.onNodeWithText("Position").performScrollTo().performClick()
         rule.onNodeWithText("Bottom").performClick()
         val t = (app.muse.project(pid) as VideoProject).layers[0]
         assertEquals(1920 * 0.85f - t.height, t.y, 0.5f)
-        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
         rule.onAllNodesWithText("sky.png")[0].performClick()
-        // the clip's tool row scrolls sideways now that it holds transform and crop too
+        rule.onNodeWithText("Frame").performScrollTo().performClick()
         rule.onNodeWithText("Later").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertEquals(1, (app.muse.project(pid) as VideoProject).clips.size)
         assertEquals(3000, (app.muse.project(pid) as VideoProject).durationMs)

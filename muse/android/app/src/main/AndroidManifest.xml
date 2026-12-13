@@ -10,7 +10,7 @@
     <application
         android:name=".MuseApplication"
         android:label="@string/app_name"
-        android:icon="@android:drawable/ic_menu_edit"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Muse"
         android:supportsRtl="true">
 

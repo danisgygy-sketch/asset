@@ -8,7 +8,11 @@ import android.os.Build
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -19,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import app.muse.app.MuseMark
 import app.muse.app.museApp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -42,81 +47,95 @@ fun AgentScreen(back: () -> Unit) {
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { /* the service runs either way */ }
     val time = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("AI agent") }, navigationIcon = { BackButton(back) }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("AI agent", style = MaterialTheme.typography.headlineSmall) }, navigationIcon = { BackButton(back) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize().wrapContentWidth().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Allow AI agent", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Switch(enabled, {
-                                if (it && Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                enabled = it; agent.setEnabled(it)
-                            })
+                AgentCard(Modifier.background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainerLowest)))) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        MuseMark(40.dp)
+                        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                            Text("Muse AI", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                when {
+                                    error != null -> error!!
+                                    running && connections > 0 -> "$connections connected · port ${agent.server.port}"
+                                    running -> "Waiting · port ${agent.server.port}"
+                                    else -> "Off"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Text(
-                            when {
-                                error != null -> error!!
-                                running && connections > 0 -> "Listening on 127.0.0.1:${agent.server.port} · $connections agent(s) connected"
-                                running -> "Listening on 127.0.0.1:${agent.server.port} · no agent connected"
-                                else -> "Off. Only apps holding the pairing token can connect when this is on."
-                            },
-                            color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Read-only")
-                                Text("Agents can look at projects but not change them.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Switch(readOnly, { readOnly = it; agent.readOnly = it })
-                        }
+                        Switch(enabled, {
+                            if (it && Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            enabled = it; agent.setEnabled(it)
+                        })
                     }
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Pair Termux", style = MaterialTheme.typography.titleMedium)
-                        Text("Run this once in Termux (or your proot shell). Keep it private: it lets an app edit your projects.", style = MaterialTheme.typography.bodySmall)
-                        // the token stays hidden on screen (screen sharing, screenshots) unless asked for
-                        var reveal by remember { mutableStateOf(false) }
-                        SelectionContainer { Text(if (reveal) command else command.replace(agent.token, "••••••••"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                val clip = ClipData.newPlainText("Muse pairing", command)
-                                if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                                ctx.toast("Copied")
-                            }) { Text("Copy pairing command") }
-                            OutlinedButton(onClick = { agent.rotateToken(); command = agent.pairCommand; ctx.toast("New token. Pair again in Termux.") }) { Text("New token") }
-                            TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") }
+                AgentCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(MuseIcons.ShieldCheck)
+                        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                            Text("Read-only mode", style = MaterialTheme.typography.titleMedium)
+                            Text("Agents can view, not change", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        Switch(readOnly, { readOnly = it; agent.readOnly = it })
                     }
                 }
             }
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Set up once in Termux", style = MaterialTheme.typography.titleMedium)
+                AgentCard {
+                    // the token stays hidden on screen (screen sharing, screenshots) unless asked for
+                    var reveal by remember { mutableStateOf(false) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(MuseIcons.Terminal)
+                        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                            Text("Pair Termux", style = MaterialTheme.typography.titleMedium)
+                            Text("Keep it private", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton({ reveal = !reveal }) { Icon(if (reveal) MuseIcons.VisibilityOff else MuseIcons.Visibility, if (reveal) "Hide" else "Show") }
+                    }
+                    if (reveal) SelectionContainer { Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val clip = ClipData.newPlainText("Muse pairing", command)
+                            if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                            ctx.toast("Copied")
+                        }, shape = androidx.compose.foundation.shape.CircleShape) { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy pairing command") }
+                        OutlinedButton(onClick = { agent.rotateToken(); command = agent.pairCommand; ctx.toast("New token. Pair again in Termux.") }, shape = androidx.compose.foundation.shape.CircleShape) { Text("New token") }
+                    }
+                }
+            }
+            item {
+                var open by remember { mutableStateOf(false) }
+                AgentCard(Modifier.clickable { open = !open }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(MuseIcons.BookOpen)
+                        Text("Setup guide", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                        Icon(if (open) MuseIcons.ExpandLess else MuseIcons.ExpandMore, null)
+                    }
+                    if (open) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            "1. Install Node.js 18 or newer: pkg install nodejs (or apt install nodejs inside proot).",
-                            "2. Install the bridge from the project repo: cd muse/bridge && npm install && npm install -g .",
-                            "3. Paste the pairing command above. It prints OK when Muse answers.",
-                            "4. Add it to your agent: claude mcp add muse -- muse-bridge",
-                            "5. Keep Muse and Termux side by side in split screen and ask for a poster.",
-                        ).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            "pkg install nodejs",
+                            "cd muse/bridge && npm install && npm install -g .",
+                            "Paste the pairing command",
+                            "claude mcp add muse -- muse-bridge",
+                        ).forEachIndexed { i, step -> Text("${i + 1}.  $step", style = MaterialTheme.typography.bodySmall, fontFamily = if (i == 2) null else FontFamily.Monospace) }
                     }
                 }
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Activity", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { ctx.run("projects_undo_last_agent_transaction")?.let { ctx.toast("Undid ${it.str("undone")}") } }, enabled = canUndoAgent) {
-                        Text("Undo last AI change")
+                    Text("Activity", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { ctx.run("projects_undo_last_agent_transaction")?.let { ctx.toast("Undid ${it.str("undone")}") } }, enabled = canUndoAgent) {
+                        Icon(MuseIcons.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Undo AI")
                     }
                 }
             }
-            if (log.isEmpty()) item { Text("No edits yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (log.isEmpty()) item { EmptyHint(MuseIcons.Sparkle) }
             items(log, key = { it.seq }) { e ->
                 ListItem(
                     headlineContent = { Text((if (e.ok) "" else "✗ ") + e.tool) },
@@ -127,3 +146,13 @@ fun AgentScreen(back: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun AgentCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).then(modifier).padding(16.dp), content = content)
+
+@Composable
+private fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector) =
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+    }

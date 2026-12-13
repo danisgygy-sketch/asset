@@ -207,142 +207,95 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         erase = e; moving = m; special = null; selection = null
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = { BackButton(back) },
-                expandedHeight = 48.dp,
-                actions = {
-                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
-                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
-                    if (pixelSel != null) IconButton({ pixelSel = null }) { Icon(MuseIcons.SelectionSlash, "Deselect") }
-                    IconButton({ showRefs = !showRefs }) { Icon(MuseIcons.Images, if (showRefs) "Hide references" else "Reference pictures") }
-                    IconButton({ view = view.copy(flipped = !view.flipped) }) { Icon(MuseIcons.FlipHorizontal, if (view.flipped) "Unflip view" else "Flip view") }
-                    if (view != View()) IconButton({ view = View() }) { Icon(MuseIcons.ResetView, "Reset view") }
-                    Box {
-                        IconButton({ menu = true }) { Icon(MuseIcons.MoreVert, "More") }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Export time-lapse video") }, onClick = {
-                                menu = false
-                                ctx.run("projects_export", "projectId" to id, "format" to "mp4")?.let { ctx.toast("Time-lapse queued… it goes to Movies/Muse") }
-                            })
-                            DropdownMenuItem(text = { Text("Exports…") }, onClick = { menu = false; showExports = true })
-                            DropdownMenuItem(text = { Text("Pen & touch settings…") }, onClick = { menu = false; showStylus = true })
-                            DropdownMenuItem(text = { Text("Send artwork to Asset Library") }, onClick = {
-                                menu = false
-                                ctx.run("drawing_publish_to_library", "projectId" to id)?.let { ctx.toast("Added to the Asset Library") }
-                            })
-                            DropdownMenuItem(text = { Text("Send this layer (transparent)") }, onClick = {
-                                menu = false
-                                val name = project.layers.first { it.id == layerId }.name
-                                ctx.run("drawing_publish_to_library", "projectId" to id, "layerId" to layerId, "name" to "${project.name} – $name")?.let { ctx.toast("Layer added to the Asset Library") }
-                            })
-                            listOf(
-                                "Export PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
-                                "Export JPEG" to arrayOf<Pair<String, Any?>>("format" to "jpeg"),
-                                "Export this layer (PNG)" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
-                            ).forEach { (label, extra) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    menu = false
-                                    ctx.run("projects_export", "projectId" to id, *extra)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
-                                })
-                            }
+    val busyTool = moving || special != null
+    fun pick(e: Boolean = false, m: Boolean = false, sp: String? = null) { erase = e; moving = m; special = sp; selection = null }
+    // which options strip a mode shows: wand and colour range share theirs
+    val wandOptions: @Composable ColumnScope.() -> Unit = {
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("replace" to "New", "add" to "Add", "subtract" to "Subtract").forEach { (k, n) -> FilterChip(selMode == k, { selMode = k }, { Text(n) }) }
+            AssistChip({ selTolerance = FILL_TOLERANCES.next(selTolerance) }, { Text("± $selTolerance") })
+        }
+    }
+    val bar: @Composable () -> Unit = {
+        when {
+            moving -> EditorBar(listOfNotNull(
+                project.layers.firstOrNull { it.id == layerId }?.folder?.let { BarTool(MuseIcons.Folder, "Folder", active = wholeFolder) { wholeFolder = !wholeFolder } },
+                BarTool(MuseIcons.ZoomIn, "Bigger") { transform("scale" to 1.1f) },
+                BarTool(MuseIcons.ZoomOut, "Smaller") { transform("scale" to 1 / 1.1f) },
+                BarTool(MuseIcons.FlipHorizontal, "Flip") { transform("flipX" to true) },
+                BarTool(MuseIcons.RotateRight, "90°") { transform("rotation" to 90) },
+                // multi-layer transform: tick the other layers that move along
+                if (!wholeFolder) BarTool(MuseIcons.Layers, "With", active = alsoMove.isNotEmpty(), panel = {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        project.layers.asReversed().filter { it.id != layerId && !project.isLocked(it) }.forEach { o ->
+                            FilterChip(o.id in alsoMove, { alsoMove = if (o.id in alsoMove) alsoMove - o.id else alsoMove + o.id }, { Text(o.name) })
                         }
                     }
-                },
-            )
-        },
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.navigationBarsPadding()) {
-                    if (maskEdit && !moving) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val m = layer.mask!!
-                        Icon(MuseIcons.Mask, null, Modifier.size(18.dp))
-                        Text("Mask: paint hides, eraser shows", style = MaterialTheme.typography.labelMedium)
-                        FilterChip(!m.enabled, { mask("enabled" to !m.enabled) }, { Text("Turn off") })
-                        FilterChip(m.invert, { mask("invert" to !m.invert) }, { Text("Invert") })
-                        AssistChip({ mask("action" to "apply")?.let { maskEdit = false } }, { Text("Apply") })
-                        AssistChip({ mask("action" to "remove")?.let { maskEdit = false } }, { Text("Delete mask") })
-                        TextButton({ maskEdit = false }) { Text("Done") }
+                }) else null,
+            ), key = "move", onClose = { moving = false })
+            selection != null -> EditorBar(listOf(
+                BarTool(MuseIcons.FlipHorizontal, "Flip") { select("move", "flipX" to true)?.let { selection = selection!!.flippedX() } },
+                BarTool(MuseIcons.RotateRight, "90°") { select("move", "rotation" to 90)?.let { selection = selection!!.turned90() } },
+                BarTool(MuseIcons.ZoomIn, "Bigger") { select("move", "scale" to 1.1f)?.let { selection = selection!!.scaled(1.1f) } },
+                BarTool(MuseIcons.ZoomOut, "Smaller") { select("move", "scale" to 1 / 1.1f)?.let { selection = selection!!.scaled(1 / 1.1f) } },
+                // copy, then drag and flip the copy: one eye drawn, the other one copied
+                BarTool(MuseIcons.ContentCopy, "Copy") { select("copy")?.let { selection = null; special = null; moving = true } },
+                BarTool(MuseIcons.Layers, "To layer") { select("new_layer")?.let { selection = null } },
+                // the outline becomes a pixel selection: refine it (feather, grow) and paint inside it
+                BarTool(MuseIcons.Selection, "Refine") { selectPixels("lasso" to JsonArray(selection!!.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) }), *pixelSel.combine(selMode))?.let { selection = null; special = "wand" } },
+                BarTool(MuseIcons.Delete, "Delete") { select("delete")?.let { selection = null } },
+            ), key = "lasso", onClose = { selection = null })
+            special == "path" && editing != null -> {
+                val count = editing.nodes!!.size / NODE
+                EditorBar(listOf(
+                    BarTool(MuseIcons.Brush, "Restyle") { restyle("color" to color, "size" to size, "opacity" to opacity) },
+                    BarTool(MuseIcons.Sliders, label(editing.dash)) { restyle("dash" to DASHES.next(editing.dash)) },
+                    BarTool(MuseIcons.Add, "Point", count >= 2) { editPath("action" to "add_node", "index" to (pathPoint ?: 0).coerceAtMost(count - 2))?.let { pathPoint = (pathPoint ?: 0) + 1 } },
+                    BarTool(MuseIcons.Delete, "Remove", pathPoint != null && count > 2) { editPath("action" to "delete_node", "index" to pathPoint)?.let { pathPoint = null } },
+                ), key = editing.id, onClose = { pathStroke = null; pathPoint = null })
+            }
+            special == "wand" && pixelSel != null -> EditorBar(listOf(
+                BarTool(MuseIcons.SelectionInverse, "Invert") { refine("invert" to true) },
+                BarTool(MuseIcons.Selection, "Edge", children = listOf(
+                    BarTool(MuseIcons.ZoomIn, "Grow") { refine("grow" to 4) },
+                    BarTool(MuseIcons.ZoomOut, "Shrink") { refine("grow" to -4) },
+                    BarTool(MuseIcons.Drop, "Feather") { refine("feather" to 6) },
+                )),
+                BarTool(MuseIcons.PaintBucket, "Fill", !layer.vector) { pixelAction("fill") },
+                BarTool(MuseIcons.Eraser, "Clear", !layer.vector) { pixelAction("delete") },
+                BarTool(MuseIcons.ContentCopy, "Copy", !layer.vector) { pixelAction("copy")?.let { pixelSel = null; special = null; moving = true } },
+                BarTool(MuseIcons.Layers, "To layer", !layer.vector) { pixelAction("new_layer")?.let { pixelSel = null } },
+                BarTool(MuseIcons.MagicWand, "Add more", panel = wandOptions),
+                BarTool(MuseIcons.Brush, "Paint") { pick() },
+            ), key = "pixels", onClose = { pixelSel = null })
+            else -> EditorBar(listOfNotNull(
+                if (maskEdit) layer.mask?.let { m -> BarTool(MuseIcons.Mask, "Mask", active = true, children = listOf(
+                    BarTool(MuseIcons.VisibilityOff, "Off", active = !m.enabled) { mask("enabled" to !m.enabled) },
+                    BarTool(MuseIcons.SelectionInverse, "Invert", active = m.invert) { mask("invert" to !m.invert) },
+                    BarTool(MuseIcons.Merge, "Apply") { mask("action" to "apply")?.let { maskEdit = false } },
+                    BarTool(MuseIcons.Delete, "Delete") { mask("action" to "remove")?.let { maskEdit = false } },
+                    BarTool(MuseIcons.Check, "Done") { maskEdit = false },
+                )) } else null,
+                BarTool(MuseIcons.Brush, "Brush", active = !erase && !busyTool, panel = {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AssistChip({ showBrushLibrary = true }, { Text("Library") }, leadingIcon = { Icon(MuseIcons.Swatches, null, Modifier.size(18.dp)) })
+                            AssistChip({ showBrushEditor = true }, { Text("Edit brush") }, leadingIcon = { Icon(MuseIcons.Sliders, null, Modifier.size(18.dp)) })
+                            val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().sortedBy { it.id !in l.favorites() } } }
+                            lib.forEach { p -> FilterChip(presetName == p.name && brush == p.brush && spec == p.spec, { usePreset(p) }, label = { Text(p.name) }) }
+                            DASHES.forEach { d -> FilterChip(dash == d, { dash = d }, { Text(label(d)) }) }
+                            // steadies shaky lines by averaging neighbouring points
+                            AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
+                        }
+                }) { pick() },
+                BarTool(MuseIcons.Eraser, "Eraser", active = erase && !busyTool, panel = if (!layer.vector || maskEdit) null else ({
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(!wholeErase, { wholeErase = false }, { Text("Touched parts") })
+                        FilterChip(wholeErase, { wholeErase = true }, { Text("Whole lines") })
                     }
-                    when {
-                        moving -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val folder = project.layers.firstOrNull { it.id == layerId }?.folder
-                            Text(if (wholeFolder && folder != null) "Drag to move the folder" else "Drag to move the layer", style = MaterialTheme.typography.labelMedium)
-                            if (folder != null) FilterChip(wholeFolder, { wholeFolder = !wholeFolder }, { Text("Whole folder") }, leadingIcon = { Icon(MuseIcons.Folder, null, Modifier.size(18.dp)) })
-                            AssistChip({ transform("scale" to 1 / 1.1f) }, { Text("Smaller") })
-                            AssistChip({ transform("scale" to 1.1f) }, { Text("Bigger") })
-                            AssistChip({ transform("flipX" to true) }, { Text("Flip") })
-                            AssistChip({ transform("rotation" to 90) }, { Text("Turn 90°") })
-                            // multi-layer transform: tick the other layers that move along
-                            if (!wholeFolder) project.layers.asReversed().filter { it.id != layerId && !project.isLocked(it) }.forEach { o ->
-                                FilterChip(o.id in alsoMove, { alsoMove = if (o.id in alsoMove) alsoMove - o.id else alsoMove + o.id }, { Text("+ ${o.name}") })
-                            }
-                        }
-                        selection != null -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Drag to move", style = MaterialTheme.typography.labelMedium)
-                            AssistChip({ select("move", "flipX" to true)?.let { selection = selection!!.flippedX() } }, { Text("Flip") })
-                            AssistChip({ select("move", "rotation" to 90)?.let { selection = selection!!.turned90() } }, { Text("Turn 90°") })
-                            AssistChip({ select("move", "scale" to 1.1f)?.let { selection = selection!!.scaled(1.1f) } }, { Text("Bigger") })
-                            AssistChip({ select("move", "scale" to 1 / 1.1f)?.let { selection = selection!!.scaled(1 / 1.1f) } }, { Text("Smaller") })
-                            // copy, then drag and flip the copy: one eye drawn, the other one copied
-                            AssistChip({ select("copy")?.let { selection = null; special = null; moving = true; ctx.toast("Copied to a new layer: drag it into place, tap Flip to mirror") } },
-                                { Text("Copy") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
-                            AssistChip({ select("new_layer")?.let { selection = null } }, { Text("To new layer") })
-                            AssistChip({ select("delete")?.let { selection = null } }, { Text("Delete") })
-                            // the outline becomes a pixel selection: refine it (feather, grow) and paint inside it
-                            AssistChip({ selectPixels("lasso" to JsonArray(selection!!.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) }), *pixelSel.combine(selMode))
-                                ?.let { selection = null; special = "wand" } }, { Text("Refine") }, leadingIcon = { Icon(MuseIcons.Selection, null, Modifier.size(18.dp)) })
-                            TextButton({ selection = null }) { Text("Done") }
-                        }
-                        special == "path" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (editing == null) Text("Tap a line to edit its points", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp))
-                            else {
-                                val count = editing.nodes!!.size / NODE
-                                AssistChip({ restyle("color" to color, "size" to size, "opacity" to opacity) }, { Text("Use colour & size") }, leadingIcon = { Icon(MuseIcons.Brush, null, Modifier.size(18.dp)) })
-                                DASHES.forEach { d -> FilterChip(editing.dash == d, { restyle("dash" to d) }, { Text(label(d)) }) }
-                                AssistChip({ editPath("action" to "add_node", "index" to (pathPoint ?: 0).coerceAtMost(count - 2))?.let { pathPoint = (pathPoint ?: 0) + 1 } }, { Text("Add point") }, enabled = count >= 2)
-                                AssistChip({ editPath("action" to "delete_node", "index" to pathPoint)?.let { pathPoint = null } }, { Text("Delete point") }, enabled = pathPoint != null && count > 2)
-                                TextButton({ pathStroke = null; pathPoint = null }) { Text("Done") }
-                            }
-                        }
-                        erase && !moving && special == null && layer.vector -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Vector eraser", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                            FilterChip(!wholeErase, { wholeErase = false }, { Text("Touched parts") })
-                            FilterChip(wholeErase, { wholeErase = true }, { Text("Whole lines") })
-                        }
-                        special == "wand" -> Column {
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(!colorRange, { colorRange = false }, { Text("Magic wand") })
-                                FilterChip(colorRange, { colorRange = true }, { Text("Colour range") })
-                                listOf("replace" to "New", "add" to "Add", "subtract" to "Subtract").forEach { (k, n) -> FilterChip(selMode == k, { selMode = k }, { Text(n) }) }
-                                AssistChip({ selTolerance = FILL_TOLERANCES.next(selTolerance) }, { Text("Tolerance: $selTolerance") })
-                            }
-                            if (pixelSel == null) Text(if (colorRange) "Tap a colour: every pixel like it is selected" else "Tap an area to select it",
-                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                            else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AssistChip({ refine("invert" to true) }, { Text("Invert") }, leadingIcon = { Icon(MuseIcons.SelectionInverse, null, Modifier.size(18.dp)) })
-                                AssistChip({ refine("grow" to 4) }, { Text("Grow") })
-                                AssistChip({ refine("grow" to -4) }, { Text("Shrink") })
-                                AssistChip({ refine("feather" to 6) }, { Text("Feather") })
-                                AssistChip({ pixelAction("fill") }, { Text("Fill") }, enabled = !layer.vector, leadingIcon = { Icon(MuseIcons.PaintBucket, null, Modifier.size(18.dp)) })
-                                AssistChip({ pixelAction("delete") }, { Text("Clear") }, enabled = !layer.vector)
-                                AssistChip({ pixelAction("copy")?.let { pixelSel = null; special = null; moving = true; ctx.toast("Copied to a new layer: drag it into place") } }, { Text("Copy") },
-                                    enabled = !layer.vector, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
-                                AssistChip({ pixelAction("new_layer")?.let { pixelSel = null } }, { Text("Cut to layer") }, enabled = !layer.vector)
-                                TextButton({ pixelSel = null }) { Text("Deselect") }
-                            }
-                        }
-                        special == "lasso" -> Text("Draw around what you want to select", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                        special == "gradient" -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Drag from the colour to clear", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                            FilterChip(!radial, { radial = false }, { Text("Linear") })
-                            FilterChip(radial, { radial = true }, { Text("Radial") })
-                        }
-                        special == "fill" -> Column {
+                })) { pick(e = true) },
+                BarTool(MuseIcons.PaintBucket, "Fill", active = special == "fill", panel = {
+                    Column {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(if (layer.vector) "Draw around to fill" else "Tap to fill · draw around to lasso-fill", style = MaterialTheme.typography.labelMedium)
                             if (!layer.vector) {
                                 Box {
                                     var open by remember { mutableStateOf(false) }
@@ -367,76 +320,33 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             }
                         }
                         }
-                        panel == "brush" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AssistChip({ showBrushLibrary = true }, { Text("Library") }, leadingIcon = { Icon(MuseIcons.Swatches, null, Modifier.size(18.dp)) })
-                            AssistChip({ showBrushEditor = true }, { Text("Edit brush") }, leadingIcon = { Icon(MuseIcons.Sliders, null, Modifier.size(18.dp)) })
-                            val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().sortedBy { it.id !in l.favorites() } } }
-                            lib.forEach { p -> FilterChip(presetName == p.name && brush == p.brush && spec == p.spec, { usePreset(p) }, label = { Text(p.name) }) }
-                            DASHES.forEach { d -> FilterChip(dash == d, { dash = d }, { Text(label(d)) }) }
-                            // steadies shaky lines by averaging neighbouring points
-                            AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
+                }) { pick(sp = "fill") },
+                BarTool(MuseIcons.Lasso, "Select", active = special == "lasso" || special == "wand", children = listOf(
+                    BarTool(MuseIcons.Lasso, "Lasso", active = special == "lasso") { pick(sp = "lasso") },
+                    BarTool(MuseIcons.MagicWand, "Wand", active = special == "wand" && !colorRange, panel = wandOptions) { pick(sp = "wand"); colorRange = false },
+                    BarTool(MuseIcons.Eyedropper, "Colour", active = special == "wand" && colorRange, panel = wandOptions) { pick(sp = "wand"); colorRange = true },
+                )),
+                BarTool(MuseIcons.OpenWith, "Move") { pick(e = erase, m = true) },
+                BarTool(MuseIcons.Sliders, "Tools", active = special == "gradient" || special == "pick" || special == "path", children = listOfNotNull(
+                    BarTool(MuseIcons.Gradient, "Gradient", active = special == "gradient", panel = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(!radial, { radial = false }, { Text("Linear") })
+                            FilterChip(radial, { radial = true }, { Text("Radial") })
                         }
-                    }
-                    // the strip an artist reaches for most: colours, and which layer they paint on
-                    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ColorRow(color, { color = it; erase = false }, Modifier.weight(1f))
-                        Row(
-                            Modifier.padding(start = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .clickable { showLayers = true }.semantics(mergeDescendants = true) { contentDescription = "Layers" }.padding(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Thumb(project, layerId, 32.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Icon(MuseIcons.Layers, null, Modifier.size(20.dp))
-                            Text(" ${project.layers.indexOf(layer) + 1}/${project.layers.size}", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        },
-    ) { pad ->
-        Row(Modifier.padding(pad).fillMaxSize()) {
-            // the tool rail, Ibis Paint style: one tap picks a tool, tapping the active brush opens its options
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxHeight().width(56.dp)) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ToolButton(MuseIcons.Brush, "Brush", !erase && !moving && special == null) { tool(false, false, "brush") }
-                    ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving && special == null) { tool(true, false, null) }
-                    if (layer.vector) ToolButton(MuseIcons.PenNib, "Edit path", special == "path") { tool(false, false, null); special = "path" }
-                    ToolButton(MuseIcons.PaintBucket, "Fill", special == "fill") { tool(false, false, null); special = "fill" }
-                    ToolButton(MuseIcons.Gradient, "Gradient", special == "gradient") { tool(false, false, null); special = "gradient" }
-                    ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
-                    ToolButton(MuseIcons.Lasso, "Lasso", special == "lasso") { tool(false, false, null); special = "lasso" }
-                    ToolButton(MuseIcons.MagicWand, "Select", special == "wand") { tool(false, false, null); special = "wand" }
-                    ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
-                    if (layer.mask != null) ToolButton(MuseIcons.Mask, if (maskEdit) "Stop editing the mask" else "Edit mask", maskEdit) { maskEdit = !maskEdit; if (special == "fill") special = null }
-                    Box {
-                        ToolButton(when { ruler?.perspective == true -> MuseIcons.Perspective; symmetry != null -> MuseIcons.Symmetry; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
-                            "Rulers and symmetry", ruler != null || symmetry != null) { rulerMenu = true }
-                        val (w, h) = project.width.toFloat() to project.height.toFloat()
-                        DropdownMenu(rulerMenu, { rulerMenu = false }) {
-                            @Composable fun item(text: String, on: Boolean, pick: () -> Unit) = DropdownMenuItem(text = { Text(text) }, onClick = { pick(); rulerMenu = false },
-                                trailingIcon = { if (on) Icon(MuseIcons.Check, null) })
-                            Text("Ruler", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            item("No ruler", ruler == null) { ruler = null }
-                            item("Straight", ruler?.let { !it.circle && !it.perspective } == true) { ruler = Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2) }
-                            item("Circle", ruler?.circle == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2) }
-                            // vanishing points start on a horizon at 40% height, the third below the picture
-                            item("Perspective: 1 point", ruler?.vanish?.size == 2) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w / 2, h * 0.4f)) }
-                            item("Perspective: 2 points", ruler?.vanish?.size == 4) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.4f, w * 0.95f, h * 0.4f)) }
-                            item("Perspective: 3 points", ruler?.vanish?.size == 6) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.35f, w * 0.95f, h * 0.35f, w / 2, h * 1.3f)) }
-                            HorizontalDivider()
-                            Text("Symmetry", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-                            item("No symmetry", symmetry == null) { symmetry = null }
-                            listOf("vertical" to "Mirror left-right", "horizontal" to "Mirror top-bottom", "quad" to "Four ways").forEach { (t, name) ->
-                                item(name, symmetry?.type == t) { symmetry = Symmetry(t, symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2)) }
-                            }
-                            listOf(4, 6, 8, 12, 16).forEach { n -> item("Radial ×$n", symmetry?.let { it.type == "radial" && it.count == n && !it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n) } }
-                            listOf(6, 8, 12).forEach { n -> item("Kaleidoscope ×$n", symmetry?.let { it.type == "radial" && it.count == n && it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n, mirror = true) } }
-                        }
-                    }
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+                    }) { pick(sp = "gradient") },
+                    BarTool(MuseIcons.Eyedropper, "Picker", active = special == "pick") { pick(sp = "pick") },
+                    if (layer.vector) BarTool(MuseIcons.PenNib, "Path", active = special == "path") { pick(sp = "path") } else null,
+                    if (layer.mask != null && !maskEdit) BarTool(MuseIcons.Mask, "Mask") { maskEdit = true; if (special == "fill") special = null } else null,
+                )),
+            ), key = "main", pinned = listOf(
+                BarTool(MuseIcons.Palette, "Color", swatch = Color(colorToArgb(color)), panel = { ColorRow(color, { color = it; erase = false }) }),
+                BarTool(MuseIcons.Layers, "${project.layers.indexOf(layer) + 1}/${project.layers.size}", description = "Layers") { showLayers = true },
+            ))
+        }
+    }
+
+    Scaffold(bottomBar = bar) { pad ->
+        Box(Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize()) {
                 DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
                     mask = remember(pixelSel) { pixelSel?.let { app.renderer.image(it)?.asImageBitmap() } },
@@ -492,16 +402,84 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         }
                     }
                 }
-                if (showRefs) ReferenceWindow(project, onPick = { color = it; erase = false }, onClose = { showRefs = false }, Modifier.align(Alignment.TopStart).padding(8.dp))
-                if (!moving) Surface(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
-                    shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-                ) {
-                    Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        VerticalSlider("${size.roundToInt()}", "Size", size, 1f..200f) { size = it }
-                        Spacer(Modifier.height(12.dp))
-                        VerticalSlider("${(opacity * 100).roundToInt()}%", "Opacity", opacity, 0.05f..1f) { opacity = it }
+            if (showRefs) ReferenceWindow(project, onPick = { color = it; erase = false }, onClose = { showRefs = false }, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 56.dp, start = 8.dp))
+            // floating round buttons, the canvas stays whole: leave, undo and redo on the left; view and extras on the right
+            Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundButton(MuseIcons.Close, "Exit", onClick = back)
+                RoundButton(MuseIcons.Undo, "Undo", enabled = canUndo) { ctx.run("projects_undo", "projectId" to id) }
+                RoundButton(MuseIcons.Redo, "Redo", enabled = canRedo) { ctx.run("projects_redo", "projectId" to id) }
+            }
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pixelSel != null) RoundButton(MuseIcons.SelectionSlash, "Deselect") { pixelSel = null }
+                if (view != View()) RoundButton(MuseIcons.ResetView, "Reset view") { view = View() }
+                Box {
+                    RoundButton(when { ruler?.perspective == true -> MuseIcons.Perspective; symmetry != null -> MuseIcons.Symmetry; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
+                        "Rulers and symmetry", on = ruler != null || symmetry != null) { rulerMenu = true }
+                    val (w, h) = project.width.toFloat() to project.height.toFloat()
+                    DropdownMenu(rulerMenu, { rulerMenu = false }) {
+                            @Composable fun item(text: String, on: Boolean, pick: () -> Unit) = DropdownMenuItem(text = { Text(text) }, onClick = { pick(); rulerMenu = false },
+                                trailingIcon = { if (on) Icon(MuseIcons.Check, null) })
+                            Text("Ruler", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                            item("No ruler", ruler == null) { ruler = null }
+                            item("Straight", ruler?.let { !it.circle && !it.perspective } == true) { ruler = Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2) }
+                            item("Circle", ruler?.circle == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2) }
+                            // vanishing points start on a horizon at 40% height, the third below the picture
+                            item("Perspective: 1 point", ruler?.vanish?.size == 2) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w / 2, h * 0.4f)) }
+                            item("Perspective: 2 points", ruler?.vanish?.size == 4) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.4f, w * 0.95f, h * 0.4f)) }
+                            item("Perspective: 3 points", ruler?.vanish?.size == 6) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.35f, w * 0.95f, h * 0.35f, w / 2, h * 1.3f)) }
+                            HorizontalDivider()
+                            Text("Symmetry", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                            item("No symmetry", symmetry == null) { symmetry = null }
+                            listOf("vertical" to "Mirror left-right", "horizontal" to "Mirror top-bottom", "quad" to "Four ways").forEach { (t, name) ->
+                                item(name, symmetry?.type == t) { symmetry = Symmetry(t, symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2)) }
+                            }
+                            listOf(4, 6, 8, 12, 16).forEach { n -> item("Radial ×$n", symmetry?.let { it.type == "radial" && it.count == n && !it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n) } }
+                            listOf(6, 8, 12).forEach { n -> item("Kaleidoscope ×$n", symmetry?.let { it.type == "radial" && it.count == n && it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n, mirror = true) } }
                     }
+                }
+                Box {
+                    RoundButton(MuseIcons.MoreVert, "More") { menu = true }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("References") }, leadingIcon = { Icon(MuseIcons.Images, null) }, onClick = { menu = false; showRefs = !showRefs })
+                        DropdownMenuItem(text = { Text(if (view.flipped) "Unflip view" else "Flip view") }, leadingIcon = { Icon(MuseIcons.FlipHorizontal, null) }, onClick = { menu = false; view = view.copy(flipped = !view.flipped) })
+                        HorizontalDivider()
+                        listOf(
+                            "PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
+                            "JPEG" to arrayOf<Pair<String, Any?>>("format" to "jpeg"),
+                            "This layer" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
+                        ).forEach { (label, extra) ->
+                            DropdownMenuItem(text = { Text("Export $label") }, leadingIcon = { Icon(MuseIcons.Download, null) }, onClick = {
+                                menu = false
+                                ctx.run("projects_export", "projectId" to id, *extra)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                            })
+                        }
+                        DropdownMenuItem(text = { Text("Time-lapse") }, leadingIcon = { Icon(MuseIcons.Movie, null) }, onClick = {
+                            menu = false
+                            ctx.run("projects_export", "projectId" to id, "format" to "mp4")?.let { ctx.toast("Time-lapse queued") }
+                        })
+                        DropdownMenuItem(text = { Text("To Library") }, leadingIcon = { Icon(MuseIcons.PhotoLibrary, null) }, onClick = {
+                            menu = false
+                            ctx.run("drawing_publish_to_library", "projectId" to id)?.let { ctx.toast("Added to the Library") }
+                        })
+                        DropdownMenuItem(text = { Text("Layer to Library") }, leadingIcon = { Icon(MuseIcons.Layers, null) }, onClick = {
+                            menu = false
+                            ctx.run("drawing_publish_to_library", "projectId" to id, "layerId" to layerId, "name" to "${project.name} – ${layer.name}")?.let { ctx.toast("Added to the Library") }
+                        })
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Exports") }, leadingIcon = { Icon(MuseIcons.Bell, null) }, onClick = { menu = false; showExports = true })
+                        DropdownMenuItem(text = { Text("Pen & touch") }, leadingIcon = { Icon(MuseIcons.PenNib, null) }, onClick = { menu = false; showStylus = true })
+                    }
+                }
+            }
+            // size and opacity: two slim sliders on the edge, out of the way of the drawing hand
+            if (!moving) Surface(
+                Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f), shadowElevation = 2.dp,
+            ) {
+                Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    VerticalSlider("${size.roundToInt()}", "Size", size, 1f..200f) { size = it }
+                    Spacer(Modifier.height(12.dp))
+                    VerticalSlider("${(opacity * 100).roundToInt()}%", "Opacity", opacity, 0.05f..1f) { opacity = it }
                 }
             }
         }
@@ -522,6 +500,15 @@ private val FILL_GAPS = listOf(0, 4, 8, 16, 32)
 private val FILL_TOLERANCES = listOf(32, 64, 128, 8, 16)
 private val FILL_EXPANDS = listOf(1, 2, 4, 0)
 private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
+
+@Composable
+internal fun RoundButton(icon: ImageVector, description: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
+    Surface(onClick = onClick, enabled = enabled, shape = CircleShape, shadowElevation = 3.dp, modifier = Modifier.size(42.dp).semantics { contentDescription = description },
+        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = when { on -> MaterialTheme.colorScheme.onPrimary; enabled -> MaterialTheme.colorScheme.onSurface; else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) })
+        }
+    }
 
 @Composable
 private fun ToolButton(icon: ImageVector, label: String, selected: Boolean = false, onClick: () -> Unit) =

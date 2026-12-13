@@ -1,6 +1,7 @@
 package app.muse.app
 
 import app.muse.app.ui.thumbDispatcher
+import app.muse.app.ui.greetingHour
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ class ScreenGalleryTest {
 
     private fun gallery(variant: String) {
         thumbDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        greetingHour = { 9 }
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")) // the export list shows clock times
         val f = Fixtures(app)
         var screen by mutableStateOf<@Composable () -> Unit>({ HomeScreen(open = {}) })
@@ -66,6 +68,9 @@ class ScreenGalleryTest {
             rule.mainClock.autoAdvance = true; screen = back
         }
 
+        show { SplashScreen(millis = 600_000) {} }
+        shot("00-splash")
+        show { HomeScreen(open = {}) }
         shot("01-home-empty")
         dialogShot("02-new-design-dialog") { tap("Studio") }
 
@@ -80,7 +85,7 @@ class ScreenGalleryTest {
         shot("19-projects-tab")
         tap("Library")
         shot("20-library-tab")
-        tap("Create")
+        rule.onNodeWithContentDescription("Create").performClick()
         shot("21-create-sheet")
 
         show { DrawingScreen(drawing, back = {}) }
@@ -94,6 +99,7 @@ class ScreenGalleryTest {
         shot("18-drawing-brush-ruler")
         f.call("drawing_set_guides", "projectId" to drawing, "ruler" to kotlinx.serialization.json.JsonNull) // rulers stay with the drawing now: clear it for the next shots
         show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Color").performClick()
         rule.onNodeWithContentDescription("Custom color").performClick()
         shot("17-color-picker")
 
@@ -103,7 +109,7 @@ class ScreenGalleryTest {
         shot("43-shape-picker")
         tap("Star")
         shot("07-studio-shape")
-        tap("Done")
+        rule.onNodeWithContentDescription("Close").performClick()
         tap("Image")
         shot("08-asset-picker")
         rule.onAllNodes(androidx.compose.ui.test.hasText("Character"))[0].performClick()
@@ -112,8 +118,9 @@ class ScreenGalleryTest {
         shot("10-crop-sheet")
 
         show { StudioScreen(poster, back = {}) }
-        rule.onNodeWithText("Select").performScrollTo().performClick()
-        tap("Group")
+        rule.onNodeWithText("Select all").performScrollTo().performClick()
+        tap("Arrange")
+        rule.onNodeWithText("Group").performScrollTo().performClick()
         shot("22-studio-group")
         val title = (app.muse.project(poster) as app.muse.core.DesignProject).layers.filterIsInstance<app.muse.core.TextLayer>().first()
         show { FontSheet(title, onDismiss = {}) { _, _ -> } }
@@ -152,6 +159,7 @@ class ScreenGalleryTest {
         shot("28-speed-sheet")
         show { VideoScreen(video, back = {}) }
         rule.onAllNodes(androidx.compose.ui.test.hasText("sky.png"))[0].performClick()
+        tap("Frame")
         tap("Transform")
         shot("29-clip-transform")
 
@@ -170,7 +178,8 @@ class ScreenGalleryTest {
         f.call("studio_set_clip_look", "projectId" to video, "clipId" to vp.clips[1].id, "transition" to "dissolve", "transitionMs" to 600)
         show { VideoScreen(video, back = {}) }
         rule.onAllNodes(androidx.compose.ui.test.hasText("sky.png"))[1].performClick()
-        tap("Dissolve")
+        tap("Look")
+        tap("Transition")
         shot("31-transition-sheet")
         show { EffectsSheet(listOf(Fx("glow", 0.6f), Fx("blur", 0.3f, enabled = false), Fx("vignette", 0.8f)), {}) {} }
         shot("32-effects-sheet")
@@ -181,9 +190,11 @@ class ScreenGalleryTest {
         f.call("drawing_draw_stroke", "projectId" to drawing, "layerId" to vl, "size" to 24, "color" to "#FFE53935",
             "points" to kotlinx.serialization.json.JsonArray((0..40).map { i -> kotlinx.serialization.json.JsonArray(listOf(300f + i * 36f, 1024f + 300f * kotlin.math.sin(i / 40.0 * Math.PI * 2).toFloat()).map { kotlinx.serialization.json.JsonPrimitive(it) }) }))
         show { DrawingScreen(drawing, back = {}) }
-        rule.onNodeWithContentDescription("Edit path").performClick()
+        rule.onNodeWithContentDescription("Tools").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Path").performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) }
         shot("34-vector-path-edit")
+        rule.onNodeWithContentDescription("Close").performClick()
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
         shot("35-add-vector-layer")
@@ -222,7 +233,7 @@ class ScreenGalleryTest {
         f.call("studio_set_guides", "projectId" to poster, "bleed" to 36, "safeMargin" to 90)
         show { StudioScreen(poster, back = {}) }
         shot("46-studio-guides")
-        rule.onNodeWithContentDescription("Canvas size and guides").performClick()
+        tap("Canvas")
         shot("45-canvas-sheet")
         val ref = app.muse.assets.add("ref", "ref.png", java.io.ByteArrayOutputStream().also {
             android.graphics.Bitmap.createBitmap(120, 90, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(230, 120, 60)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
@@ -233,6 +244,7 @@ class ScreenGalleryTest {
         f.call("drawing_set_references", "projectId" to drawing, "assetIds" to kotlinx.serialization.json.JsonArray(emptyList()))
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Wand").performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(0f, -height * 0.1f)) } // inside the ring, off the red line
         shot("48-magic-wand")
 
@@ -241,7 +253,7 @@ class ScreenGalleryTest {
         f.call("studio_add_marker", "projectId" to video, "atMs" to 300, "name" to "Intro")
         f.call("studio_add_marker", "projectId" to video, "atMs" to 4200, "name" to "Drop", "color" to "#FFE53935")
         show { VideoScreen(video, back = {}) }
-        rule.onNodeWithText("Drop").performClick()
+        rule.onNodeWithContentDescription("Marker Drop").performClick()
         shot("49-video-markers")
         val maskLayer = (app.muse.project(drawing) as app.muse.core.DrawingProject).layers.last().id // the one the screen opens on
         fun line(vararg xy: Float) = kotlinx.serialization.json.JsonArray(xy.toList().chunked(2).map { kotlinx.serialization.json.JsonArray(it.map { v -> kotlinx.serialization.json.JsonPrimitive(v) }) })
@@ -249,11 +261,13 @@ class ScreenGalleryTest {
         f.call("drawing_set_layer_mask", "projectId" to drawing, "layerId" to maskLayer, "action" to "add")
         f.call("drawing_draw_stroke", "projectId" to drawing, "layerId" to maskLayer, "target" to "mask", "size" to 300, "points" to line(1024f, 1200f, 1024f, 1800f))
         show { DrawingScreen(drawing, back = {}) }
-        rule.onNodeWithContentDescription("Edit mask").performClick()
+        rule.onNodeWithContentDescription("Tools").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Mask").performClick()
         shot("50-drawing-mask")
         show { DrawingScreen(drawing, back = {}) }
-        rule.onNodeWithContentDescription("Move layer").performClick()
-        rule.onAllNodes(androidx.compose.ui.test.hasText("+ ", substring = true))[0].performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Move").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("With").performClick()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Ink"))[0].performClick()
         shot("51-move-layers")
 
         // batch 7: tone, pen settings, palettes, the export queue, audio lanes

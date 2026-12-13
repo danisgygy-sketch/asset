@@ -3,6 +3,7 @@ package app.muse.app.ui
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -201,5 +202,72 @@ fun ToolItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Strin
     ) {
         Icon(icon, null, tint = tint)
         Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/**
+ * One button of an editor's bottom bar. A tool either acts ([onClick]), opens its [children] in the bar (a group, with a
+ * back arrow), or shows a small control strip above the bar ([panel], tap again to hide it).
+ */
+class BarTool(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false,
+    val children: List<BarTool>? = null, val panel: (@Composable ColumnScope.() -> Unit)? = null,
+    val swatch: androidx.compose.ui.graphics.Color? = null, val description: String = label, val onClick: () -> Unit = {},
+)
+
+/**
+ * The editors' single bottom bar: only the top-level tools show; groups open in place and controls appear only while used,
+ * so the canvas keeps the screen. [key] resets it (a new selection starts at the top); [open] starts inside that group.
+ */
+@Composable
+fun EditorBar(tools: List<BarTool>, key: Any?, onClose: (() -> Unit)? = null, open: String? = null, pinned: List<BarTool> = emptyList()) {
+    var path by remember(key) { mutableStateOf(listOfNotNull(open)) } // labels of the opened groups
+    var shown by remember(key) { mutableStateOf<String?>(null) } // label of the tool whose panel is up
+    var level = tools
+    path.forEach { l -> level = level.firstOrNull { it.label == l }?.children ?: level }
+    val panel = (level + pinned).firstOrNull { it.label == shown }?.panel
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(colors.surfaceContainerLow).navigationBarsPadding()) {
+        if (panel != null) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = panel)
+        Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment = Alignment.CenterVertically) {
+            val back = if (path.isNotEmpty()) ({ path = path.dropLast(1); shown = null }) else onClose
+            if (back != null) {
+                IconButton(back, Modifier.padding(start = 4.dp)) { Icon(if (path.isNotEmpty()) MuseIcons.ChevronLeft else MuseIcons.Close, if (path.isNotEmpty()) "Back" else "Close") }
+                Box(Modifier.width(1.dp).height(32.dp).background(colors.outlineVariant))
+            }
+            @Composable fun button(t: BarTool) {
+                    val on = t.active || shown == t.label
+                    val tint = when { !t.enabled -> colors.onSurface.copy(alpha = 0.38f); on -> colors.primary; else -> colors.onSurface }
+                    Column(
+                        Modifier.widthIn(min = 60.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .clickable(enabled = t.enabled) {
+                                when {
+                                    t.children != null -> { path = path + t.label; shown = null }
+                                    // a tool with options is also a mode (fill, wand): picking it shows them, tapping again hides them
+                                    t.panel != null -> { shown = if (shown == t.label) null else t.label; t.onClick() }
+                                    else -> t.onClick()
+                                }
+                            }.semantics(mergeDescendants = true) { contentDescription = t.description; selected = on }.padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box {
+                            if (t.swatch != null) Box(Modifier.size(24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(t.swatch)
+                                .border(2.dp, if (on) colors.primary else colors.outline, androidx.compose.foundation.shape.CircleShape))
+                            else Icon(t.icon, null, Modifier.size(24.dp), tint = tint)
+                            // a dot marks a group, so it reads as "more inside"
+                            if (t.children != null) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 2.dp).size(4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tint))
+                        }
+                        Text(t.label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+            }
+            Row(Modifier.weight(1f).then(Modifier.horizontalScroll(rememberScrollState())).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                level.forEach { button(it) }
+            }
+            // always in reach, whatever group is open (colour and layers while drawing)
+            if (pinned.isNotEmpty()) {
+                Box(Modifier.width(1.dp).height(32.dp).background(colors.outlineVariant))
+                pinned.forEach { button(it) }
+            }
+        }
     }
 }

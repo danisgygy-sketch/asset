@@ -51,10 +51,14 @@ import kotlin.math.roundToLong
 private enum class Track { CLIP, OVERLAY, AUDIO, MARKER }
 private val DP_PER_SECOND = 64.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
-@androidx.annotation.OptIn(UnstableApi::class)
+/** The editors are dark, like a cutting room: the picture is the brightest thing on screen. */
 @Composable
-fun VideoScreen(id: String, back: () -> Unit) {
+fun VideoScreen(id: String, back: () -> Unit) = app.muse.app.MuseTheme(dark = true) { VideoScreenEditor(id, back) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun VideoScreenEditor(id: String, back: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.museApp
     val project = rememberProject<VideoProject>(id)
@@ -103,68 +107,75 @@ fun VideoScreen(id: String, back: () -> Unit) {
     }
     ExportToasts(id, "Video")
 
-    val wide = isWide()
-    val tools: @Composable ColumnScope.() -> Unit = {
-                    val sel = selected
-                    val clip = sel?.takeIf { it.first == Track.CLIP }?.let { s -> project.clips.firstOrNull { it.id == s.second } }
-                    val layer = sel?.takeIf { it.first == Track.OVERLAY }?.let { s -> project.layers.firstOrNull { it.id == s.second } }
-                    val audio = sel?.takeIf { it.first == Track.AUDIO }?.let { s -> project.audio.firstOrNull { it.id == s.second } }
-                    val marker = sel?.takeIf { it.first == Track.MARKER }?.let { s -> project.markers.firstOrNull { it.id == s.second } }
-                    when {
-                        marker != null -> MarkerPanel(project, marker, playhead, onJump = { playing = false; playhead = it }) { selected = null }
-                        clip != null -> ClipPanel(project, clip, playhead, magnet) { selected = null }
-                        layer != null -> OverlayPanel(project, layer, playhead, onEditText = { editText = it }) { selected = null }
-                        audio != null -> AudioPanel(project, audio, playhead, magnet) { selected = null }
-                        else -> {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                ToolItem(MuseIcons.Movie, "Clip") { picker = AssetKind.CLIP }
-                                ToolItem(MuseIcons.TextFields, "Text", duration > 0) { addingText = true }
-                                ToolItem(MuseIcons.PictureInPicture, "Overlay", duration > 0 && project.layers.count { it is VideoLayer } < Limits.MAX_VIDEO_TRACKS) { picker = AssetKind.VIDEO }
-                                ToolItem(MuseIcons.EmojiEmotions, "Sticker", duration > 0) { picker = AssetKind.IMAGE }
-                                ToolItem(MuseIcons.MusicNote, "Audio", duration > 0) { picker = AssetKind.AUDIO }
-                            }
-                            Text("Swipe the timeline to move through the video. Tap a bar to edit it.",
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+    // the editor's one bar: what is selected decides the tools; Filter and Effect jump into the clip under the playhead
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    fun clipAtPlayhead() = project.clips.zip(project.clipStarts()).lastOrNull { (_, st) -> st <= playhead }?.first ?: project.clips.firstOrNull()
+    val bar: @Composable () -> Unit = {
+        val sel = selected
+        val clip = sel?.takeIf { it.first == Track.CLIP }?.let { s -> project.clips.firstOrNull { it.id == s.second } }
+        val layer = sel?.takeIf { it.first == Track.OVERLAY }?.let { s -> project.layers.firstOrNull { it.id == s.second } }
+        val audio = sel?.takeIf { it.first == Track.AUDIO }?.let { s -> project.audio.firstOrNull { it.id == s.second } }
+        val marker = sel?.takeIf { it.first == Track.MARKER }?.let { s -> project.markers.firstOrNull { it.id == s.second } }
+        val done = { selected = null; openGroup = null }
+        when {
+            marker != null -> MarkerBar(project, marker, playhead, onJump = { playing = false; playhead = it }, done)
+            clip != null -> ClipBar(project, clip, playhead, magnet, openGroup, done)
+            layer != null -> OverlayBar(project, layer, playhead, onEditText = { editText = it }, done)
+            audio != null -> AudioBar(project, audio, playhead, magnet, done)
+            else -> {
+                val has = duration > 0
+                fun look(group: String) { clipAtPlayhead()?.let { openGroup = group; selected = Track.CLIP to it.id } }
+                EditorBar(listOf(
+                    BarTool(MuseIcons.Scissors, "Edit", children = listOf(
+                        BarTool(MuseIcons.Movie, "Add clip") { picker = AssetKind.CLIP },
+                        BarTool(MuseIcons.PictureInPicture, "Overlay", has && project.layers.count { it is VideoLayer } < Limits.MAX_VIDEO_TRACKS) { picker = AssetKind.VIDEO },
+                        BarTool(MuseIcons.Magnet, "Magnet", active = magnet) { magnet = !magnet },
+                        BarTool(MuseIcons.FrameCorners, "Canvas") { showCanvas = true },
+                    )),
+                    BarTool(MuseIcons.MusicNote, "Audio", has) { picker = AssetKind.AUDIO },
+                    BarTool(MuseIcons.TextFields, "Text", has) { addingText = true },
+                    BarTool(MuseIcons.Sticker, "Sticker", has) { picker = AssetKind.IMAGE },
+                    BarTool(MuseIcons.Star, "Effect", project.clips.isNotEmpty()) { look("Look") },
+                    BarTool(MuseIcons.Contrast, "Filter", project.clips.isNotEmpty()) { look("Look") },
+                    BarTool(MuseIcons.BookmarkSimple, "Markers", children = listOf(
+                        BarTool(MuseIcons.SkipBack, "Previous", project.markers.any { it.atMs < playhead }) { project.markers.lastOrNull { it.atMs < playhead }?.let { playing = false; playhead = it.atMs } },
+                        BarTool(MuseIcons.Add, "Add") { ctx.run("studio_add_marker", "projectId" to id, "atMs" to playhead, "name" to "Marker ${project.markers.size + 1}")?.let { selected = Track.MARKER to it.str("markerId") } },
+                        BarTool(MuseIcons.SkipForward, "Next", project.markers.any { it.atMs > playhead }) { project.markers.firstOrNull { it.atMs > playhead }?.let { playing = false; playhead = it.atMs } },
+                    )),
+                ), key = "root")
+            }
+        }
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BackButton(back) },
-                actions = {
-                    IconButton({ showCanvas = true }) { Icon(MuseIcons.FrameCorners, "Canvas size and guides") }
-                    Box(Modifier.padding(end = 8.dp)) {
-                        Button(onClick = { exportMenu = true }) { Text("Export") }
-                        DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
-                            DropdownMenuItem(text = { Text("MP4 video") }, onClick = {
-                                exportMenu = false
-                                ctx.run("projects_export", "projectId" to id, "format" to "mp4")
-                            })
-                            DropdownMenuItem(text = { Text("This frame as PNG") }, onClick = {
-                                exportMenu = false
-                                ctx.run("projects_export", "projectId" to id, "timeMs" to playhead)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
-                            })
-                            DropdownMenuItem(text = { Text("Export queue…") }, onClick = { exportMenu = false; showExports = true })
-                        }
+            Row(Modifier.statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(back) { Icon(MuseIcons.Close, "Exit") }
+                Spacer(Modifier.weight(1f))
+                // the output size; tap for canvas size and guides
+                AssistChip({ showCanvas = true }, { Text("${minOf(project.width, project.height)}P") }, shape = CircleShape,
+                    trailingIcon = { Icon(MuseIcons.ExpandMore, null, Modifier.size(16.dp)) }, border = null,
+                    colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh))
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.padding(end = 8.dp)) {
+                    Button(onClick = { exportMenu = true }, shape = RoundedCornerShape(12.dp)) { Text("Export") }
+                    DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
+                        DropdownMenuItem(text = { Text("MP4 video") }, onClick = { exportMenu = false; ctx.run("projects_export", "projectId" to id, "format" to "mp4") })
+                        DropdownMenuItem(text = { Text("This frame (PNG)") }, onClick = {
+                            exportMenu = false
+                            ctx.run("projects_export", "projectId" to id, "timeMs" to playhead)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                        })
+                        DropdownMenuItem(text = { Text("Queue") }, onClick = { exportMenu = false; showExports = true })
                     }
-                },
-            )
-        },
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            if (export.state == "running" && export.projectId == id) {
-                LinearProgressIndicator({ export.progress }, Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Exporting MP4… ${(export.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp).weight(1f))
-                    TextButton({ showExports = true }) { Text("Queue") }
                 }
             }
-            Row(Modifier.weight(1f)) {
-            Column(Modifier.weight(1f)) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceDim).padding(12.dp), contentAlignment = Alignment.Center) {
+        },
+        bottomBar = bar,
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            if (export.state == "running" && export.projectId == id) LinearProgressIndicator({ export.progress }, Modifier.fillMaxWidth().clickable { showExports = true })
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                 val pl = player
                 if (playing && pl != null) AndroidView({ SurfaceView(it) }, Modifier.aspectRatio(project.width.toFloat() / project.height), update = { pl.setVideoSurfaceView(it) })
                 else frame?.let {
@@ -174,35 +185,20 @@ fun VideoScreen(id: String, back: () -> Unit) {
                         Canvas(Modifier.matchParentSize()) { val k = size.width / w; scale(k, k, Offset.Zero) { layoutGuides(project.guides, w, h, k) } }
                     }
                 }
-                if (project.clips.isEmpty()) Text("Add a clip to start", color = Color.White)
+                if (project.clips.isEmpty()) FilledTonalIconButton({ picker = AssetKind.CLIP }, Modifier.size(72.dp)) { Icon(MuseIcons.Add, "Add clip", Modifier.size(32.dp)) }
             }
-            // time on the left, play in the middle, undo and redo on the right, right above the timeline
-            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterStart))
-                FilledTonalIconButton({ if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0, modifier = Modifier.size(48.dp).align(Alignment.Center)) {
-                    Icon(if (playing) MuseIcons.Pause else MuseIcons.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(28.dp))
+            // play in the middle, undo and redo on the right, the time under them
+            Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                IconButton({ if (playhead >= duration) playhead = 0; playing = !playing }, enabled = duration > 0, modifier = Modifier.size(48.dp).align(Alignment.Center)) {
+                    Icon(if (playing) MuseIcons.Pause else MuseIcons.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(30.dp))
                 }
                 Row(Modifier.align(Alignment.CenterEnd)) {
-                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
-                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
+                    IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo", Modifier.size(20.dp)) }
+                    IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo", Modifier.size(20.dp)) }
                 }
+                Text("${formatMs(playhead)} / ${formatMs(duration)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterStart))
             }
-            // snapping, markers and quick jumps between them
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconToggleButton(magnet, { magnet = it }) { Icon(MuseIcons.Magnet, if (magnet) "Magnetic timeline on" else "Magnetic timeline off", tint = if (magnet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                IconButton({ project.markers.lastOrNull { it.atMs < playhead }?.let { playing = false; playhead = it.atMs; selected = Track.MARKER to it.id } }, enabled = project.markers.any { it.atMs < playhead }) { Icon(MuseIcons.SkipBack, "Previous marker") }
-                IconButton({ ctx.run("studio_add_marker", "projectId" to id, "atMs" to playhead, "name" to "Marker ${project.markers.size + 1}")?.let { selected = Track.MARKER to it.str("markerId") } }) { Icon(MuseIcons.BookmarkSimple, "Add marker") }
-                IconButton({ project.markers.firstOrNull { it.atMs > playhead }?.let { playing = false; playhead = it.atMs; selected = Track.MARKER to it.id } }, enabled = project.markers.any { it.atMs > playhead }) { Icon(MuseIcons.SkipForward, "Next marker") }
-                project.markers.forEach { m ->
-                    AssistChip({ playing = false; playhead = m.atMs; selected = Track.MARKER to m.id }, { Text(m.name.ifBlank { formatMs(m.atMs) }, maxLines = 1) },
-                        modifier = Modifier.padding(end = 4.dp), leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(Color(colorToArgb(m.color)))) })
-                }
-            }
-            Timeline(project, playhead, selected, magnet, onSelect = { selected = it }, onScrub = { playing = false; playhead = it.coerceIn(0, duration) }) { picker = AssetKind.CLIP }
-            if (!wide) BottomTools(4.dp, tools)
-            }
-            if (wide) SidePanel(4.dp, tools)
-            }
+            Timeline(project, playhead, selected, magnet, onSelect = { selected = it; openGroup = null }, onScrub = { playing = false; playhead = it.coerceIn(0, duration) }) { picker = AssetKind.CLIP }
         }
     }
 
@@ -359,39 +355,51 @@ private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, th
     }
 }
 
-@Composable
-private fun PanelHeader(title: String, onDone: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextButton(onClick = onDone) { Text("Done") }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boolean, onDone: () -> Unit) {
+private fun ClipBar(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boolean, open: String?, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val asset = ctx.museApp.muse.assets.get(c.assetId)
     val index = p.clips.indexOf(c)
-    PanelHeader("${asset?.name ?: "Clip"} · ${formatMs(c.lengthMs)}", onDone)
-    var adjusting by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        ToolItem(MuseIcons.Move, if (c.placed) "Transform (on)" else "Transform") { sheet = "transform" }
-        ToolItem(MuseIcons.Crop, "Crop") { sheet = "crop" }
-        if (asset?.type == "video") ToolItem(MuseIcons.Gauge, speedLabel(c)) { sheet = "speed" }
-        ToolItem(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) }
-        ToolItem(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) }
-        ToolItem(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }
-        ToolItem(MuseIcons.Transition, if (c.transition == "cut") "Transition" else label(c.transition), index > 0) { sheet = "transition" }
-        ToolItem(MuseIcons.Tune, if (c.adjust == null) "Adjust" else "Adjust (on)") { adjusting = true }
-        ToolItem(MuseIcons.MagicWand, if (c.effects.isEmpty()) "Effects" else "Effects (${c.effects.size})") { sheet = "effects" }
-        ToolItem(MuseIcons.Mask, if (c.mask == null) "Mask" else "Mask (on)") { sheet = "mask" }
-        ToolItem(MuseIcons.Key, if (c.key == null) "Remove BG" else "Remove BG (on)") { sheet = "key" }
-        ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id, "ripple" to magnet); onDone() }
-    }
-    if (adjusting) AdjustSheet(c.adjust, onDismiss = { adjusting = false }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
+    val video = asset?.type == "video"
+    fun trim(vararg a: Pair<String, Any?>) = ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, *a)
+    val maxFade = (c.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
+    EditorBar(listOfNotNull(
+        if (video) BarTool(MuseIcons.Scissors, "Trim", panel = {
+            val len = (asset!!.durationMs ?: c.trimEndMs).toFloat()
+            var range by remember(c) { mutableStateOf(c.trimStartMs.toFloat()..c.trimEndMs.toFloat()) }
+            Text("${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
+            RangeSlider(range, { range = it }, valueRange = 0f..len, onValueChangeFinished = { trim("trimStartMs" to range.start.roundToLong(), "trimEndMs" to range.endInclusive.roundToLong(), "ripple" to magnet) })
+        }) else BarTool(MuseIcons.Scissors, "Duration", panel = {
+            FilterSlider("", c.lengthMs / 1000f, 0.5f..15f, "%.1f s".format(c.lengthMs / 1000f)) { trim("durationMs" to (it * 1000).roundToLong(), "ripple" to magnet) }
+        }),
+        BarTool(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) },
+        if (video) BarTool(MuseIcons.Gauge, "Speed", active = c.speed != 1f || c.ramp != null) { sheet = "speed" } else null,
+        if (video) BarTool(MuseIcons.Waveform, "Sound", children = listOf(
+            BarTool(MuseIcons.MusicNote, "Volume", panel = { FilterSlider("", c.volume, 0f..2f, "${(c.volume * 100).roundToInt()}%") { trim("volume" to it) } }),
+            BarTool(MuseIcons.ExpandLess, "Fade in", active = c.fadeInMs > 0, panel = { FilterSlider("", c.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeInMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeInMs" to it.roundToLong()) } }),
+            BarTool(MuseIcons.ExpandMore, "Fade out", active = c.fadeOutMs > 0, panel = { FilterSlider("", c.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeOutMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeOutMs" to it.roundToLong()) } }),
+        )) else null,
+        BarTool(MuseIcons.Move, "Frame", children = listOf(
+            BarTool(MuseIcons.Move, "Transform", active = c.placed) { sheet = "transform" },
+            BarTool(MuseIcons.Crop, "Crop") { sheet = "crop" },
+            BarTool(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) },
+            BarTool(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) },
+        )),
+        BarTool(MuseIcons.Contrast, "Look", children = listOf(
+            BarTool(MuseIcons.Tune, "Filter", active = c.adjust != null) { sheet = "adjust" },
+            BarTool(MuseIcons.Star, "Effects", active = c.effects.isNotEmpty()) { sheet = "effects" },
+            BarTool(MuseIcons.Transition, "Transition", index > 0, active = c.transition != "cut") { sheet = "transition" },
+        )),
+        BarTool(MuseIcons.Mask, "Cutout", children = listOf(
+            BarTool(MuseIcons.Mask, "Mask", active = c.mask != null) { sheet = "mask" },
+            BarTool(MuseIcons.Key, "Remove BG", active = c.key != null) { sheet = "key" },
+        )),
+        BarTool(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id, "ripple" to magnet); onDone() },
+    ), key = c.id, onClose = onDone, open = open)
     when (sheet) {
+        "adjust" -> AdjustSheet(c.adjust, onDismiss = { sheet = null }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
         "transform" -> TransformSheet(p, c) { sheet = null }
         "crop" -> CropSheet(c.crop, c.id, onDismiss = { sheet = null }) { v -> ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, "crop" to JsonArray(v.map(::JsonPrimitive))) }
         "speed" -> SpeedSheet(p.id, "clipId" to c.id, c) { sheet = null }
@@ -400,108 +408,80 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boo
         "key" -> KeySheet(p.id, "clipId" to c.id, c.key) { sheet = null }
         "effects" -> EffectsSheet(c.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "clipId" to c.id, "effects" to fxJson(it)) }
     }
-    if (asset?.type == "video") {
-        val len = (asset.durationMs ?: c.trimEndMs).toFloat()
-        var range by remember(c) { mutableStateOf(c.trimStartMs.toFloat()..c.trimEndMs.toFloat()) }
-        Text("Trim ${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
-        RangeSlider(range, { range = it }, valueRange = 0f..len, onValueChangeFinished = {
-            ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, "trimStartMs" to range.start.roundToLong(), "trimEndMs" to range.endInclusive.roundToLong(), "ripple" to magnet)
-        })
-        var vol by remember(c) { mutableFloatStateOf(c.volume) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-            Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, "volume" to vol) })
-        }
-        // the clip's own sound fades like an audio clip's
-        val maxFade = (c.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
-        FilterSlider("Sound fade in", c.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeInMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeInMs" to it.roundToLong()) }
-        FilterSlider("Sound fade out", c.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeOutMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeOutMs" to it.roundToLong()) }
-    } else {
-        var d by remember(c) { mutableFloatStateOf(c.lengthMs / 1000f) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Show for %.1f s".format(d), style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-            Slider(d, { d = it }, valueRange = 0.5f..15f, modifier = Modifier.weight(1f), onValueChangeFinished = { ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, "durationMs" to (d * 1000).roundToLong(), "ripple" to magnet) })
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEditText: (TextLayer) -> Unit, onDone: () -> Unit) {
+private fun OverlayBar(p: VideoProject, l: DesignLayer, playhead: Long, onEditText: (TextLayer) -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     fun update(vararg a: Pair<String, Any?>) = ctx.run("studio_update_layer", "projectId" to p.id, "layerId" to l.id, *a)
-    PanelHeader(if (l is TextLayer) "Text overlay" else if (l is VideoLayer) "${l.name} · ${formatMs(l.lengthMs)}" else l.name, onDone)
     var sheet by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        if (l is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { onEditText(l) }
-        if (l is VideoLayer) {
-            ToolItem(MuseIcons.Gauge, speedLabel(l)) { sheet = "speed" }
-            ToolItem(MuseIcons.Crop, "Crop") { sheet = "crop" }
-            ToolItem(MuseIcons.FrameCorners, if (l.fit == "fill") "Fill" else "Fit") { update("fit" to if (l.fit == "fill") "fit" else "fill") }
-            // picture-in-picture corners, a small margin in from the edges
-            val m = minOf(p.width, p.height) * 0.04f
-            listOf("Top left" to (m to m), "Top right" to (p.width - l.width - m to m), "Bottom left" to (m to p.height - l.height - m), "Bottom right" to (p.width - l.width - m to p.height - l.height - m))
-                .forEach { (label, xy) -> ToolItem(MuseIcons.PictureInPicture, label) { update("x" to xy.first, "y" to xy.second) } }
-        }
-        listOf(Triple("Top", 0.08f, MuseIcons.AlignTop), Triple("Middle", 0.5f, MuseIcons.AlignMiddle), Triple("Bottom", 0.85f, MuseIcons.AlignBottom)).forEach { (label, f, icon) ->
-            ToolItem(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
-        }
-        ToolItem(MuseIcons.MagicWand, if (l.effects.isEmpty()) "Effects" else "Effects (${l.effects.size})") { sheet = "effects" }
-        ToolItem(MuseIcons.Mask, if (l.mask == null) "Mask" else "Mask (on)") { sheet = "mask" }
-        if (l is ImageLayer || l is VideoLayer) ToolItem(MuseIcons.Key, if (l.key == null) "Remove BG" else "Remove BG (on)") { sheet = "key" }
-        ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }
-    }
     val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
     val keys = p.keyframes[l.id].orEmpty()
     var editing by remember(l.id) { mutableStateOf<Long?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Keys", style = MaterialTheme.typography.labelMedium)
-        keys.forEach { k -> AssistChip({ editing = k.atMs }, { Text(formatMs(k.atMs)) }, leadingIcon = { Icon(MuseIcons.Diamond, null, Modifier.size(16.dp)) }) }
-        val rel = (playhead - t.startMs).coerceIn(0, t.endMs - t.startMs)
-        AssistChip({
-            // a new key holds what is shown now, so adding one never makes the overlay jump
-            val now = keyAt(keys, rel) ?: Keyframe(rel)
-            ctx.run("studio_set_keyframe", "projectId" to p.id, "layerId" to l.id, "atMs" to rel, "dx" to now.dx, "dy" to now.dy, "scale" to now.scale, "rotation" to now.rotation, "opacity" to now.opacity)
-            editing = rel
-        }, { Text("Add key at ${formatMs(rel)}") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(16.dp)) })
-    }
+    val m = minOf(p.width, p.height) * 0.04f
+    val place = listOf(Triple("Top", 0.08f, MuseIcons.AlignTop), Triple("Middle", 0.5f, MuseIcons.AlignMiddle), Triple("Bottom", 0.85f, MuseIcons.AlignBottom)).map { (label, f, icon) ->
+        BarTool(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
+    } + if (l is VideoLayer) listOf("Top left" to (m to m), "Top right" to (p.width - l.width - m to m), "Bottom left" to (m to p.height - l.height - m), "Bottom right" to (p.width - l.width - m to p.height - l.height - m))
+        .map { (label, xy) -> BarTool(MuseIcons.PictureInPicture, label) { update("x" to xy.first, "y" to xy.second) } } else emptyList()
+    val asset = (l as? VideoLayer)?.let { ctx.museApp.muse.assets.get(it.assetId) }
+    EditorBar(listOfNotNull(
+        if (l is TextLayer) BarTool(MuseIcons.Edit, "Edit") { onEditText(l) } else null,
+        if (l is TextLayer) BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(l.color, { update("color" to it) }) }) else null,
+        if (l is VideoLayer) BarTool(MuseIcons.Scissors, "Trim", panel = {
+            var trim by remember(l) { mutableStateOf(l.trimStartMs.toFloat()..l.trimEndMs.toFloat()) }
+            Text("${formatMs(trim.start.toLong())} – ${formatMs(trim.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
+            RangeSlider(trim, { trim = it }, valueRange = 0f..(asset?.durationMs ?: l.trimEndMs).toFloat(), onValueChangeFinished = { update("trimStartMs" to trim.start.roundToLong(), "trimEndMs" to trim.endInclusive.roundToLong()) })
+        }) else BarTool(MuseIcons.Scissors, "Timing", panel = {
+            var range by remember(l.id, t) { mutableStateOf(t.startMs.toFloat()..t.endMs.toFloat()) }
+            Text("${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
+            RangeSlider(range, { range = it }, valueRange = 0f..maxOf(p.durationMs, t.endMs).toFloat(), onValueChangeFinished = { update("startMs" to range.start.roundToLong(), "endMs" to range.endInclusive.roundToLong()) })
+        }),
+        if (l is VideoLayer) BarTool(MuseIcons.SkipForward, "Start", panel = { FilterSlider("", t.startMs.toFloat(), 0f..maxOf(1f, p.durationMs.toFloat()), formatMs(t.startMs)) { update("startMs" to it.roundToLong()) } }) else null,
+        if (l is VideoLayer) BarTool(MuseIcons.Gauge, "Speed", active = l.speed != 1f || l.ramp != null) { sheet = "speed" } else null,
+        if (l is VideoLayer) BarTool(MuseIcons.MusicNote, "Volume", panel = { FilterSlider("", l.volume, 0f..2f, "${(l.volume * 100).roundToInt()}%") { update("volume" to it) } }) else null,
+        BarTool(MuseIcons.Move, "Position", children = place + listOfNotNull(
+            if (l is VideoLayer) BarTool(MuseIcons.ZoomIn, "Size", panel = {
+                FilterSlider("", l.width / p.width, 0.1f..1f, "${(l.width / p.width * 100).roundToInt()}%") { f ->
+                    val w = p.width * f; val h = l.height * w / l.width
+                    update("x" to l.x + (l.width - w) / 2, "y" to l.y + (l.height - h) / 2, "width" to w, "height" to h)
+                }
+            }) else null,
+            if (l is VideoLayer) BarTool(MuseIcons.Crop, "Crop") { sheet = "crop" } else null,
+            if (l is VideoLayer) BarTool(MuseIcons.FrameCorners, if (l.fit == "fill") "Fill" else "Fit") { update("fit" to if (l.fit == "fill") "fit" else "fill") } else null,
+        )),
+        BarTool(MuseIcons.Diamond, "Animate", active = keys.isNotEmpty(), children = listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").map { (anim, label) ->
+            BarTool(MuseIcons.Transition, label) { ctx.run("studio_apply_animation", "projectId" to p.id, "layerId" to l.id, "animation" to anim) }
+        } + listOf(
+            BarTool(MuseIcons.Diamond, "Keys", panel = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val rel = (playhead - t.startMs).coerceIn(0, t.endMs - t.startMs)
+                    FilledTonalIconButton({
+                        // a new key holds what is shown now, so adding one never makes the overlay jump
+                        val now = keyAt(keys, rel) ?: Keyframe(rel)
+                        ctx.run("studio_set_keyframe", "projectId" to p.id, "layerId" to l.id, "atMs" to rel, "dx" to now.dx, "dy" to now.dy, "scale" to now.scale, "rotation" to now.rotation, "opacity" to now.opacity)
+                        editing = rel
+                    }) { Icon(MuseIcons.Add, "Add key at ${formatMs(rel)}") }
+                    keys.forEach { k -> AssistChip({ editing = k.atMs }, { Text(formatMs(k.atMs)) }, leadingIcon = { Icon(MuseIcons.Diamond, null, Modifier.size(16.dp)) }) }
+                }
+            }),
+            BarTool(MuseIcons.Close, "None", keys.isNotEmpty()) { ctx.run("studio_clear_keyframes", "projectId" to p.id, "layerId" to l.id) },
+        )),
+        BarTool(MuseIcons.Star, "Look", children = listOfNotNull(
+            BarTool(MuseIcons.Star, "Effects", active = l.effects.isNotEmpty()) { sheet = "effects" },
+            BarTool(MuseIcons.Mask, "Mask", active = l.mask != null) { sheet = "mask" },
+            if (l is ImageLayer || l is VideoLayer) BarTool(MuseIcons.Key, "Remove BG", active = l.key != null) { sheet = "key" } else null,
+        )),
+        BarTool(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() },
+    ), key = l.id, onClose = onDone)
     keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
-    if (sheet == "effects") EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
-    if (sheet == "mask") MaskSheet(p.id, "layerId" to l.id, l.mask, mattesFor(p.layers, l)) { sheet = null }
-    if (sheet == "key") KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Animate", style = MaterialTheme.typography.labelMedium)
-        listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").forEach { (id, label) ->
-            AssistChip({ ctx.run("studio_apply_animation", "projectId" to p.id, "layerId" to l.id, "animation" to id) }, { Text(label) })
-        }
-        AssistChip({ ctx.run("studio_clear_keyframes", "projectId" to p.id, "layerId" to l.id) }, { Text("None") }, enabled = p.keyframes[l.id] != null)
+    when (sheet) {
+        "effects" -> EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
+        "mask" -> MaskSheet(p.id, "layerId" to l.id, l.mask, mattesFor(p.layers, l)) { sheet = null }
+        "key" -> KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
+        "speed" -> if (l is VideoLayer) SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }
+        "crop" -> if (l is VideoLayer) CropSheet(l.crop, l.id, onDismiss = { sheet = null }) { v -> update("crop" to JsonArray(v.map(::JsonPrimitive))) }
     }
-    if (l is VideoLayer) {
-        when (sheet) {
-            "speed" -> SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }
-            "crop" -> CropSheet(l.crop, l.id, onDismiss = { sheet = null }) { v -> update("crop" to JsonArray(v.map(::JsonPrimitive))) }
-        }
-        // a video layer lasts as long as its video plays: it gets a start, a trim and a size, not an end
-        FilterSlider("Starts", t.startMs.toFloat(), 0f..maxOf(1f, p.durationMs.toFloat()), formatMs(t.startMs)) { update("startMs" to it.roundToLong()) }
-        FilterSlider("Size", l.width / p.width, 0.1f..1f, "${(l.width / p.width * 100).roundToInt()}%") { f ->
-            val w = p.width * f; val h = l.height * w / l.width
-            update("x" to l.x + (l.width - w) / 2, "y" to l.y + (l.height - h) / 2, "width" to w, "height" to h)
-        }
-        val asset = LocalContext.current.museApp.muse.assets.get(l.assetId)
-        var trim by remember(l) { mutableStateOf(l.trimStartMs.toFloat()..l.trimEndMs.toFloat()) }
-        Text("Trim ${formatMs(trim.start.toLong())} – ${formatMs(trim.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
-        RangeSlider(trim, { trim = it }, valueRange = 0f..(asset?.durationMs ?: l.trimEndMs).toFloat(), onValueChangeFinished = {
-            update("trimStartMs" to trim.start.roundToLong(), "trimEndMs" to trim.endInclusive.roundToLong())
-        })
-        FilterSlider("Volume", l.volume, 0f..2f, "${(l.volume * 100).roundToInt()}%") { update("volume" to it) }
-        return
-    }
-    var range by remember(l.id, t) { mutableStateOf(t.startMs.toFloat()..t.endMs.toFloat()) }
-    Text("Shown ${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
-    RangeSlider(range, { range = it }, valueRange = 0f..maxOf(p.durationMs, t.endMs).toFloat(), onValueChangeFinished = {
-        update("startMs" to range.start.roundToLong(), "endMs" to range.endInclusive.roundToLong())
-    })
-    if (l is TextLayer) ColorRow(l.color, { update("color" to it) })
 }
 
 /**
@@ -526,85 +506,83 @@ private fun DrawScope.drawWaveform(a: AudioClip, peaks: FloatArray?) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AudioPanel(p: VideoProject, a: AudioClip, playhead: Long, magnet: Boolean, onDone: () -> Unit) {
+private fun AudioBar(p: VideoProject, a: AudioClip, playhead: Long, magnet: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val asset = ctx.museApp.muse.assets.get(a.assetId)
     fun update(vararg x: Pair<String, Any?>) = ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to a.id, *x)
     fun shape(vararg x: Pair<String, Any?>) = ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to a.id, *x)
     fun keys(k: List<VolumeKey>) = shape("volumeKeys" to JsonArray(k.map { JsonArray(listOf(JsonPrimitive(it.atMs), JsonPrimitive(it.volume))) }))
-    PanelHeader("${asset?.name ?: "Audio"} · ${formatMs(a.lengthMs)}", onDone)
     var renamingLane by remember { mutableStateOf(false) }
-    var start by remember(a) { mutableFloatStateOf(a.startMs.toFloat()) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Starts ${formatMs(start.toLong())}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-        Slider(start, { start = it }, valueRange = 0f..maxOf(1f, p.durationMs.toFloat()), modifier = Modifier.weight(1f), onValueChangeFinished = { update("startMs" to start.roundToLong()) })
-    }
-    var range by remember(a) { mutableStateOf(a.trimStartMs.toFloat()..a.trimEndMs.toFloat()) }
-    Text("Part of the song ${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
-    RangeSlider(range, { range = it }, valueRange = 0f..(asset?.durationMs ?: a.trimEndMs).toFloat(), onValueChangeFinished = {
-        update("trimStartMs" to range.start.roundToLong(), "trimEndMs" to range.endInclusive.roundToLong())
-    })
     var vol by remember(a) { mutableFloatStateOf(a.volume) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(if (a.volumeKeys.isEmpty()) "Volume ${(vol * 100).roundToInt()}%" else "Key volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-        Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { if (a.volumeKeys.isEmpty()) update("volume" to vol) })
-        IconButton({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id, "ripple" to magnet); onDone() }) { Icon(MuseIcons.Delete, "Delete") }
-    }
     val maxFade = (a.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
-    FilterSlider("Fade in", a.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeInMs)) { shape("fadeInMs" to it.roundToLong()) }
-    FilterSlider("Fade out", a.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeOutMs)) { shape("fadeOutMs" to it.roundToLong()) }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val at = (playhead - a.startMs).coerceIn(0, a.lengthMs)
-        // a key at the playhead, at the volume on the slider: two or more make a volume line (ducking under a voice, a swell)
-        AssistChip({ keys((a.volumeKeys.filter { it.atMs != at } + VolumeKey(at, vol)).sortedBy { it.atMs }) }, { Text("Volume key at ${formatMs(at)}") },
-            leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(16.dp)) })
-        a.volumeKeys.forEach { k ->
-            InputChip(false, { keys(a.volumeKeys - k) }, { Text("${formatMs(k.atMs)} · ${(k.volume * 100).roundToInt()}%") },
-                trailingIcon = { Icon(MuseIcons.Close, "Remove key at ${formatMs(k.atMs)}", Modifier.size(16.dp)) })
-        }
-        // the gap before this clip: from the end of the audio before it, or from 0
-        val gapFrom = p.audio.filter { it.id != a.id && it.startMs < a.startMs }.maxOfOrNull { it.startMs + it.lengthMs } ?: 0L
-        if (a.startMs > gapFrom) AssistChip({ ctx.run("studio_close_gaps", "projectId" to p.id, "clipId" to a.id) }, { Text("Close gap (${formatMs(a.startMs - gapFrom)})") })
-        p.audio.filter { it.id != a.id && it.startMs > a.startMs }.minByOrNull { it.startMs }?.let { next ->
-            val d = minOf(1000L, minOf(a.lengthMs, next.lengthMs) / 2)
-            if (d > 0) AssistChip({ ctx.run("studio_crossfade_audio", "projectId" to p.id, "fromClipId" to a.id, "toClipId" to next.id, "durationMs" to d) },
-                { Text("Crossfade into next") }, leadingIcon = { Icon(MuseIcons.Waveform, null, Modifier.size(16.dp)) })
-        }
-    }
-    // the lane this clip plays on, and that lane's own controls (they apply to every clip on it)
     val t = p.audioTrack(a.track)
     fun lane(vararg x: Pair<String, Any?>) = ctx.run("studio_set_audio_track", "projectId" to p.id, "track" to a.track, *x)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Lane", style = MaterialTheme.typography.labelMedium)
-        val lanes = minOf(Limits.MAX_AUDIO_TRACKS, (p.audio.maxOfOrNull { it.track } ?: 0) + 2)
-        for (i in 0 until lanes) FilterChip(a.track == i, { update("track" to i) }, { Text(p.audioTrack(i).name.ifBlank { "${i + 1}" }) })
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(t.muted, { lane("muted" to !t.muted) }, { Text("Mute lane") })
-        FilterChip(t.solo, { lane("solo" to !t.solo) }, { Text("Solo") })
-        FilterChip(t.voice, { lane("voice" to !t.voice) }, { Text("Voice-over") })
-        AssistChip({ renamingLane = true }, { Text("Name lane") })
-    }
-    FilterSlider("Lane volume", t.volume, 0f..2f, "${(t.volume * 100).roundToInt()}%") { lane("volume" to it) }
-    // ducking: this lane gets quieter while a voice-over lane plays
-    if (!t.voice) FilterSlider("Duck under voice", t.duck, 0f..1f, if (t.duck == 0f) "off" else "−${(t.duck * 100).roundToInt()}%") { lane("duck" to it) }
+    val gapFrom = p.audio.filter { it.id != a.id && it.startMs < a.startMs }.maxOfOrNull { it.startMs + it.lengthMs } ?: 0L
+    val next = p.audio.filter { it.id != a.id && it.startMs > a.startMs }.minByOrNull { it.startMs }
+    EditorBar(listOfNotNull(
+        BarTool(MuseIcons.Scissors, "Trim", panel = {
+            var range by remember(a) { mutableStateOf(a.trimStartMs.toFloat()..a.trimEndMs.toFloat()) }
+            Text("${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
+            RangeSlider(range, { range = it }, valueRange = 0f..(asset?.durationMs ?: a.trimEndMs).toFloat(), onValueChangeFinished = { update("trimStartMs" to range.start.roundToLong(), "trimEndMs" to range.endInclusive.roundToLong()) })
+        }),
+        BarTool(MuseIcons.SkipForward, "Start", panel = { FilterSlider("", a.startMs.toFloat(), 0f..maxOf(1f, p.durationMs.toFloat()), formatMs(a.startMs)) { update("startMs" to it.roundToLong()) } }),
+        BarTool(MuseIcons.MusicNote, "Volume", children = listOf(
+            BarTool(MuseIcons.MusicNote, "Level", panel = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(48.dp))
+                    Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { if (a.volumeKeys.isEmpty()) update("volume" to vol) })
+                }
+            }),
+            BarTool(MuseIcons.ExpandLess, "Fade in", active = a.fadeInMs > 0, panel = { FilterSlider("", a.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeInMs)) { shape("fadeInMs" to it.roundToLong()) } }),
+            BarTool(MuseIcons.ExpandMore, "Fade out", active = a.fadeOutMs > 0, panel = { FilterSlider("", a.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeOutMs)) { shape("fadeOutMs" to it.roundToLong()) } }),
+            BarTool(MuseIcons.Diamond, "Keys", active = a.volumeKeys.isNotEmpty(), panel = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val at = (playhead - a.startMs).coerceIn(0, a.lengthMs)
+                    // a key at the playhead, at the level set above: two or more make a volume line (ducking under a voice, a swell)
+                    FilledTonalIconButton({ keys((a.volumeKeys.filter { it.atMs != at } + VolumeKey(at, vol)).sortedBy { it.atMs }) }) { Icon(MuseIcons.Add, "Volume key at ${formatMs(at)}") }
+                    a.volumeKeys.forEach { k ->
+                        InputChip(false, { keys(a.volumeKeys - k) }, { Text("${formatMs(k.atMs)} · ${(k.volume * 100).roundToInt()}%") },
+                            trailingIcon = { Icon(MuseIcons.Close, "Remove key at ${formatMs(k.atMs)}", Modifier.size(16.dp)) })
+                    }
+                }
+            }),
+        )),
+        BarTool(MuseIcons.Stack, "Lane", children = listOfNotNull(
+            BarTool(MuseIcons.Stack, "Move to", panel = {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val lanes = minOf(Limits.MAX_AUDIO_TRACKS, (p.audio.maxOfOrNull { it.track } ?: 0) + 2)
+                    for (i in 0 until lanes) FilterChip(a.track == i, { update("track" to i) }, { Text(p.audioTrack(i).name.ifBlank { "${i + 1}" }) })
+                }
+            }),
+            BarTool(MuseIcons.VisibilityOff, "Mute", active = t.muted) { lane("muted" to !t.muted) },
+            BarTool(MuseIcons.Visibility, "Solo", active = t.solo) { lane("solo" to !t.solo) },
+            BarTool(MuseIcons.TextAa, "Voice", active = t.voice) { lane("voice" to !t.voice) },
+            BarTool(MuseIcons.Sliders, "Level", panel = { FilterSlider("", t.volume, 0f..2f, "${(t.volume * 100).roundToInt()}%") { lane("volume" to it) } }),
+            // ducking: this lane gets quieter while a voice-over lane plays
+            if (!t.voice) BarTool(MuseIcons.ExpandMore, "Duck", active = t.duck > 0, panel = { FilterSlider("", t.duck, 0f..1f, if (t.duck == 0f) "off" else "−${(t.duck * 100).roundToInt()}%") { lane("duck" to it) } }) else null,
+            BarTool(MuseIcons.Edit, "Name") { renamingLane = true },
+        )),
+        if (a.startMs > gapFrom) BarTool(MuseIcons.Magnet, "Close gap") { ctx.run("studio_close_gaps", "projectId" to p.id, "clipId" to a.id) } else null,
+        next?.let { n -> minOf(1000L, minOf(a.lengthMs, n.lengthMs) / 2).takeIf { it > 0 }?.let { d ->
+            BarTool(MuseIcons.Waveform, "Crossfade") { ctx.run("studio_crossfade_audio", "projectId" to p.id, "fromClipId" to a.id, "toClipId" to n.id, "durationMs" to d) } } },
+        BarTool(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id, "ripple" to magnet); onDone() },
+    ), key = a.id, onClose = onDone)
     if (renamingLane) TextDialog("Lane name", t.name.ifBlank { "Lane ${a.track + 1}" }, onDismiss = { renamingLane = false }) { lane("name" to it.take(40)); renamingLane = false }
 }
 
 @Composable
-private fun MarkerPanel(p: VideoProject, m: Marker, playhead: Long, onJump: (Long) -> Unit, onDone: () -> Unit) {
+private fun MarkerBar(p: VideoProject, m: Marker, playhead: Long, onJump: (Long) -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     fun set(vararg x: Pair<String, Any?>) = ctx.run("studio_update_marker", "projectId" to p.id, "markerId" to m.id, *x)
     var renaming by remember { mutableStateOf(false) }
-    PanelHeader("${m.name.ifBlank { "Marker" }} · ${formatMs(m.atMs)}", onDone)
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        ToolItem(MuseIcons.Edit, "Rename") { renaming = true }
-        ToolItem(MuseIcons.Move, "Move here", playhead != m.atMs) { set("atMs" to playhead) }
-        ToolItem(MuseIcons.SkipBack, "Previous", p.markers.any { it.atMs < m.atMs }) { p.markers.last { it.atMs < m.atMs }.let { onJump(it.atMs) } }
-        ToolItem(MuseIcons.SkipForward, "Next", p.markers.any { it.atMs > m.atMs }) { p.markers.first { it.atMs > m.atMs }.let { onJump(it.atMs) } }
-        ToolItem(MuseIcons.Delete, "Delete") { set("delete" to true)?.let { onDone() } }
-    }
-    ColorRow(m.color, { set("color" to it) })
+    EditorBar(listOf(
+        BarTool(MuseIcons.Edit, "Rename") { renaming = true },
+        BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(m.color, { set("color" to it) }) }),
+        BarTool(MuseIcons.Move, "Move here", playhead != m.atMs) { set("atMs" to playhead) },
+        BarTool(MuseIcons.SkipBack, "Previous", p.markers.any { it.atMs < m.atMs }) { p.markers.last { it.atMs < m.atMs }.let { onJump(it.atMs) } },
+        BarTool(MuseIcons.SkipForward, "Next", p.markers.any { it.atMs > m.atMs }) { p.markers.first { it.atMs > m.atMs }.let { onJump(it.atMs) } },
+        BarTool(MuseIcons.Delete, "Delete") { set("delete" to true)?.let { onDone() } },
+    ), key = m.id, onClose = onDone)
     if (renaming) TextDialog("Marker name", m.name, onDismiss = { renaming = false }) { set("name" to it.take(60)); renaming = false }
 }
 
