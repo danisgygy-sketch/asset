@@ -309,5 +309,9 @@ class ScreenGalleryTest {
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Text").performScrollTo().performClick()
         shot("57-comic-balloons")
+        app.seedPacks()
+        show { AssetPickerSheet(AssetKind.IMAGE, {}) {} }
+        rule.onNodeWithText("Stickers").performClick()
+        shot("58-sticker-picker")
     }
 }

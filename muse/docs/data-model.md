@@ -252,3 +252,8 @@ All new fields have defaults, so older files load unchanged (no format bump).
   - Tap empty canvas to write a new balloon. Speech balloons start with a tail pointing down.
   - Tap a balloon to pick it, then drag to move it. Drag the tail knob to re-aim the tail, or the right-edge knob to change the width.
   - The bar holds Edit, Shape, Size, Tail, Style (bold, italic, font), Colours (letters, inside, outline) and Delete.
+
+## Shipped assets (Batch A)
+
+- `Asset.pack` (default null): set on files the app ships (`stickers`, `comic`, `backgrounds`), copied into the Library by `AssetStore.seed`. Backups skip them.
+- Fonts in `BUNDLED_FONTS` load from app assets; brush textures `builtin:<name>` prefer the photographed tile in app assets. Sources and licences: `docs/assets.md`.

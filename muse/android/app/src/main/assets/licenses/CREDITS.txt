@@ -1,0 +1,17 @@
+Muse uses these free assets. Thank you to their makers.
+
+Emoji stickers
+  Twemoji graphics, Copyright 2019 Twitter, Inc and other contributors.
+  Licensed under CC-BY 4.0: https://creativecommons.org/licenses/by/4.0/
+  Source: https://github.com/jdecked/twemoji. Rendered to PNG, not otherwise changed.
+
+Fonts
+  From Google Fonts (https://github.com/google/fonts), under the SIL Open Font
+  License 1.1 or the Apache License 2.0. Each font's licence is below.
+
+Textures and backgrounds
+  From ambientCG (https://ambientcg.com), CC0 1.0 (public domain).
+
+Brushes, comic marks, screentones and palettes
+  Made for Muse.
+

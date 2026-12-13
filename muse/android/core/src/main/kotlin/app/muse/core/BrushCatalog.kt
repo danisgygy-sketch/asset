@@ -2,7 +2,7 @@ package app.muse.core
 
 /**
  * The built-in brushes, grouped by what they are for. Every one is made from Muse's own brush engine (a base brush or a
- * [BrushSpec] with built-in tips and textures): no third-party brush files, so there is no licence to carry.
+ * [BrushSpec] with built-in tips and textures). Photographed textures are CC0 (docs/assets.md); no third-party brush files.
  * Ids are stable: favourites and agents refer to them.
  */
 val BRUSH_CATEGORIES = listOf(
@@ -281,4 +281,21 @@ private val blend = buildList {
     add(p("Blend", "blender-big", "Big blender", 80f, 0.4f, brush = "smudge"))
 }
 
-val BUILTIN_PRESETS: List<BrushPreset> = sketch + ink + marker + paint + watercolor + airbrush + dry + lettering + texture + nature + effects + deco + blend
+/** Brushes made for the photographed surfaces: real paper, canvas, stone and wood grain. */
+private val surfaces = listOf(
+    p("Dry media", "charcoal-cold-press", "Charcoal, cold press", 18f, spec = BrushSpec(spacing = 0.05f, pressureOpacity = 0.7f, taperEnd = 0.2f, texture = "builtin:cold-press")),
+    p("Dry media", "pastel-kraft", "Pastel on kraft", 24f, 0.9f, spec = BrushSpec("square", 0.05f, followStroke = true, roundness = 0.5f, pressureOpacity = 0.6f, texture = "builtin:kraft")),
+    p("Dry media", "chalk-stone", "Chalk on stone", 22f, spec = BrushSpec(spacing = 0.05f, pressureOpacity = 0.5f, texture = "builtin:stone")),
+    p("Paint", "oil-canvas", "Oil on canvas", 30f, spec = BrushSpec("builtin:bristle", 0.03f, followStroke = true, angle = 90f, texture = CANVAS)),
+    p("Paint", "dry-burlap", "Burlap dry brush", 34f, spec = BrushSpec("builtin:bristle", 0.05f, followStroke = true, angle = 90f, flow = 0.8f, texture = "builtin:burlap")),
+    p("Watercolor", "wash-cold-press", "Cold press wash", 50f, 0.4f, spec = BrushSpec("soft", 0.05f, pressureOpacity = 0.8f, flow = 0.5f, texture = "builtin:cold-press")),
+    p("Watercolor", "wash-crumpled", "Crumpled wash", 60f, 0.35f, spec = BrushSpec("soft", 0.05f, pressureOpacity = 0.8f, flow = 0.5f, texture = "builtin:crumpled")),
+    p("Texture", "paper-grain", "Paper grain", 60f, 0.5f, spec = BrushSpec("soft", 0.05f, pressureSize = 0.2f, texture = PAPER)),
+    p("Texture", "wood-grain-photo", "Wood grain (real)", 70f, 0.8f, spec = BrushSpec(spacing = 0.04f, pressureSize = 0.2f, texture = "builtin:wood")),
+    p("Texture", "marble-veins", "Marble veins", 70f, 0.7f, spec = BrushSpec(spacing = 0.04f, pressureSize = 0.2f, texture = "builtin:marble")),
+    p("Texture", "leather-grain", "Leather", 60f, 0.7f, spec = BrushSpec(spacing = 0.04f, pressureSize = 0.2f, texture = "builtin:leather")),
+    p("Texture", "plaster-wall", "Plaster wall", 70f, 0.7f, spec = BrushSpec(spacing = 0.04f, pressureSize = 0.2f, texture = "builtin:plaster")),
+    p("Texture", "sponge-mottled", "Mottled sponge", 50f, 0.7f, spec = BrushSpec("soft", 0.08f, scatter = 0.2f, pressureSize = 0.3f, texture = "builtin:mottled")),
+)
+
+val BUILTIN_PRESETS: List<BrushPreset> = sketch + ink + marker + paint + watercolor + airbrush + dry + lettering + texture + nature + effects + deco + blend + surfaces

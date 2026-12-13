@@ -130,6 +130,21 @@ class ScreensTest {
         assertTrue(balloons().isEmpty())
     }
 
+    @Test fun shippedPacksSeedIntoTheLibraryAndShowInThePicker() {
+        app.seedPacks()
+        val index = museJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(BundledAsset.serializer()), app.assets.open("library/index.json").use { it.readBytes().decodeToString() })
+        val packs = app.muse.assets.list().filter { it.pack != null }.associateBy { it.id }
+        assertEquals(index.map { it.id }.toSet(), packs.keys)
+        index.forEach { b -> // every shipped file is a picture of the size its entry says
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            app.muse.assets.file(packs.getValue(b.id)).inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            assertEquals(b.id, b.width to b.height, o.outWidth to o.outHeight)
+        }
+        show { AssetPickerSheet(AssetKind.IMAGE, {}) {} }
+        rule.onNodeWithText("Comic").performClick()
+        rule.onNodeWithText("Focus lines").assertExists()
+    }
+
     @Test fun markersAndMagneticRippleDelete() {
         val pid = f.video()
         show { VideoScreen(pid, back = {}) }

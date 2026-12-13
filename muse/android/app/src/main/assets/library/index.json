@@ -1,0 +1,4367 @@
+[
+{
+"id": "pack-sticker-1f600",
+"name": "Grinning face",
+"pack": "stickers",
+"path": "library/stickers/1f600.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f601",
+"name": "Grinning face with smiling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f601.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f602",
+"name": "Face with tears of joy",
+"pack": "stickers",
+"path": "library/stickers/1f602.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f603",
+"name": "Smiling face with open mouth",
+"pack": "stickers",
+"path": "library/stickers/1f603.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f604",
+"name": "Smiling face with open mouth and smiling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f604.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f605",
+"name": "Smiling face with open mouth and cold sweat",
+"pack": "stickers",
+"path": "library/stickers/1f605.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f606",
+"name": "Smiling face with open mouth and tightly-closed eyes",
+"pack": "stickers",
+"path": "library/stickers/1f606.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f607",
+"name": "Smiling face with halo",
+"pack": "stickers",
+"path": "library/stickers/1f607.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f608",
+"name": "Smiling face with horns",
+"pack": "stickers",
+"path": "library/stickers/1f608.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f609",
+"name": "Winking face",
+"pack": "stickers",
+"path": "library/stickers/1f609.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60a",
+"name": "Smiling face with smiling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f60a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60b",
+"name": "Face savouring delicious food",
+"pack": "stickers",
+"path": "library/stickers/1f60b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60c",
+"name": "Relieved face",
+"pack": "stickers",
+"path": "library/stickers/1f60c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60d",
+"name": "Smiling face with heart-shaped eyes",
+"pack": "stickers",
+"path": "library/stickers/1f60d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60e",
+"name": "Smiling face with sunglasses",
+"pack": "stickers",
+"path": "library/stickers/1f60e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f60f",
+"name": "Smirking face",
+"pack": "stickers",
+"path": "library/stickers/1f60f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f610",
+"name": "Neutral face",
+"pack": "stickers",
+"path": "library/stickers/1f610.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f611",
+"name": "Expressionless face",
+"pack": "stickers",
+"path": "library/stickers/1f611.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f612",
+"name": "Unamused face",
+"pack": "stickers",
+"path": "library/stickers/1f612.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f613",
+"name": "Face with cold sweat",
+"pack": "stickers",
+"path": "library/stickers/1f613.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f614",
+"name": "Pensive face",
+"pack": "stickers",
+"path": "library/stickers/1f614.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f615",
+"name": "Confused face",
+"pack": "stickers",
+"path": "library/stickers/1f615.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f616",
+"name": "Confounded face",
+"pack": "stickers",
+"path": "library/stickers/1f616.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f617",
+"name": "Kissing face",
+"pack": "stickers",
+"path": "library/stickers/1f617.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f618",
+"name": "Face throwing a kiss",
+"pack": "stickers",
+"path": "library/stickers/1f618.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f619",
+"name": "Kissing face with smiling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f619.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61a",
+"name": "Kissing face with closed eyes",
+"pack": "stickers",
+"path": "library/stickers/1f61a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61b",
+"name": "Face with stuck-out tongue",
+"pack": "stickers",
+"path": "library/stickers/1f61b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61c",
+"name": "Face with stuck-out tongue and winking eye",
+"pack": "stickers",
+"path": "library/stickers/1f61c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61d",
+"name": "Face with stuck-out tongue and tightly-closed eyes",
+"pack": "stickers",
+"path": "library/stickers/1f61d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61e",
+"name": "Disappointed face",
+"pack": "stickers",
+"path": "library/stickers/1f61e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f61f",
+"name": "Worried face",
+"pack": "stickers",
+"path": "library/stickers/1f61f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f620",
+"name": "Angry face",
+"pack": "stickers",
+"path": "library/stickers/1f620.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f621",
+"name": "Pouting face",
+"pack": "stickers",
+"path": "library/stickers/1f621.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f622",
+"name": "Crying face",
+"pack": "stickers",
+"path": "library/stickers/1f622.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f623",
+"name": "Persevering face",
+"pack": "stickers",
+"path": "library/stickers/1f623.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f624",
+"name": "Face with look of triumph",
+"pack": "stickers",
+"path": "library/stickers/1f624.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f625",
+"name": "Disappointed but relieved face",
+"pack": "stickers",
+"path": "library/stickers/1f625.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f626",
+"name": "Frowning face with open mouth",
+"pack": "stickers",
+"path": "library/stickers/1f626.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f627",
+"name": "Anguished face",
+"pack": "stickers",
+"path": "library/stickers/1f627.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f628",
+"name": "Fearful face",
+"pack": "stickers",
+"path": "library/stickers/1f628.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f629",
+"name": "Weary face",
+"pack": "stickers",
+"path": "library/stickers/1f629.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62a",
+"name": "Sleepy face",
+"pack": "stickers",
+"path": "library/stickers/1f62a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62b",
+"name": "Tired face",
+"pack": "stickers",
+"path": "library/stickers/1f62b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62c",
+"name": "Grimacing face",
+"pack": "stickers",
+"path": "library/stickers/1f62c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62d",
+"name": "Loudly crying face",
+"pack": "stickers",
+"path": "library/stickers/1f62d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62e",
+"name": "Face with open mouth",
+"pack": "stickers",
+"path": "library/stickers/1f62e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f62f",
+"name": "Hushed face",
+"pack": "stickers",
+"path": "library/stickers/1f62f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f630",
+"name": "Face with open mouth and cold sweat",
+"pack": "stickers",
+"path": "library/stickers/1f630.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f631",
+"name": "Face screaming in fear",
+"pack": "stickers",
+"path": "library/stickers/1f631.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f632",
+"name": "Astonished face",
+"pack": "stickers",
+"path": "library/stickers/1f632.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f633",
+"name": "Flushed face",
+"pack": "stickers",
+"path": "library/stickers/1f633.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f634",
+"name": "Sleeping face",
+"pack": "stickers",
+"path": "library/stickers/1f634.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f635",
+"name": "Dizzy face",
+"pack": "stickers",
+"path": "library/stickers/1f635.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f636",
+"name": "Face without mouth",
+"pack": "stickers",
+"path": "library/stickers/1f636.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f637",
+"name": "Face with medical mask",
+"pack": "stickers",
+"path": "library/stickers/1f637.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f638",
+"name": "Grinning cat face with smiling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f638.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f639",
+"name": "Cat face with tears of joy",
+"pack": "stickers",
+"path": "library/stickers/1f639.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63a",
+"name": "Smiling cat face with open mouth",
+"pack": "stickers",
+"path": "library/stickers/1f63a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63b",
+"name": "Smiling cat face with heart-shaped eyes",
+"pack": "stickers",
+"path": "library/stickers/1f63b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63c",
+"name": "Cat face with wry smile",
+"pack": "stickers",
+"path": "library/stickers/1f63c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63d",
+"name": "Kissing cat face with closed eyes",
+"pack": "stickers",
+"path": "library/stickers/1f63d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63e",
+"name": "Pouting cat face",
+"pack": "stickers",
+"path": "library/stickers/1f63e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f63f",
+"name": "Crying cat face",
+"pack": "stickers",
+"path": "library/stickers/1f63f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f640",
+"name": "Weary cat face",
+"pack": "stickers",
+"path": "library/stickers/1f640.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f641",
+"name": "Slightly frowning face",
+"pack": "stickers",
+"path": "library/stickers/1f641.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f642",
+"name": "Slightly smiling face",
+"pack": "stickers",
+"path": "library/stickers/1f642.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f643",
+"name": "Upside-down face",
+"pack": "stickers",
+"path": "library/stickers/1f643.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f644",
+"name": "Face with rolling eyes",
+"pack": "stickers",
+"path": "library/stickers/1f644.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f645",
+"name": "Face with no good gesture",
+"pack": "stickers",
+"path": "library/stickers/1f645.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f646",
+"name": "Face with ok gesture",
+"pack": "stickers",
+"path": "library/stickers/1f646.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f647",
+"name": "Person bowing deeply",
+"pack": "stickers",
+"path": "library/stickers/1f647.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f648",
+"name": "See-no-evil monkey",
+"pack": "stickers",
+"path": "library/stickers/1f648.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f649",
+"name": "Hear-no-evil monkey",
+"pack": "stickers",
+"path": "library/stickers/1f649.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64a",
+"name": "Speak-no-evil monkey",
+"pack": "stickers",
+"path": "library/stickers/1f64a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64b",
+"name": "Happy person raising one hand",
+"pack": "stickers",
+"path": "library/stickers/1f64b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64c",
+"name": "Person raising both hands in celebration",
+"pack": "stickers",
+"path": "library/stickers/1f64c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64d",
+"name": "Person frowning",
+"pack": "stickers",
+"path": "library/stickers/1f64d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64e",
+"name": "Person with pouting face",
+"pack": "stickers",
+"path": "library/stickers/1f64e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f64f",
+"name": "Person with folded hands",
+"pack": "stickers",
+"path": "library/stickers/1f64f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f910",
+"name": "Zipper-mouth face",
+"pack": "stickers",
+"path": "library/stickers/1f910.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f911",
+"name": "Money-mouth face",
+"pack": "stickers",
+"path": "library/stickers/1f911.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f912",
+"name": "Face with thermometer",
+"pack": "stickers",
+"path": "library/stickers/1f912.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f913",
+"name": "Nerd face",
+"pack": "stickers",
+"path": "library/stickers/1f913.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f914",
+"name": "Thinking face",
+"pack": "stickers",
+"path": "library/stickers/1f914.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f915",
+"name": "Face with head-bandage",
+"pack": "stickers",
+"path": "library/stickers/1f915.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f916",
+"name": "Robot face",
+"pack": "stickers",
+"path": "library/stickers/1f916.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f917",
+"name": "Hugging face",
+"pack": "stickers",
+"path": "library/stickers/1f917.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f918",
+"name": "Sign of the horns",
+"pack": "stickers",
+"path": "library/stickers/1f918.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f919",
+"name": "Call me hand",
+"pack": "stickers",
+"path": "library/stickers/1f919.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91a",
+"name": "Raised back of hand",
+"pack": "stickers",
+"path": "library/stickers/1f91a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91b",
+"name": "Left-facing fist",
+"pack": "stickers",
+"path": "library/stickers/1f91b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91c",
+"name": "Right-facing fist",
+"pack": "stickers",
+"path": "library/stickers/1f91c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91d",
+"name": "Handshake",
+"pack": "stickers",
+"path": "library/stickers/1f91d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91e",
+"name": "Hand with index and middle fingers crossed",
+"pack": "stickers",
+"path": "library/stickers/1f91e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f91f",
+"name": "I love you hand sign",
+"pack": "stickers",
+"path": "library/stickers/1f91f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f920",
+"name": "Face with cowboy hat",
+"pack": "stickers",
+"path": "library/stickers/1f920.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f921",
+"name": "Clown face",
+"pack": "stickers",
+"path": "library/stickers/1f921.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f922",
+"name": "Nauseated face",
+"pack": "stickers",
+"path": "library/stickers/1f922.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f923",
+"name": "Rolling on the floor laughing",
+"pack": "stickers",
+"path": "library/stickers/1f923.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f924",
+"name": "Drooling face",
+"pack": "stickers",
+"path": "library/stickers/1f924.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f925",
+"name": "Lying face",
+"pack": "stickers",
+"path": "library/stickers/1f925.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f926",
+"name": "Face palm",
+"pack": "stickers",
+"path": "library/stickers/1f926.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f927",
+"name": "Sneezing face",
+"pack": "stickers",
+"path": "library/stickers/1f927.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f928",
+"name": "Face with one eyebrow raised",
+"pack": "stickers",
+"path": "library/stickers/1f928.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f929",
+"name": "Grinning face with star eyes",
+"pack": "stickers",
+"path": "library/stickers/1f929.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92a",
+"name": "Grinning face with one large and one small eye",
+"pack": "stickers",
+"path": "library/stickers/1f92a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92b",
+"name": "Face with finger covering closed lips",
+"pack": "stickers",
+"path": "library/stickers/1f92b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92c",
+"name": "Serious face with symbols covering mouth",
+"pack": "stickers",
+"path": "library/stickers/1f92c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92d",
+"name": "Smiling face with smiling eyes and hand covering mouth",
+"pack": "stickers",
+"path": "library/stickers/1f92d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92e",
+"name": "Face with open mouth vomiting",
+"pack": "stickers",
+"path": "library/stickers/1f92e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f92f",
+"name": "Shocked face with exploding head",
+"pack": "stickers",
+"path": "library/stickers/1f92f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f970",
+"name": "Smiling face with smiling eyes and three hearts",
+"pack": "stickers",
+"path": "library/stickers/1f970.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f971",
+"name": "Yawning face",
+"pack": "stickers",
+"path": "library/stickers/1f971.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f972",
+"name": "Smiling face with tear",
+"pack": "stickers",
+"path": "library/stickers/1f972.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f973",
+"name": "Face with party horn and party hat",
+"pack": "stickers",
+"path": "library/stickers/1f973.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f974",
+"name": "Face with uneven eyes and wavy mouth",
+"pack": "stickers",
+"path": "library/stickers/1f974.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f975",
+"name": "Overheated face",
+"pack": "stickers",
+"path": "library/stickers/1f975.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f976",
+"name": "Freezing face",
+"pack": "stickers",
+"path": "library/stickers/1f976.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f977",
+"name": "Ninja",
+"pack": "stickers",
+"path": "library/stickers/1f977.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f978",
+"name": "Disguised face",
+"pack": "stickers",
+"path": "library/stickers/1f978.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f979",
+"name": "Face holding back tears",
+"pack": "stickers",
+"path": "library/stickers/1f979.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f97a",
+"name": "Face with pleading eyes",
+"pack": "stickers",
+"path": "library/stickers/1f97a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f493",
+"name": "Beating heart",
+"pack": "stickers",
+"path": "library/stickers/1f493.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f494",
+"name": "Broken heart",
+"pack": "stickers",
+"path": "library/stickers/1f494.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f495",
+"name": "Two hearts",
+"pack": "stickers",
+"path": "library/stickers/1f495.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f496",
+"name": "Sparkling heart",
+"pack": "stickers",
+"path": "library/stickers/1f496.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f497",
+"name": "Growing heart",
+"pack": "stickers",
+"path": "library/stickers/1f497.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f498",
+"name": "Heart with arrow",
+"pack": "stickers",
+"path": "library/stickers/1f498.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f499",
+"name": "Blue heart",
+"pack": "stickers",
+"path": "library/stickers/1f499.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49a",
+"name": "Green heart",
+"pack": "stickers",
+"path": "library/stickers/1f49a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49b",
+"name": "Yellow heart",
+"pack": "stickers",
+"path": "library/stickers/1f49b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49c",
+"name": "Purple heart",
+"pack": "stickers",
+"path": "library/stickers/1f49c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49d",
+"name": "Heart with ribbon",
+"pack": "stickers",
+"path": "library/stickers/1f49d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49e",
+"name": "Revolving hearts",
+"pack": "stickers",
+"path": "library/stickers/1f49e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f49f",
+"name": "Heart decoration",
+"pack": "stickers",
+"path": "library/stickers/1f49f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44a",
+"name": "Fisted hand sign",
+"pack": "stickers",
+"path": "library/stickers/1f44a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44b",
+"name": "Waving hand sign",
+"pack": "stickers",
+"path": "library/stickers/1f44b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44c",
+"name": "Ok hand sign",
+"pack": "stickers",
+"path": "library/stickers/1f44c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44d",
+"name": "Thumbs up sign",
+"pack": "stickers",
+"path": "library/stickers/1f44d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44e",
+"name": "Thumbs down sign",
+"pack": "stickers",
+"path": "library/stickers/1f44e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f44f",
+"name": "Clapping hands sign",
+"pack": "stickers",
+"path": "library/stickers/1f44f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f450",
+"name": "Open hands sign",
+"pack": "stickers",
+"path": "library/stickers/1f450.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f400",
+"name": "Rat",
+"pack": "stickers",
+"path": "library/stickers/1f400.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f401",
+"name": "Mouse",
+"pack": "stickers",
+"path": "library/stickers/1f401.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f402",
+"name": "Ox",
+"pack": "stickers",
+"path": "library/stickers/1f402.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f403",
+"name": "Water buffalo",
+"pack": "stickers",
+"path": "library/stickers/1f403.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f404",
+"name": "Cow",
+"pack": "stickers",
+"path": "library/stickers/1f404.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f405",
+"name": "Tiger",
+"pack": "stickers",
+"path": "library/stickers/1f405.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f406",
+"name": "Leopard",
+"pack": "stickers",
+"path": "library/stickers/1f406.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f407",
+"name": "Rabbit",
+"pack": "stickers",
+"path": "library/stickers/1f407.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f408",
+"name": "Cat",
+"pack": "stickers",
+"path": "library/stickers/1f408.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f409",
+"name": "Dragon",
+"pack": "stickers",
+"path": "library/stickers/1f409.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40a",
+"name": "Crocodile",
+"pack": "stickers",
+"path": "library/stickers/1f40a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40b",
+"name": "Whale",
+"pack": "stickers",
+"path": "library/stickers/1f40b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40c",
+"name": "Snail",
+"pack": "stickers",
+"path": "library/stickers/1f40c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40d",
+"name": "Snake",
+"pack": "stickers",
+"path": "library/stickers/1f40d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40e",
+"name": "Horse",
+"pack": "stickers",
+"path": "library/stickers/1f40e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f40f",
+"name": "Ram",
+"pack": "stickers",
+"path": "library/stickers/1f40f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f410",
+"name": "Goat",
+"pack": "stickers",
+"path": "library/stickers/1f410.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f411",
+"name": "Sheep",
+"pack": "stickers",
+"path": "library/stickers/1f411.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f412",
+"name": "Monkey",
+"pack": "stickers",
+"path": "library/stickers/1f412.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f413",
+"name": "Rooster",
+"pack": "stickers",
+"path": "library/stickers/1f413.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f414",
+"name": "Chicken",
+"pack": "stickers",
+"path": "library/stickers/1f414.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f415",
+"name": "Dog",
+"pack": "stickers",
+"path": "library/stickers/1f415.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f416",
+"name": "Pig",
+"pack": "stickers",
+"path": "library/stickers/1f416.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f417",
+"name": "Boar",
+"pack": "stickers",
+"path": "library/stickers/1f417.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f418",
+"name": "Elephant",
+"pack": "stickers",
+"path": "library/stickers/1f418.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f419",
+"name": "Octopus",
+"pack": "stickers",
+"path": "library/stickers/1f419.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41a",
+"name": "Spiral shell",
+"pack": "stickers",
+"path": "library/stickers/1f41a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41b",
+"name": "Bug",
+"pack": "stickers",
+"path": "library/stickers/1f41b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41c",
+"name": "Ant",
+"pack": "stickers",
+"path": "library/stickers/1f41c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41d",
+"name": "Honeybee",
+"pack": "stickers",
+"path": "library/stickers/1f41d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41e",
+"name": "Lady beetle",
+"pack": "stickers",
+"path": "library/stickers/1f41e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f41f",
+"name": "Fish",
+"pack": "stickers",
+"path": "library/stickers/1f41f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f420",
+"name": "Tropical fish",
+"pack": "stickers",
+"path": "library/stickers/1f420.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f421",
+"name": "Blowfish",
+"pack": "stickers",
+"path": "library/stickers/1f421.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f422",
+"name": "Turtle",
+"pack": "stickers",
+"path": "library/stickers/1f422.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f423",
+"name": "Hatching chick",
+"pack": "stickers",
+"path": "library/stickers/1f423.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f424",
+"name": "Baby chick",
+"pack": "stickers",
+"path": "library/stickers/1f424.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f425",
+"name": "Front-facing baby chick",
+"pack": "stickers",
+"path": "library/stickers/1f425.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f426",
+"name": "Bird",
+"pack": "stickers",
+"path": "library/stickers/1f426.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f427",
+"name": "Penguin",
+"pack": "stickers",
+"path": "library/stickers/1f427.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f428",
+"name": "Koala",
+"pack": "stickers",
+"path": "library/stickers/1f428.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f429",
+"name": "Poodle",
+"pack": "stickers",
+"path": "library/stickers/1f429.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42a",
+"name": "Dromedary camel",
+"pack": "stickers",
+"path": "library/stickers/1f42a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42b",
+"name": "Bactrian camel",
+"pack": "stickers",
+"path": "library/stickers/1f42b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42c",
+"name": "Dolphin",
+"pack": "stickers",
+"path": "library/stickers/1f42c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42d",
+"name": "Mouse face",
+"pack": "stickers",
+"path": "library/stickers/1f42d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42e",
+"name": "Cow face",
+"pack": "stickers",
+"path": "library/stickers/1f42e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f42f",
+"name": "Tiger face",
+"pack": "stickers",
+"path": "library/stickers/1f42f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f430",
+"name": "Rabbit face",
+"pack": "stickers",
+"path": "library/stickers/1f430.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f431",
+"name": "Cat face",
+"pack": "stickers",
+"path": "library/stickers/1f431.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f432",
+"name": "Dragon face",
+"pack": "stickers",
+"path": "library/stickers/1f432.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f433",
+"name": "Spouting whale",
+"pack": "stickers",
+"path": "library/stickers/1f433.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f434",
+"name": "Horse face",
+"pack": "stickers",
+"path": "library/stickers/1f434.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f435",
+"name": "Monkey face",
+"pack": "stickers",
+"path": "library/stickers/1f435.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f436",
+"name": "Dog face",
+"pack": "stickers",
+"path": "library/stickers/1f436.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f437",
+"name": "Pig face",
+"pack": "stickers",
+"path": "library/stickers/1f437.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f438",
+"name": "Frog face",
+"pack": "stickers",
+"path": "library/stickers/1f438.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f439",
+"name": "Hamster face",
+"pack": "stickers",
+"path": "library/stickers/1f439.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43a",
+"name": "Wolf face",
+"pack": "stickers",
+"path": "library/stickers/1f43a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43b",
+"name": "Bear face",
+"pack": "stickers",
+"path": "library/stickers/1f43b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43c",
+"name": "Panda face",
+"pack": "stickers",
+"path": "library/stickers/1f43c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43d",
+"name": "Pig nose",
+"pack": "stickers",
+"path": "library/stickers/1f43d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43e",
+"name": "Paw prints",
+"pack": "stickers",
+"path": "library/stickers/1f43e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f43f",
+"name": "Chipmunk",
+"pack": "stickers",
+"path": "library/stickers/1f43f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f980",
+"name": "Crab",
+"pack": "stickers",
+"path": "library/stickers/1f980.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f981",
+"name": "Lion face",
+"pack": "stickers",
+"path": "library/stickers/1f981.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f982",
+"name": "Scorpion",
+"pack": "stickers",
+"path": "library/stickers/1f982.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f983",
+"name": "Turkey",
+"pack": "stickers",
+"path": "library/stickers/1f983.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f984",
+"name": "Unicorn face",
+"pack": "stickers",
+"path": "library/stickers/1f984.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f985",
+"name": "Eagle",
+"pack": "stickers",
+"path": "library/stickers/1f985.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f986",
+"name": "Duck",
+"pack": "stickers",
+"path": "library/stickers/1f986.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f987",
+"name": "Bat",
+"pack": "stickers",
+"path": "library/stickers/1f987.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f988",
+"name": "Shark",
+"pack": "stickers",
+"path": "library/stickers/1f988.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f989",
+"name": "Owl",
+"pack": "stickers",
+"path": "library/stickers/1f989.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98a",
+"name": "Fox face",
+"pack": "stickers",
+"path": "library/stickers/1f98a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98b",
+"name": "Butterfly",
+"pack": "stickers",
+"path": "library/stickers/1f98b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98c",
+"name": "Deer",
+"pack": "stickers",
+"path": "library/stickers/1f98c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98d",
+"name": "Gorilla",
+"pack": "stickers",
+"path": "library/stickers/1f98d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98e",
+"name": "Lizard",
+"pack": "stickers",
+"path": "library/stickers/1f98e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f98f",
+"name": "Rhinoceros",
+"pack": "stickers",
+"path": "library/stickers/1f98f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f990",
+"name": "Shrimp",
+"pack": "stickers",
+"path": "library/stickers/1f990.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f991",
+"name": "Squid",
+"pack": "stickers",
+"path": "library/stickers/1f991.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f992",
+"name": "Giraffe face",
+"pack": "stickers",
+"path": "library/stickers/1f992.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f993",
+"name": "Zebra face",
+"pack": "stickers",
+"path": "library/stickers/1f993.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f994",
+"name": "Hedgehog",
+"pack": "stickers",
+"path": "library/stickers/1f994.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f995",
+"name": "Sauropod",
+"pack": "stickers",
+"path": "library/stickers/1f995.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f996",
+"name": "T-rex",
+"pack": "stickers",
+"path": "library/stickers/1f996.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f997",
+"name": "Cricket",
+"pack": "stickers",
+"path": "library/stickers/1f997.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f998",
+"name": "Kangaroo",
+"pack": "stickers",
+"path": "library/stickers/1f998.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f999",
+"name": "Llama",
+"pack": "stickers",
+"path": "library/stickers/1f999.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99a",
+"name": "Peacock",
+"pack": "stickers",
+"path": "library/stickers/1f99a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99b",
+"name": "Hippopotamus",
+"pack": "stickers",
+"path": "library/stickers/1f99b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99c",
+"name": "Parrot",
+"pack": "stickers",
+"path": "library/stickers/1f99c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99d",
+"name": "Raccoon",
+"pack": "stickers",
+"path": "library/stickers/1f99d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99e",
+"name": "Lobster",
+"pack": "stickers",
+"path": "library/stickers/1f99e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f99f",
+"name": "Mosquito",
+"pack": "stickers",
+"path": "library/stickers/1f99f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a0",
+"name": "Microbe",
+"pack": "stickers",
+"path": "library/stickers/1f9a0.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a1",
+"name": "Badger",
+"pack": "stickers",
+"path": "library/stickers/1f9a1.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a2",
+"name": "Swan",
+"pack": "stickers",
+"path": "library/stickers/1f9a2.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a3",
+"name": "Mammoth",
+"pack": "stickers",
+"path": "library/stickers/1f9a3.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a4",
+"name": "Dodo",
+"pack": "stickers",
+"path": "library/stickers/1f9a4.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a5",
+"name": "Sloth",
+"pack": "stickers",
+"path": "library/stickers/1f9a5.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a6",
+"name": "Otter",
+"pack": "stickers",
+"path": "library/stickers/1f9a6.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a7",
+"name": "Orangutan",
+"pack": "stickers",
+"path": "library/stickers/1f9a7.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a8",
+"name": "Skunk",
+"pack": "stickers",
+"path": "library/stickers/1f9a8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9a9",
+"name": "Flamingo",
+"pack": "stickers",
+"path": "library/stickers/1f9a9.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9aa",
+"name": "Oyster",
+"pack": "stickers",
+"path": "library/stickers/1f9aa.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9ab",
+"name": "Beaver",
+"pack": "stickers",
+"path": "library/stickers/1f9ab.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9ac",
+"name": "Bison",
+"pack": "stickers",
+"path": "library/stickers/1f9ac.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9ad",
+"name": "Seal",
+"pack": "stickers",
+"path": "library/stickers/1f9ad.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9ae",
+"name": "Guide dog",
+"pack": "stickers",
+"path": "library/stickers/1f9ae.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f330",
+"name": "Chestnut",
+"pack": "stickers",
+"path": "library/stickers/1f330.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f331",
+"name": "Seedling",
+"pack": "stickers",
+"path": "library/stickers/1f331.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f332",
+"name": "Evergreen tree",
+"pack": "stickers",
+"path": "library/stickers/1f332.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f333",
+"name": "Deciduous tree",
+"pack": "stickers",
+"path": "library/stickers/1f333.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f334",
+"name": "Palm tree",
+"pack": "stickers",
+"path": "library/stickers/1f334.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f335",
+"name": "Cactus",
+"pack": "stickers",
+"path": "library/stickers/1f335.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f336",
+"name": "Hot pepper",
+"pack": "stickers",
+"path": "library/stickers/1f336.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f337",
+"name": "Tulip",
+"pack": "stickers",
+"path": "library/stickers/1f337.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f338",
+"name": "Cherry blossom",
+"pack": "stickers",
+"path": "library/stickers/1f338.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f339",
+"name": "Rose",
+"pack": "stickers",
+"path": "library/stickers/1f339.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33a",
+"name": "Hibiscus",
+"pack": "stickers",
+"path": "library/stickers/1f33a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33b",
+"name": "Sunflower",
+"pack": "stickers",
+"path": "library/stickers/1f33b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33c",
+"name": "Blossom",
+"pack": "stickers",
+"path": "library/stickers/1f33c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33d",
+"name": "Ear of maize",
+"pack": "stickers",
+"path": "library/stickers/1f33d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33e",
+"name": "Ear of rice",
+"pack": "stickers",
+"path": "library/stickers/1f33e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f33f",
+"name": "Herb",
+"pack": "stickers",
+"path": "library/stickers/1f33f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f340",
+"name": "Four leaf clover",
+"pack": "stickers",
+"path": "library/stickers/1f340.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f341",
+"name": "Maple leaf",
+"pack": "stickers",
+"path": "library/stickers/1f341.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f342",
+"name": "Fallen leaf",
+"pack": "stickers",
+"path": "library/stickers/1f342.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f343",
+"name": "Leaf fluttering in wind",
+"pack": "stickers",
+"path": "library/stickers/1f343.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f344",
+"name": "Mushroom",
+"pack": "stickers",
+"path": "library/stickers/1f344.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f345",
+"name": "Tomato",
+"pack": "stickers",
+"path": "library/stickers/1f345.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f346",
+"name": "Aubergine",
+"pack": "stickers",
+"path": "library/stickers/1f346.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f347",
+"name": "Grapes",
+"pack": "stickers",
+"path": "library/stickers/1f347.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f348",
+"name": "Melon",
+"pack": "stickers",
+"path": "library/stickers/1f348.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f349",
+"name": "Watermelon",
+"pack": "stickers",
+"path": "library/stickers/1f349.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34a",
+"name": "Tangerine",
+"pack": "stickers",
+"path": "library/stickers/1f34a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34b",
+"name": "Lemon",
+"pack": "stickers",
+"path": "library/stickers/1f34b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34c",
+"name": "Banana",
+"pack": "stickers",
+"path": "library/stickers/1f34c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34d",
+"name": "Pineapple",
+"pack": "stickers",
+"path": "library/stickers/1f34d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34e",
+"name": "Red apple",
+"pack": "stickers",
+"path": "library/stickers/1f34e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f34f",
+"name": "Green apple",
+"pack": "stickers",
+"path": "library/stickers/1f34f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f350",
+"name": "Pear",
+"pack": "stickers",
+"path": "library/stickers/1f350.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f351",
+"name": "Peach",
+"pack": "stickers",
+"path": "library/stickers/1f351.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f352",
+"name": "Cherries",
+"pack": "stickers",
+"path": "library/stickers/1f352.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f353",
+"name": "Strawberry",
+"pack": "stickers",
+"path": "library/stickers/1f353.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f354",
+"name": "Hamburger",
+"pack": "stickers",
+"path": "library/stickers/1f354.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f355",
+"name": "Slice of pizza",
+"pack": "stickers",
+"path": "library/stickers/1f355.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f356",
+"name": "Meat on bone",
+"pack": "stickers",
+"path": "library/stickers/1f356.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f357",
+"name": "Poultry leg",
+"pack": "stickers",
+"path": "library/stickers/1f357.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f358",
+"name": "Rice cracker",
+"pack": "stickers",
+"path": "library/stickers/1f358.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f359",
+"name": "Rice ball",
+"pack": "stickers",
+"path": "library/stickers/1f359.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35a",
+"name": "Cooked rice",
+"pack": "stickers",
+"path": "library/stickers/1f35a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35b",
+"name": "Curry and rice",
+"pack": "stickers",
+"path": "library/stickers/1f35b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35c",
+"name": "Steaming bowl",
+"pack": "stickers",
+"path": "library/stickers/1f35c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35d",
+"name": "Spaghetti",
+"pack": "stickers",
+"path": "library/stickers/1f35d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35e",
+"name": "Bread",
+"pack": "stickers",
+"path": "library/stickers/1f35e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f35f",
+"name": "French fries",
+"pack": "stickers",
+"path": "library/stickers/1f35f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f360",
+"name": "Roasted sweet potato",
+"pack": "stickers",
+"path": "library/stickers/1f360.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f361",
+"name": "Dango",
+"pack": "stickers",
+"path": "library/stickers/1f361.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f362",
+"name": "Oden",
+"pack": "stickers",
+"path": "library/stickers/1f362.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f363",
+"name": "Sushi",
+"pack": "stickers",
+"path": "library/stickers/1f363.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f364",
+"name": "Fried shrimp",
+"pack": "stickers",
+"path": "library/stickers/1f364.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f365",
+"name": "Fish cake with swirl design",
+"pack": "stickers",
+"path": "library/stickers/1f365.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f366",
+"name": "Soft ice cream",
+"pack": "stickers",
+"path": "library/stickers/1f366.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f367",
+"name": "Shaved ice",
+"pack": "stickers",
+"path": "library/stickers/1f367.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f368",
+"name": "Ice cream",
+"pack": "stickers",
+"path": "library/stickers/1f368.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f369",
+"name": "Doughnut",
+"pack": "stickers",
+"path": "library/stickers/1f369.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36a",
+"name": "Cookie",
+"pack": "stickers",
+"path": "library/stickers/1f36a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36b",
+"name": "Chocolate bar",
+"pack": "stickers",
+"path": "library/stickers/1f36b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36c",
+"name": "Candy",
+"pack": "stickers",
+"path": "library/stickers/1f36c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36d",
+"name": "Lollipop",
+"pack": "stickers",
+"path": "library/stickers/1f36d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36e",
+"name": "Custard",
+"pack": "stickers",
+"path": "library/stickers/1f36e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f36f",
+"name": "Honey pot",
+"pack": "stickers",
+"path": "library/stickers/1f36f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f370",
+"name": "Shortcake",
+"pack": "stickers",
+"path": "library/stickers/1f370.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f371",
+"name": "Bento box",
+"pack": "stickers",
+"path": "library/stickers/1f371.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f372",
+"name": "Pot of food",
+"pack": "stickers",
+"path": "library/stickers/1f372.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f373",
+"name": "Cooking",
+"pack": "stickers",
+"path": "library/stickers/1f373.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f374",
+"name": "Fork and knife",
+"pack": "stickers",
+"path": "library/stickers/1f374.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f375",
+"name": "Teacup without handle",
+"pack": "stickers",
+"path": "library/stickers/1f375.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f376",
+"name": "Sake bottle and cup",
+"pack": "stickers",
+"path": "library/stickers/1f376.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f377",
+"name": "Wine glass",
+"pack": "stickers",
+"path": "library/stickers/1f377.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f378",
+"name": "Cocktail glass",
+"pack": "stickers",
+"path": "library/stickers/1f378.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f379",
+"name": "Tropical drink",
+"pack": "stickers",
+"path": "library/stickers/1f379.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37a",
+"name": "Beer mug",
+"pack": "stickers",
+"path": "library/stickers/1f37a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37b",
+"name": "Clinking beer mugs",
+"pack": "stickers",
+"path": "library/stickers/1f37b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37c",
+"name": "Baby bottle",
+"pack": "stickers",
+"path": "library/stickers/1f37c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37d",
+"name": "Fork and knife with plate",
+"pack": "stickers",
+"path": "library/stickers/1f37d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37e",
+"name": "Bottle with popping cork",
+"pack": "stickers",
+"path": "library/stickers/1f37e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f37f",
+"name": "Popcorn",
+"pack": "stickers",
+"path": "library/stickers/1f37f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f380",
+"name": "Ribbon",
+"pack": "stickers",
+"path": "library/stickers/1f380.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f381",
+"name": "Wrapped present",
+"pack": "stickers",
+"path": "library/stickers/1f381.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f382",
+"name": "Birthday cake",
+"pack": "stickers",
+"path": "library/stickers/1f382.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f383",
+"name": "Jack-o-lantern",
+"pack": "stickers",
+"path": "library/stickers/1f383.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f384",
+"name": "Christmas tree",
+"pack": "stickers",
+"path": "library/stickers/1f384.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f385",
+"name": "Father christmas",
+"pack": "stickers",
+"path": "library/stickers/1f385.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f386",
+"name": "Fireworks",
+"pack": "stickers",
+"path": "library/stickers/1f386.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f387",
+"name": "Firework sparkler",
+"pack": "stickers",
+"path": "library/stickers/1f387.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f388",
+"name": "Balloon",
+"pack": "stickers",
+"path": "library/stickers/1f388.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f389",
+"name": "Party popper",
+"pack": "stickers",
+"path": "library/stickers/1f389.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38a",
+"name": "Confetti ball",
+"pack": "stickers",
+"path": "library/stickers/1f38a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38b",
+"name": "Tanabata tree",
+"pack": "stickers",
+"path": "library/stickers/1f38b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38c",
+"name": "Crossed flags",
+"pack": "stickers",
+"path": "library/stickers/1f38c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38d",
+"name": "Pine decoration",
+"pack": "stickers",
+"path": "library/stickers/1f38d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38e",
+"name": "Japanese dolls",
+"pack": "stickers",
+"path": "library/stickers/1f38e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f38f",
+"name": "Carp streamer",
+"pack": "stickers",
+"path": "library/stickers/1f38f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f390",
+"name": "Wind chime",
+"pack": "stickers",
+"path": "library/stickers/1f390.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f391",
+"name": "Moon viewing ceremony",
+"pack": "stickers",
+"path": "library/stickers/1f391.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f392",
+"name": "School satchel",
+"pack": "stickers",
+"path": "library/stickers/1f392.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f393",
+"name": "Graduation cap",
+"pack": "stickers",
+"path": "library/stickers/1f393.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3a8",
+"name": "Artist palette",
+"pack": "stickers",
+"path": "library/stickers/1f3a8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3a9",
+"name": "Top hat",
+"pack": "stickers",
+"path": "library/stickers/1f3a9.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3aa",
+"name": "Circus tent",
+"pack": "stickers",
+"path": "library/stickers/1f3aa.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3ab",
+"name": "Ticket",
+"pack": "stickers",
+"path": "library/stickers/1f3ab.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3ac",
+"name": "Clapper board",
+"pack": "stickers",
+"path": "library/stickers/1f3ac.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3ad",
+"name": "Performing arts",
+"pack": "stickers",
+"path": "library/stickers/1f3ad.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3ae",
+"name": "Video game",
+"pack": "stickers",
+"path": "library/stickers/1f3ae.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3af",
+"name": "Direct hit",
+"pack": "stickers",
+"path": "library/stickers/1f3af.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b0",
+"name": "Slot machine",
+"pack": "stickers",
+"path": "library/stickers/1f3b0.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b1",
+"name": "Billiards",
+"pack": "stickers",
+"path": "library/stickers/1f3b1.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b2",
+"name": "Game die",
+"pack": "stickers",
+"path": "library/stickers/1f3b2.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b3",
+"name": "Bowling",
+"pack": "stickers",
+"path": "library/stickers/1f3b3.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b4",
+"name": "Flower playing cards",
+"pack": "stickers",
+"path": "library/stickers/1f3b4.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b5",
+"name": "Musical note",
+"pack": "stickers",
+"path": "library/stickers/1f3b5.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b6",
+"name": "Multiple musical notes",
+"pack": "stickers",
+"path": "library/stickers/1f3b6.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b7",
+"name": "Saxophone",
+"pack": "stickers",
+"path": "library/stickers/1f3b7.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3b8",
+"name": "Guitar",
+"pack": "stickers",
+"path": "library/stickers/1f3b8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a2",
+"name": "Anger symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4a2.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a3",
+"name": "Bomb",
+"pack": "stickers",
+"path": "library/stickers/1f4a3.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a4",
+"name": "Sleeping symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4a4.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a5",
+"name": "Collision symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4a5.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a6",
+"name": "Splashing sweat symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4a6.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a7",
+"name": "Droplet",
+"pack": "stickers",
+"path": "library/stickers/1f4a7.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a8",
+"name": "Dash symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4a8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4a9",
+"name": "Pile of poo",
+"pack": "stickers",
+"path": "library/stickers/1f4a9.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4aa",
+"name": "Flexed biceps",
+"pack": "stickers",
+"path": "library/stickers/1f4aa.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4ab",
+"name": "Dizzy symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4ab.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4ac",
+"name": "Speech balloon",
+"pack": "stickers",
+"path": "library/stickers/1f4ac.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4ad",
+"name": "Thought balloon",
+"pack": "stickers",
+"path": "library/stickers/1f4ad.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4ae",
+"name": "White flower",
+"pack": "stickers",
+"path": "library/stickers/1f4ae.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4af",
+"name": "Hundred points symbol",
+"pack": "stickers",
+"path": "library/stickers/1f4af.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f525",
+"name": "Fire",
+"pack": "stickers",
+"path": "library/stickers/1f525.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f308",
+"name": "Rainbow",
+"pack": "stickers",
+"path": "library/stickers/1f308.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31f",
+"name": "Glowing star",
+"pack": "stickers",
+"path": "library/stickers/1f31f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f320",
+"name": "Shooting star",
+"pack": "stickers",
+"path": "library/stickers/1f320.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f319",
+"name": "Crescent moon",
+"pack": "stickers",
+"path": "library/stickers/1f319.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31a",
+"name": "New moon with face",
+"pack": "stickers",
+"path": "library/stickers/1f31a.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31b",
+"name": "First quarter moon with face",
+"pack": "stickers",
+"path": "library/stickers/1f31b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31c",
+"name": "Last quarter moon with face",
+"pack": "stickers",
+"path": "library/stickers/1f31c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31d",
+"name": "Full moon with face",
+"pack": "stickers",
+"path": "library/stickers/1f31d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f31e",
+"name": "Sun with face",
+"pack": "stickers",
+"path": "library/stickers/1f31e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f48e",
+"name": "Gem stone",
+"pack": "stickers",
+"path": "library/stickers/1f48e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f451",
+"name": "Crown",
+"pack": "stickers",
+"path": "library/stickers/1f451.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4f7",
+"name": "Camera",
+"pack": "stickers",
+"path": "library/stickers/1f4f7.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f4f8",
+"name": "Camera with flash",
+"pack": "stickers",
+"path": "library/stickers/1f4f8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f3c6",
+"name": "Trophy",
+"pack": "stickers",
+"path": "library/stickers/1f3c6.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f680",
+"name": "Rocket",
+"pack": "stickers",
+"path": "library/stickers/1f680.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f6f8",
+"name": "Flying saucer",
+"pack": "stickers",
+"path": "library/stickers/1f6f8.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f9e1",
+"name": "Orange heart",
+"pack": "stickers",
+"path": "library/stickers/1f9e1.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f90d",
+"name": "White heart",
+"pack": "stickers",
+"path": "library/stickers/1f90d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f90e",
+"name": "Brown heart",
+"pack": "stickers",
+"path": "library/stickers/1f90e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-1f90f",
+"name": "Pinching hand",
+"pack": "stickers",
+"path": "library/stickers/1f90f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2764",
+"name": "Heavy black heart",
+"pack": "stickers",
+"path": "library/stickers/2764.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2b50",
+"name": "White medium star",
+"pack": "stickers",
+"path": "library/stickers/2b50.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2728",
+"name": "Sparkles",
+"pack": "stickers",
+"path": "library/stickers/2728.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2600",
+"name": "Black sun with rays",
+"pack": "stickers",
+"path": "library/stickers/2600.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2601",
+"name": "Cloud",
+"pack": "stickers",
+"path": "library/stickers/2601.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-26a1",
+"name": "High voltage sign",
+"pack": "stickers",
+"path": "library/stickers/26a1.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2744",
+"name": "Snowflake",
+"pack": "stickers",
+"path": "library/stickers/2744.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2614",
+"name": "Umbrella with rain drops",
+"pack": "stickers",
+"path": "library/stickers/2614.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2615",
+"name": "Hot beverage",
+"pack": "stickers",
+"path": "library/stickers/2615.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-270c",
+"name": "Victory hand",
+"pack": "stickers",
+"path": "library/stickers/270c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-270d",
+"name": "Writing hand",
+"pack": "stickers",
+"path": "library/stickers/270d.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2757",
+"name": "Heavy exclamation mark symbol",
+"pack": "stickers",
+"path": "library/stickers/2757.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2753",
+"name": "Black question mark ornament",
+"pack": "stickers",
+"path": "library/stickers/2753.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-203c",
+"name": "Double exclamation mark",
+"pack": "stickers",
+"path": "library/stickers/203c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2049",
+"name": "Exclamation question mark",
+"pack": "stickers",
+"path": "library/stickers/2049.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2705",
+"name": "White heavy check mark",
+"pack": "stickers",
+"path": "library/stickers/2705.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-274c",
+"name": "Cross mark",
+"pack": "stickers",
+"path": "library/stickers/274c.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2714",
+"name": "Heavy check mark",
+"pack": "stickers",
+"path": "library/stickers/2714.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2716",
+"name": "Heavy multiplication x",
+"pack": "stickers",
+"path": "library/stickers/2716.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-267b",
+"name": "Black universal recycling symbol",
+"pack": "stickers",
+"path": "library/stickers/267b.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-262e",
+"name": "Peace symbol",
+"pack": "stickers",
+"path": "library/stickers/262e.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-262f",
+"name": "Yin yang",
+"pack": "stickers",
+"path": "library/stickers/262f.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-sticker-2622",
+"name": "Radioactive sign",
+"pack": "stickers",
+"path": "library/stickers/2622.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 256
+},
+{
+"id": "pack-comic-anger-vein",
+"name": "Anger vein",
+"pack": "comic",
+"path": "library/comic/anger-vein.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-blush-lines",
+"name": "Blush lines",
+"pack": "comic",
+"path": "library/comic/blush-lines.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 256
+},
+{
+"id": "pack-comic-burst-red",
+"name": "Burst red",
+"pack": "comic",
+"path": "library/comic/burst-red.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-burst-white",
+"name": "Burst white",
+"pack": "comic",
+"path": "library/comic/burst-white.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-burst-yellow",
+"name": "Burst yellow",
+"pack": "comic",
+"path": "library/comic/burst-yellow.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-exclamation",
+"name": "Exclamation",
+"pack": "comic",
+"path": "library/comic/exclamation.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 512
+},
+{
+"id": "pack-comic-focus-lines-dense",
+"name": "Focus lines dense",
+"pack": "comic",
+"path": "library/comic/focus-lines-dense.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-focus-lines-white",
+"name": "Focus lines white",
+"pack": "comic",
+"path": "library/comic/focus-lines-white.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-focus-lines",
+"name": "Focus lines",
+"pack": "comic",
+"path": "library/comic/focus-lines.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-glint-gold",
+"name": "Glint gold",
+"pack": "comic",
+"path": "library/comic/glint-gold.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-glint-white",
+"name": "Glint white",
+"pack": "comic",
+"path": "library/comic/glint-white.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-gloom-lines",
+"name": "Gloom lines",
+"pack": "comic",
+"path": "library/comic/gloom-lines.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-panel-frame-round",
+"name": "Panel frame round",
+"pack": "comic",
+"path": "library/comic/panel-frame-round.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-panel-frame",
+"name": "Panel frame",
+"pack": "comic",
+"path": "library/comic/panel-frame.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-question",
+"name": "Question",
+"pack": "comic",
+"path": "library/comic/question.png",
+"mimeType": "image/png",
+"width": 256,
+"height": 512
+},
+{
+"id": "pack-comic-speed-lines-vertical",
+"name": "Speed lines vertical",
+"pack": "comic",
+"path": "library/comic/speed-lines-vertical.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-speed-lines",
+"name": "Speed lines",
+"pack": "comic",
+"path": "library/comic/speed-lines.png",
+"mimeType": "image/png",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-comic-sweat-drop",
+"name": "Sweat drop",
+"pack": "comic",
+"path": "library/comic/sweat-drop.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-sweat-drops",
+"name": "Sweat drops",
+"pack": "comic",
+"path": "library/comic/sweat-drops.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-crosshatch",
+"name": "Tone crosshatch",
+"pack": "comic",
+"path": "library/comic/tone-crosshatch.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-dots-dark",
+"name": "Tone dots dark",
+"pack": "comic",
+"path": "library/comic/tone-dots-dark.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-dots-fade",
+"name": "Tone dots fade",
+"pack": "comic",
+"path": "library/comic/tone-dots-fade.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-dots-light",
+"name": "Tone dots light",
+"pack": "comic",
+"path": "library/comic/tone-dots-light.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-dots-medium",
+"name": "Tone dots medium",
+"pack": "comic",
+"path": "library/comic/tone-dots-medium.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-comic-tone-lines",
+"name": "Tone lines",
+"pack": "comic",
+"path": "library/comic/tone-lines.png",
+"mimeType": "image/png",
+"width": 512,
+"height": 512
+},
+{
+"id": "pack-bg-cardboard-torn",
+"name": "Cardboard torn",
+"pack": "backgrounds",
+"path": "library/backgrounds/cardboard-torn.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-cardboard",
+"name": "Cardboard",
+"pack": "backgrounds",
+"path": "library/backgrounds/cardboard.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-concrete-light",
+"name": "Concrete light",
+"pack": "backgrounds",
+"path": "library/backgrounds/concrete-light.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-concrete-sand",
+"name": "Concrete sand",
+"pack": "backgrounds",
+"path": "library/backgrounds/concrete-sand.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-canvas-white",
+"name": "Canvas white",
+"pack": "backgrounds",
+"path": "library/backgrounds/canvas-white.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-velvet-red",
+"name": "Velvet red",
+"pack": "backgrounds",
+"path": "library/backgrounds/velvet-red.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-felt-grey",
+"name": "Felt grey",
+"pack": "backgrounds",
+"path": "library/backgrounds/felt-grey.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-linen",
+"name": "Linen",
+"pack": "backgrounds",
+"path": "library/backgrounds/linen.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-burlap",
+"name": "Burlap",
+"pack": "backgrounds",
+"path": "library/backgrounds/burlap.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-leather-black",
+"name": "Leather black",
+"pack": "backgrounds",
+"path": "library/backgrounds/leather-black.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-leather-brown",
+"name": "Leather brown",
+"pack": "backgrounds",
+"path": "library/backgrounds/leather-brown.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-marble-black",
+"name": "Marble black",
+"pack": "backgrounds",
+"path": "library/backgrounds/marble-black.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-marble-grey",
+"name": "Marble grey",
+"pack": "backgrounds",
+"path": "library/backgrounds/marble-grey.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-marble-dark",
+"name": "Marble dark",
+"pack": "backgrounds",
+"path": "library/backgrounds/marble-dark.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-marble-white",
+"name": "Marble white",
+"pack": "backgrounds",
+"path": "library/backgrounds/marble-white.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-onyx-waves",
+"name": "Onyx waves",
+"pack": "backgrounds",
+"path": "library/backgrounds/onyx-waves.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-plaster-peeling",
+"name": "Plaster peeling",
+"pack": "backgrounds",
+"path": "library/backgrounds/plaster-peeling.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-plaster-sage",
+"name": "Plaster sage",
+"pack": "backgrounds",
+"path": "library/backgrounds/plaster-sage.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-white",
+"name": "Paper white",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-white.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-warm",
+"name": "Paper warm",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-warm.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-mottled",
+"name": "Paper mottled",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-mottled.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-orange",
+"name": "Paper orange",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-orange.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-kraft-light",
+"name": "Paper kraft light",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-kraft-light.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-paper-kraft",
+"name": "Paper kraft",
+"pack": "backgrounds",
+"path": "library/backgrounds/paper-kraft.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-plaster-white",
+"name": "Plaster white",
+"pack": "backgrounds",
+"path": "library/backgrounds/plaster-white.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-plaster-grey",
+"name": "Plaster grey",
+"pack": "backgrounds",
+"path": "library/backgrounds/plaster-grey.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-travertine",
+"name": "Travertine",
+"pack": "backgrounds",
+"path": "library/backgrounds/travertine.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-wood-brown",
+"name": "Wood brown",
+"pack": "backgrounds",
+"path": "library/backgrounds/wood-brown.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-wood-dark",
+"name": "Wood dark",
+"pack": "backgrounds",
+"path": "library/backgrounds/wood-dark.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-wood-walnut",
+"name": "Wood walnut",
+"pack": "backgrounds",
+"path": "library/backgrounds/wood-walnut.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+},
+{
+"id": "pack-bg-parquet",
+"name": "Parquet",
+"pack": "backgrounds",
+"path": "library/backgrounds/parquet.jpg",
+"mimeType": "image/jpeg",
+"width": 1024,
+"height": 1024
+}
+]

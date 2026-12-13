@@ -23,6 +23,20 @@ class CatalogTest {
             .forEach { id -> assertNotNull(BUILTIN_PRESETS.firstOrNull { it.id == id }, id) }
     }
 
+    @Test fun shippedPacksAreCopiedOnceAndAFailedFileIsRetried() {
+        val dir = kotlin.io.path.createTempDirectory("packs").toFile()
+        val store = AssetStore(dir)
+        val items = listOf(BundledAsset("pack-a", "A", "stickers", "library/a.png", "image/png", 2, 2), BundledAsset("pack-b", "B", "comic", "library/b.png", "image/png", 2, 2))
+        var broken = true
+        val open = { p: String -> if (broken && p.endsWith("b.png")) throw java.io.FileNotFoundException(p) else "png".byteInputStream() }
+        assertEquals(1, store.seed(items, 1L, open))
+        assertEquals("stickers", store.get("pack-a")!!.pack)
+        broken = false
+        assertEquals(1, store.seed(items, 2L, open)) // only the one that failed
+        assertEquals(0, store.seed(items, 3L, open))
+        assertEquals(setOf("pack-a", "pack-b"), AssetStore(dir).list().map { it.id }.toSet()) // the index was saved
+    }
+
     @Test fun bundledPalettesLoadAndAreReadOnly() {
         assertEquals(11, PALETTE_CATEGORIES.size); assertEquals(370, BUILTIN_PALETTES.size)
         assertEquals(BUILTIN_PALETTES.size, BUILTIN_PALETTES.map { it.id }.toSet().size)

@@ -43,3 +43,48 @@ These fonts are used unmodified, from [google/fonts](https://github.com/google/f
 | `black-han-sans` | BlackHanSans-Regular.ttf | SIL OFL 1.1 |
 | `nanum-pen` | NanumPenScript-Regular.ttf | SIL OFL 1.1 |
 | `jua` | Jua-Regular.ttf | SIL OFL 1.1 |
+
+## Brush textures (`app/src/main/assets/textures/<name>.jpg`)
+
+These are seamless grey tiles, 512 px each. Light parts take paint.
+
+- **Source:** [ambientCG](https://ambientcg.com), CC0 1.0 (public domain), so no attribution is required. They are credited here anyway.
+- **How they were made:** each tile is the material's displacement (height) map, made seamless, with a high-pass filter applied and its contrast stretched.
+- **Paper, canvas and linen** are softened, so paint still covers their darkest parts by about 40%.
+- **Code fallback:** `builtin:<name>` uses the file when the app has one. Otherwise it uses the code-drawn texture.
+
+| File | ambientCG asset |
+|---|---|
+| paper | Paper001 |
+| cold-press | Paper002 |
+| crumpled | Paper003 |
+| kraft | Paper004 |
+| canvas | Fabric019 |
+| linen | Fabric045 |
+| burlap | Fabric061 |
+| mottled | Concrete034 |
+| rough | Concrete047A |
+| plaster | Plaster001 |
+| stone | Plaster004 |
+| wood | Wood049 |
+| leather | Leather026 |
+| marble | Marble012 |
+
+## Library packs (`app/src/main/assets/library/`)
+
+`library/index.json` lists every file as a `BundledAsset`: id, name, pack, path, type and size.
+
+- **Copying into the Library:** `MuseApplication.seedPacks()` copies the files in on a background thread when the app starts.
+  - Ids are stable, so this happens once per file, and a project that uses a sticker keeps working after a restore.
+  - A file that fails to copy is tried again on the next start.
+- **Where they show:** the files carry `Asset.pack`. The Library and the picture picker show them under their own chips (Stickers, Comic, Backgrounds), not among the user's files.
+- **Backups:** the files are left out of backups, because every install has them.
+- **AI:** `assets_search` filters them with `pack`.
+
+| Pack | Files | Source | Licence |
+|---|---|---|---|
+| `stickers` | 429 emoji, 256 px PNG | [Twemoji](https://github.com/jdecked/twemoji) 15, rendered from SVG | CC-BY 4.0: credit shown in Settings → Credits & licences; licence text in `library/LICENSE-TWEMOJI.txt` |
+| `comic` | 25 marks: focus/speed lines, bursts, anger vein, sweat drops, blush, gloom, glints, !/?, screentones, panel frames | Made for Muse (drawn by a script, then shipped as files) | Muse's own |
+| `backgrounds` | 31 colour surfaces, 1024 px JPEG: paper, kraft, marble, onyx, travertine, wood, parquet, concrete, plaster, linen, canvas, felt, velvet, leather, cardboard | [ambientCG](https://ambientcg.com) colour maps | CC0 1.0 |
+
+The credits and licence texts are in the app under Settings → **Credits & licences** (`assets/licenses/CREDITS.txt`, together with the fonts' and Twemoji's licences).

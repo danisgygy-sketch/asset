@@ -46,7 +46,18 @@ class MuseApplication : Application() {
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
         if (agent.enabled) agent.setEnabled(true) // resume after a restart
+        kotlin.concurrent.thread(name = "packs") { seedPacks() }
     }
+
+    /**
+     * Copies the shipped sticker, comic and background packs (assets/library/index.json) into the Library: the first run
+     * copies them, later runs only check ids. Idempotent, so tests and screens may call it directly.
+     */
+    fun seedPacks(): Int = runCatching {
+        val list = museJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(BundledAsset.serializer()),
+            applicationContext.assets.open("library/index.json").use { it.readBytes().decodeToString() })
+        muse.assets.seed(list, System.currentTimeMillis()) { applicationContext.assets.open(it) }
+    }.getOrDefault(0).also { n -> if (n > 0) changes.update { it + 1 } }
 }
 
 val Context.museApp get() = applicationContext as MuseApplication

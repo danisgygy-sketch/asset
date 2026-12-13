@@ -553,7 +553,11 @@ fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, o
     val ctx = LocalContext.current
     val app = ctx.museApp
     val tick = rememberTick()
-    val assets = remember(tick, kind) { app.muse.assets.list().filter { it.type in kind.types }.reversed() }
+    val all = remember(tick, kind) { app.muse.assets.list().filter { it.type in kind.types } }
+    // pictures: the user's own, or the app's stickers, comic marks and backgrounds
+    val packs = if (kind == AssetKind.IMAGE) PICKER_PACKS.filter { (_, p) -> p == null || all.any { it.pack == p } } else emptyList()
+    var pack by remember(kind) { mutableStateOf(if (all.any { it.pack == null }) null else packs.getOrNull(1)?.second) }
+    val assets = all.filter { it.pack == pack }.let { if (pack == null) it.reversed() else it }
     val (importing, import) = rememberImporter { a -> if (a.type in kind.types) onPick(a.id) else ctx.toast("That is ${a.type}; pick ${kind.title.lowercase()}.") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -562,16 +566,22 @@ fun AssetPickerSheet(kind: AssetKind = AssetKind.IMAGE, onDismiss: () -> Unit, o
                 Button(enabled = !importing, onClick = { import(kind) }) { Text("Import from phone") }
                 if (importing) CircularProgressIndicator(Modifier.size(24.dp))
             }
+            if (packs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                packs.forEach { (label, p) -> FilterChip(pack == p, { pack = p }, { Text(label) }) }
+            }
             if (assets.isEmpty()) Text(
                 if (kind == AssetKind.AUDIO) "No audio yet. Import a song or voice recording." else "Nothing here yet. Import from your phone, or send artwork from Drawing (⋮ → Send artwork to Asset Library).",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(assets, key = { it.id }) { a -> AssetTile(a, Modifier.width(104.dp)) { onPick(a.id) } }
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(88.dp), Modifier.heightIn(max = 360.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(assets.size, key = { assets[it].id }) { i -> AssetTile(assets[i]) { onPick(assets[i].id) } }
             }
         }
     }
 }
+
+private val PICKER_PACKS = listOf("Mine" to null, "Stickers" to "stickers", "Comic" to "comic", "Backgrounds" to "backgrounds")
 
 /** 83500 → "1:23.5" */
 fun formatMs(ms: Long) = "%d:%02d.%d".format(ms / 60000, ms / 1000 % 60, ms / 100 % 10)

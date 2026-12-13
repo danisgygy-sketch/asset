@@ -27,7 +27,7 @@ data class Material(val id: String, val name: String, val kind: String, val buil
 val MATERIAL_KINDS = listOf("stamp", "texture", "pattern")
 val BUILTIN_TIPS = listOf("round", "soft", "square")
 
-/** Materials drawn by the renderer itself; the id after "builtin:" names the drawing. */
+/** Built-in materials: drawn by the renderer, or (textures) photographed surfaces shipped with the app; the id after "builtin:" names them. */
 val BUILTIN_MATERIALS = listOf(
     Material("builtin:star", "Star", "stamp", true), Material("builtin:heart", "Heart", "stamp", true),
     Material("builtin:sparkle", "Sparkle", "stamp", true), Material("builtin:leaf", "Leaf", "stamp", true),
@@ -40,6 +40,12 @@ val BUILTIN_MATERIALS = listOf(
     Material("builtin:noise", "Noise", "texture", true), Material("builtin:paper", "Paper", "texture", true),
     Material("builtin:canvas", "Canvas", "texture", true), Material("builtin:rough", "Rough", "texture", true),
     Material("builtin:linen", "Linen", "texture", true),
+    // photographed surfaces (app assets textures/, docs/assets.md); paper, canvas, linen and rough above use photos too when the app has them
+    Material("builtin:cold-press", "Cold press", "texture", true), Material("builtin:crumpled", "Crumpled", "texture", true),
+    Material("builtin:kraft", "Kraft", "texture", true), Material("builtin:burlap", "Burlap", "texture", true),
+    Material("builtin:mottled", "Mottled", "texture", true), Material("builtin:plaster", "Plaster", "texture", true),
+    Material("builtin:stone", "Stone", "texture", true), Material("builtin:wood", "Wood grain", "texture", true),
+    Material("builtin:leather", "Leather", "texture", true), Material("builtin:marble", "Marble", "texture", true),
     Material("builtin:dots", "Dots", "pattern", true), Material("builtin:stripes", "Stripes", "pattern", true),
     Material("builtin:checker", "Checker", "pattern", true), Material("builtin:grid", "Grid", "pattern", true),
     Material("builtin:tone", "Fine tone", "pattern", true),

@@ -29,7 +29,8 @@ fun Muse.exportBundle(out: OutputStream) {
         fun put(name: String, write: (OutputStream) -> Unit) { z.putNextEntry(ZipEntry(name)); write(z); z.closeEntry() }
         put("muse-bundle.json") { it.write("""{"format":${Bundle.FORMAT}}""".toByteArray()) }
         projectList().forEach { p -> put("projects/${p.id}.json") { it.write(museJson.encodeToString(Project.serializer(), p).toByteArray()) } }
-        val list = assets.list(all = true).filter { assets.file(it).exists() }
+        // the app's own packs are not backed up: every install has them, under the same ids
+        val list = assets.list(all = true).filter { it.pack == null && assets.file(it).exists() }
         put("library.json") { it.write(library.exportJson().toByteArray()) }
         put("assets/index.json") { it.write(museJson.encodeToString(ListSerializer(Asset.serializer()), list).toByteArray()) }
         list.forEach { a -> put("assets/${a.fileName}") { o -> assets.file(a).inputStream().use { it.copyTo(o) } } }

@@ -98,9 +98,15 @@ data class Asset(
     val durationMs: Long? = null,
     /** Kept out of the Library lists: a picture a project needs, such as a merged layer. */
     val hidden: Boolean = false,
+    /** Set on files shipped with the app ("stickers", "comic", "backgrounds"): the Library lists them under their pack, not with the user's own. */
+    val pack: String? = null,
 ) {
     val type: String get() = mimeType.substringBefore('/')
 }
+
+/** A file shipped with the app (an entry of assets/library/index.json), copied into the Library the first time it is wanted. */
+@Serializable
+data class BundledAsset(val id: String, val name: String, val pack: String, val path: String, val mimeType: String, val width: Int, val height: Int)
 
 /** Imported files and published artwork, with an index of their metadata. Assets are never deleted by tools. */
 class AssetStore(private val dir: File) {
@@ -121,6 +127,24 @@ class AssetStore(private val dir: File) {
 
     fun add(id: String, name: String, bytes: ByteArray, mimeType: String, width: Int, height: Int, sourceProjectId: String?, now: Long, durationMs: Long? = null, hidden: Boolean = false): Asset =
         add(id, name, mimeType, width, height, sourceProjectId, now, durationMs, hidden) { it.write(bytes) }
+
+    /**
+     * Copies in the shipped files the Library does not hold yet (ids are stable, so this runs once per file), with one
+     * index write. A file that fails to open is skipped and tried again next time. Returns how many were added.
+     */
+    @Synchronized
+    fun seed(items: List<BundledAsset>, now: Long, open: (String) -> java.io.InputStream): Int {
+        var added = 0
+        items.filter { it.id !in assets }.forEach { b ->
+            val file = File(dir, b.id + "." + b.path.substringAfterLast('.'))
+            runCatching { writeAtomically(file) { out -> open(b.path).use { it.copyTo(out) } } }.onSuccess {
+                assets[b.id] = Asset(b.id, b.name, b.mimeType, file.name, b.width, b.height, file.length(), null, now, pack = b.pack)
+                added++
+            }
+        }
+        if (added > 0) writeAtomically(index, museJson.encodeToString(ListSerializer(Asset.serializer()), assets.values.toList()).toByteArray())
+        return added
+    }
 
     /** Streams the file in (for large videos); [write] fills it. Nothing is indexed if [write] throws. */
     @Synchronized

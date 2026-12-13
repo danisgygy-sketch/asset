@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -114,6 +115,7 @@ fun HomeScreen(open: (Screen) -> Unit) {
 
     var showExports by remember { mutableStateOf(false) }
     var showStylus by remember { mutableStateOf(false) }
+    var showCredits by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             Row(Modifier.statusBarsPadding().fillMaxWidth().height(64.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -130,10 +132,12 @@ fun HomeScreen(open: (Screen) -> Unit) {
                         DropdownMenuItem(text = { Text("Pen & touch") }, onClick = { menu = false; showStylus = true })
                         DropdownMenuItem(text = { Text("Back up") }, onClick = { menu = false; backup.launch("muse-backup.muse.zip") })
                         DropdownMenuItem(text = { Text("Restore") }, onClick = { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                        DropdownMenuItem(text = { Text("Credits & licences") }, onClick = { menu = false; showCredits = true })
                     }
                 }
                 if (showExports) ExportsSheet { showExports = false }
                 if (showStylus) StylusSheet { showStylus = false }
+                if (showCredits) CreditsSheet { showCredits = false }
             }
         },
         bottomBar = {
@@ -359,14 +363,19 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
     }
 }
 
-private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio", "Exported" to "exported")
+private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio", "Exported" to "exported",
+    "Stickers" to "pack:stickers", "Comic" to "pack:comic", "Backgrounds" to "pack:backgrounds")
 
 @Composable
 private fun LibraryTab(modifier: Modifier, tick: Long, query: String = "") {
     val ctx = LocalContext.current
     val app = ctx.museApp
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
-    val assets = remember(tick, filter, query) { app.muse.assets.list().filter { (filter == null || it.type == filter) && it.name.contains(query, true) }.reversed() }
+    // the user's own files, or one of the app's packs (stickers, comic, backgrounds) when its chip is picked
+    val pack = filter?.removePrefix("pack:")?.takeIf { filter!!.startsWith("pack:") }
+    val assets = remember(tick, filter, query) {
+        app.muse.assets.list().filter { it.pack == pack && (pack != null || filter == null || it.type == filter) && it.name.contains(query, true) }.let { if (pack == null) it.reversed() else it }
+    }
     val jobs by app.exporter.jobs.collectAsState()
     // what Muse saved to the gallery (posters, videos), newest first; shown under All and Exported
     val exported = if (filter == null || filter == "exported") jobs.filter { it.state == "done" && it.uri != null && it.fileName.contains(query, true) }.asReversed() else emptyList()
@@ -378,7 +387,7 @@ private fun LibraryTab(modifier: Modifier, tick: Long, query: String = "") {
                 ASSET_FILTERS.forEach { (label, type) -> Pill(filter == type, label) { filter = type } }
             }
         }
-        if (filter != "exported") item(key = "import") {
+        if (filter != "exported" && pack == null) item(key = "import") {
             Column(Modifier.clickable(enabled = !importing) { import(if (filter == "audio") AssetKind.AUDIO else AssetKind.CLIP) }) {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                     if (importing) CircularProgressIndicator(Modifier.size(28.dp)) else Icon(MuseIcons.Upload, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
@@ -389,6 +398,24 @@ private fun LibraryTab(modifier: Modifier, tick: Long, query: String = "") {
         gridItems(exported, key = { "x" + it.id }) { ExportTile(it) }
         if (filter == "exported" && exported.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyHint(MuseIcons.Download) }
         gridItems(assets, key = { it.id }) { AssetTile(it) }
+    }
+}
+
+/** Who made the shipped fonts, textures and stickers, and the licence texts that must travel with them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CreditsSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val text = remember {
+        listOf("licenses/CREDITS.txt", "fonts/LICENSES.txt", "library/LICENSE-TWEMOJI.txt")
+            .joinToString("\n\n") { p -> runCatching { ctx.assets.open(p).use { it.readBytes().decodeToString() } }.getOrDefault("") }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Credits & licences", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
+            // shortcut: one long Text; split into a lazy list if the licence texts ever feel slow to open
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.heightIn(max = 560.dp).then(Modifier.verticalScroll(rememberScrollState())))
+        }
     }
 }
 

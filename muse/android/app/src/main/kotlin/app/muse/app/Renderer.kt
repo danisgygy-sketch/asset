@@ -279,7 +279,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
                 val o = st.fill ?: FillOpts()
                 val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
                 floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
-                st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) } }
+                st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, tile(m) * st.spec!!.textureScale * s) } }
             } else smudgeStroke(px, bmp.width, bmp.height, st, s)
             // inside a selection: only as much of the fill as the mask lets through
             st.within?.let { id -> val m = image(id); if (m == null) before!!.copyInto(px) else selected(px, before!!, bmp.width, bmp.height, m) }
@@ -364,7 +364,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
      */
     internal fun material(id: String, stamp: Boolean): Bitmap? = synchronized(masks) {
         masks.getOrPut("$id|$stamp") {
-            builtinMask(id) ?: image(id)?.let { src ->
+            textureFile(id) ?: builtinMask(id) ?: image(id)?.let { src ->
                 val w = minOf(src.width, 512); val h = maxOf(1, src.height * w / src.width)
                 val b = Bitmap.createScaledBitmap(src, w, h, true)
                 val px = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
@@ -378,6 +378,18 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
                 Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
             }
         }
+    }
+
+    /**
+     * A built-in texture photographed from a real surface (app assets textures/<name>.jpg, a seamless grey tile): light
+     * parts take paint. Null when the app has no such file; then the code-drawn one stands in.
+     */
+    private fun textureFile(id: String): Bitmap? {
+        if (!id.startsWith("builtin:")) return null
+        val src = bundled?.let { am -> runCatching { am.open("textures/${id.removePrefix("builtin:")}.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull() } ?: return null
+        val px = IntArray(src.width * src.height).also { src.getPixels(it, 0, src.width, 0, 0, src.width, src.height) }
+        for (i in px.indices) px[i] = ((px[i] shr 8 and 255) shl 24) or 0xFFFFFF
+        return Bitmap.createBitmap(px, src.width, src.height, Bitmap.Config.ARGB_8888)
     }
 
     /** A stroke as stamps of its tip along the points: spacing, taper, pressure, jitter and texture from [b]. */
@@ -436,7 +448,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         }
         b.texture?.let { material(it, false) }?.let { tex ->
             val sh = android.graphics.BitmapShader(tex, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(MASK_SIZE * b.textureScale / tex.width, MASK_SIZE * b.textureScale / tex.width) })
+            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(tex) * b.textureScale / tex.width, tile(tex) * b.textureScale / tex.width) })
             c.drawRect(bounds, Paint().apply { shader = sh; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
         }
         c.restoreToCount(save)
@@ -478,7 +490,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             s.spec?.texture?.let { material(it, false) }?.let { tex ->
                 // a patterned lasso: the pattern, tinted, inside the shape
                 paint.shader = android.graphics.BitmapShader(tex, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-                    .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(MASK_SIZE * s.spec!!.textureScale / tex.width, MASK_SIZE * s.spec!!.textureScale / tex.width) }) }
+                    .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(tex) * s.spec!!.textureScale / tex.width, tile(tex) * s.spec!!.textureScale / tex.width) }) }
                 paint.colorFilter = android.graphics.PorterDuffColorFilter(paint.color or (0xFF shl 24), PorterDuff.Mode.SRC_IN)
             }
             c.drawPath(path, paint)
@@ -934,6 +946,9 @@ private const val FILL_MAX = 2048
 
 /** Tile size of built-in masks, in document px at texture scale 1. */
 internal const val MASK_SIZE = 128f
+
+/** How big one repeat of a texture is at scale 1: code-drawn ones are [MASK_SIZE]; photographed ones keep their own size, so their grain stays fine. */
+internal fun tile(tex: Bitmap) = maxOf(MASK_SIZE, tex.width.toFloat())
 
 /** Where a fill changed [px] from [before], only as much of the fill as the [pattern] mask (tile [tile] px) lets through. */
 internal fun patterned(px: IntArray, before: IntArray, w: Int, pattern: Bitmap, tile: Float) {

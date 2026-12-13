@@ -609,7 +609,10 @@ class RendererTest {
     }
 
     @Test fun everyBuiltInBrushAndMaterialDraws() {
-        BUILTIN_MATERIALS.forEach { m -> assertNotNull(m.id, builtinMask(m.id)) }
+        BUILTIN_MATERIALS.forEach { m -> assertNotNull(m.id, r.material(m.id, m.kind == "stamp")) }
+        // the photographed surfaces load from the app's files at their own size
+        listOf("paper", "canvas", "linen", "rough", "cold-press", "crumpled", "kraft", "burlap", "mottled", "plaster", "stone", "wood", "leather", "marble")
+            .forEach { assertEquals(it, 512, r.material("builtin:$it", false)!!.width) }
         val line = (0..20).flatMap { i -> listOf(20f + i * 18f, 60f + 25f * kotlin.math.sin(i / 3f), 0.8f) }
         BUILTIN_PRESETS.filter { it.brush !in PIXEL_BRUSHES }.forEach { p ->
             val b = r.bitmap(DrawingProject("d", "D", 400, 120, "#FFFFFFFF", layers = listOf(DrawingLayer("l", "L",
