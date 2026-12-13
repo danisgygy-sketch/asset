@@ -273,6 +273,16 @@ fun ExportToasts(projectId: String, what: String) {
 }
 
 /** The export queue and history: progress, cancel, retry, error details, and the saved files (open, share, delete). */
+internal fun ExportJob.mime() = when (format) { "mp4" -> "video/mp4"; "jpeg" -> "image/jpeg"; else -> "image/png" }
+
+/** Opens (or shares) a saved export in another app. */
+internal fun android.content.Context.openExport(j: ExportJob, share: Boolean) = runCatching {
+    val uri = Uri.parse(j.uri)
+    val i = if (share) Intent.createChooser(Intent(Intent.ACTION_SEND).setType(j.mime()).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")
+        else Intent(Intent.ACTION_VIEW).setDataAndType(uri, j.mime()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}.onFailure { toast("No app can open it here.") }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportsSheet(onDismiss: () -> Unit) {
@@ -281,13 +291,7 @@ fun ExportsSheet(onDismiss: () -> Unit) {
     val jobs by ex.jobs.collectAsState()
     var details by remember { mutableStateOf<ExportJob?>(null) }
     var deleting by remember { mutableStateOf<ExportJob?>(null) }
-    fun mime(j: ExportJob) = when (j.format) { "mp4" -> "video/mp4"; "jpeg" -> "image/jpeg"; else -> "image/png" }
-    fun open(j: ExportJob, share: Boolean) = runCatching {
-        val uri = Uri.parse(j.uri)
-        val i = if (share) Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime(j)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")
-            else Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(j)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure { ctx.toast("No app can open it here.") }
+    fun open(j: ExportJob, share: Boolean) = ctx.openExport(j, share)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Exports", style = MaterialTheme.typography.titleMedium)

@@ -22,6 +22,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // personal use, sideloaded: signed with the debug key so it installs over a debug build of the same machine
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

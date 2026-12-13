@@ -23,8 +23,16 @@ internal fun writeAtomically(target: File, write: (java.io.OutputStream) -> Unit
     }
 }
 
-/** One JSON file per project: `<dir>/<id>.json`. */
-class ProjectStore(private val dir: File) {
+/**
+ * One JSON file per project: `<dir>/<id>.json`. With [background], saves run on a thread of their own, newest version
+ * per project only, so a big drawing does not stall the screen on every stroke; call [flush] when the app goes away.
+ * A failed background save is reported to [onError] and retried with the next change to that project.
+ */
+class ProjectStore(private val dir: File, background: Boolean = false) {
+    private val pending = LinkedHashMap<String, Project?>() // null = delete
+    private val writer = if (!background) null else java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "muse-save").apply { isDaemon = true } }
+    @Volatile var onError: (String) -> Unit = {}
+
     /** Files that could not be read, so the UI can tell the user instead of silently dropping them. */
     val unreadable = mutableListOf<String>()
 
@@ -42,12 +50,37 @@ class ProjectStore(private val dir: File) {
         }
     }
 
-    fun save(p: Project) = writeAtomically(File(dir, "${p.id}.json"), museJson.encodeToString(Project.serializer(), p).toByteArray())
+    fun save(p: Project) = write(p.id, p)
 
-    fun delete(id: String) { File(dir, "$id.json").delete() }
+    fun delete(id: String) = write(id, null)
+
+    /** Blocks until every save handed to the background thread is on disk. */
+    fun flush() { writer?.submit(::drain)?.get() }
+
+    private val edited = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun write(id: String, p: Project?) {
+        if (p == null) edited.remove(id) else edited[id] = System.currentTimeMillis()
+        if (writer == null) return writeNow(id, p)
+        synchronized(pending) { pending[id] = p }
+        writer.execute(::drain)
+    }
+
+    private fun drain() {
+        while (true) {
+            val (id, p) = synchronized(pending) { pending.entries.firstOrNull()?.let { e -> pending.remove(e.key); e.key to e.value } } ?: return
+            try { writeNow(id, p) } catch (e: Exception) { onError("Muse could not save a project: ${e.message}") }
+        }
+    }
+
+    private fun writeNow(id: String, p: Project?) {
+        if (p == null) File(dir, "$id.json").delete()
+        else writeAtomically(File(dir, "$id.json"), museJson.encodeToString(Project.serializer(), p).toByteArray())
+    }
 
     /** When the project was last saved, in ms since the epoch (0 if never). */
-    fun modified(id: String) = File(dir, "$id.json").lastModified()
+    // edits not yet on disk still count as edited now, so Home sorts and labels them right away
+    fun modified(id: String) = edited[id] ?: File(dir, "$id.json").lastModified()
 }
 
 @Serializable

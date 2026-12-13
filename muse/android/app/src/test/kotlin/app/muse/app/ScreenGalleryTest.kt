@@ -1,5 +1,6 @@
 package app.muse.app
 
+import app.muse.app.ui.thumbDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ class ScreenGalleryTest {
     @Test fun phoneLargeFont() { RuntimeEnvironment.setFontScale(1.3f); gallery("phone-font130") }
 
     private fun gallery(variant: String) {
+        thumbDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")) // the export list shows clock times
         val f = Fixtures(app)
         var screen by mutableStateOf<@Composable () -> Unit>({ HomeScreen(open = {}) })

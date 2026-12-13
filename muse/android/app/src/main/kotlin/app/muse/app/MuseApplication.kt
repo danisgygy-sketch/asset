@@ -21,6 +21,8 @@ class MuseApplication : Application() {
     lateinit var exporter: VideoExporter; private set
     lateinit var waveforms: Waveforms; private set
     lateinit var palettes: PaletteLibrary; private set
+    /** Saves in the background; [MainActivity] flushes it when the app leaves the screen. */
+    lateinit var projects: ProjectStore; private set
 
     /** Pen and touch settings (app-wide, not per project). */
     val stylus by lazy { MutableStateFlow(runCatching { museJson.decodeFromString(StylusConfig.serializer(), prefs.getString("stylus", null)!!) }.getOrDefault(StylusConfig())) }
@@ -37,7 +39,10 @@ class MuseApplication : Application() {
         exporter = VideoExporter(this, assets, renderer) { id -> muse.project(id) }
         waveforms = Waveforms(assets)
         palettes = PaletteLibrary(File(filesDir, "palettes.json"))
-        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
+        projects = ProjectStore(File(filesDir, "projects"), background = true).apply {
+            onError = { msg -> android.os.Handler(mainLooper).post { android.widget.Toast.makeText(this@MuseApplication, msg, android.widget.Toast.LENGTH_LONG).show() } }
+        }
+        muse = Muse(projects, assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
         if (agent.enabled) agent.setEnabled(true) // resume after a restart

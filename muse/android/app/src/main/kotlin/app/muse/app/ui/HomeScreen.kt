@@ -2,7 +2,9 @@ package app.muse.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
@@ -314,7 +316,7 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
     }
 }
 
-private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio")
+private val ASSET_FILTERS = listOf("All" to null, "Images" to "image", "Videos" to "video", "Audio" to "audio", "Exported" to "exported")
 
 @Composable
 private fun LibraryTab(modifier: Modifier, tick: Long) {
@@ -322,6 +324,9 @@ private fun LibraryTab(modifier: Modifier, tick: Long) {
     val app = ctx.museApp
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val assets = remember(tick, filter) { app.muse.assets.list().filter { filter == null || it.type == filter }.reversed() }
+    val jobs by app.exporter.jobs.collectAsState()
+    // what Muse saved to the gallery (posters, videos), newest first; shown under All and Exported
+    val exported = if (filter == null || filter == "exported") jobs.filter { it.state == "done" && it.uri != null }.asReversed() else emptyList()
     val (importing, import) = rememberImporter { ctx.toast("Added ${it.name}") }
     LazyVerticalGrid(GridCells.Adaptive(104.dp), modifier, contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -331,16 +336,48 @@ private fun LibraryTab(modifier: Modifier, tick: Long) {
                     ASSET_FILTERS.forEach { (label, type) -> FilterChip(filter == type, { filter = type }, label = { Text(label) }) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${assets.size} item(s)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text("${assets.size + exported.size} item(s)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     if (importing) CircularProgressIndicator(Modifier.size(24.dp))
                     else FilledTonalButton({ import(if (filter == "audio") AssetKind.AUDIO else AssetKind.CLIP) }) { Icon(MuseIcons.Add, null); Text("Import from phone") }
                 }
             }
         }
-        if (assets.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (exported.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Text("Exported", style = MaterialTheme.typography.titleSmall) }
+            gridItems(exported, key = { "x" + it.id }) { ExportTile(it) }
+            if (filter == null && assets.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text("Assets", style = MaterialTheme.typography.titleSmall) }
+        }
+        if (filter == "exported" && exported.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("Nothing exported yet. Export a poster or video and it shows up here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (filter != "exported" && assets.isEmpty() && exported.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("Nothing here yet. Import from your phone, or send artwork from Drawing (⋮ → Send artwork to Asset Library).", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         gridItems(assets, key = { it.id }) { AssetTile(it) }
+    }
+}
+
+/** A saved export: its gallery thumbnail, read off the main thread; tap opens it in the gallery or player. */
+@Composable
+private fun ExportTile(j: app.muse.core.ExportJob) {
+    val ctx = LocalContext.current
+    val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, j.uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val uri = android.net.Uri.parse(j.uri)
+                if (uri.scheme == "content" && android.os.Build.VERSION.SDK_INT >= 29) ctx.contentResolver.loadThumbnail(uri, android.util.Size(320, 320), null)
+                else if (j.format != "mp4") android.graphics.BitmapFactory.decodeFile(uri.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
+                else null
+            }.getOrNull()?.asImageBitmap()
+        }
+    }
+    Column(Modifier.clickable { ctx.openExport(j, false) }) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            thumb?.let { Image(it, j.fileName, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                ?: Icon(if (j.format == "mp4") MuseIcons.Movie else MuseIcons.PhotoLibrary, j.fileName, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(j.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Text(j.format.uppercase() + " · " + (j.savedTo ?: ""), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

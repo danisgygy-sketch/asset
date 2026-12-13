@@ -26,6 +26,9 @@ sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    // the app may be closed or killed once it is off screen: get the last saves onto disk first
+    override fun onStop() { super.onStop(); museApp.projects.flush() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

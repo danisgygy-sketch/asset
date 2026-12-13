@@ -172,20 +172,22 @@ fun SidePanel(spacing: Dp, tools: @Composable ColumnScope.() -> Unit) = Surface(
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(spacing), content = tools)
 }
 
+/** Where thumbnails render; tests swap in Unconfined so screenshots do not race the render. */
+internal var thumbDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default
 private val THUMBS = android.util.LruCache<String, Pair<Project, androidx.compose.ui.graphics.ImageBitmap>>(120)
 
 /** A small preview of [p] (or of one of its layers) for lists. */
 @Composable
 fun Thumb(p: Project, layerId: String? = null, size: Dp = 56.dp) {
     val r = LocalContext.current.museApp.renderer
-    // shortcut: a missing thumbnail renders on the main thread at 160px; move rendering off it if long lists stutter
-    val img = remember(p, layerId) {
-        val key = p.id + "/" + layerId
-        THUMBS[key]?.takeIf { it.first === p }?.second // projects are immutable: the same instance means nothing changed
-            ?: r.bitmap(p, 160, layerId).asImageBitmap().also { THUMBS.put(key, p to it) }
+    val key = p.id + "/" + layerId
+    // rendered off the main thread (a layer with fills or a video's frame can take a while); the last one shows meanwhile
+    val img by produceState(THUMBS[key]?.second, p, layerId) {
+        THUMBS[key]?.takeIf { it.first === p }?.let { value = it.second; return@produceState } // projects are immutable: same instance, same picture
+        value = kotlinx.coroutines.withContext(thumbDispatcher) { r.bitmap(p, 160, layerId).asImageBitmap() }.also { THUMBS.put(key, p to it) }
     }
-    androidx.compose.foundation.Image(img, null,
-        Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+    val box = Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    img?.let { androidx.compose.foundation.Image(it, null, box) } ?: Box(box)
 }
 
 /** An icon with a short label under it, for editing toolbars. */
