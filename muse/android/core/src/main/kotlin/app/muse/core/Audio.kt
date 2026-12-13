@@ -59,3 +59,31 @@ class PeakBuilder(sampleRate: Int, private val channels: Int, perSecond: Int = P
 }
 
 const val PEAKS_PER_SECOND = 50
+
+/**
+ * Beat times in ms from a waveform's [peaks] ([PEAKS_PER_SECOND] a second): onsets where the level jumps well above the
+ * jumps around it (a second either side), at least 250 ms apart. [sensitivity] 0..1: higher finds softer beats.
+ * shortcut: level jumps only (no spectral flux), fine for drum-led music; use FFT bands if quiet intros miss beats.
+ */
+fun detectBeats(peaks: FloatArray, sensitivity: Float = 0.5f): List<Long> {
+    val n = peaks.size
+    val rise = FloatArray(n) { i -> maxOf(0f, peaks[i] - maxOf(peaks.getOrElse(i - 1) { 0f }, peaks.getOrElse(i - 2) { 0f })) }
+    val w = PEAKS_PER_SECOND
+    val step = 1000L / PEAKS_PER_SECOND
+    val k = 1.2f + (1 - sensitivity.coerceIn(0f, 1f)) * 2.3f
+    val out = ArrayList<Long>()
+    var sum = 0.0
+    // running sum over the window [i - w, i + w]
+    for (j in 0..minOf(w, n - 1)) sum += rise[j]
+    for (i in 0 until n) {
+        if (i > 0) { if (i + w < n) sum += rise[i + w]; if (i - w - 1 >= 0) sum -= rise[i - w - 1] }
+        val mean = sum / (minOf(n - 1, i + w) - maxOf(0, i - w) + 1)
+        val r = rise[i]
+        if (r < 0.04f || r <= mean * k) continue
+        if ((maxOf(0, i - 2)..minOf(n - 1, i + 2)).any { it != i && rise[it] > r }) continue
+        val t = i * step
+        if (out.isNotEmpty() && t - out.last() < 250) continue
+        out += t
+    }
+    return out
+}

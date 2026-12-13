@@ -13,6 +13,8 @@ data class ExportJob(
     val id: String, val projectId: String?, val name: String, val fileName: String, val format: String,
     val state: String = "queued", val progress: Float = 0f, val savedTo: String? = null, val uri: String? = null,
     val error: String? = null, val createdAt: Long = 0,
+    /** MP4: the output's shorter side in px (null = the project's own size) and standard or high quality (bitrate). */
+    val resolution: Int? = null, val quality: String = "standard",
 ) {
     val finished get() = state in setOf("done", "failed", "cancelled", "interrupted")
     val canRetry get() = state in setOf("failed", "cancelled", "interrupted") && projectId != null

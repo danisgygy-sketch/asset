@@ -45,7 +45,7 @@ class MuseApplication : Application() {
         projects = ProjectStore(File(filesDir, "projects"), background = true).apply {
             onError = { msg -> android.os.Handler(mainLooper).post { android.widget.Toast.makeText(this@MuseApplication, msg, android.widget.Toast.LENGTH_LONG).show() } }
         }
-        muse = Muse(projects, assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
+        muse = Muse(projects, assets, AndroidPlatform(this, renderer, exporter) { id -> assets.get(id)?.let(waveforms::peaks) }, library = BrushLibrary(File(filesDir, "library.json")))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
         if (agent.enabled) agent.setEnabled(true) // resume after a restart
@@ -65,8 +65,30 @@ class MuseApplication : Application() {
 
 val Context.museApp get() = applicationContext as MuseApplication
 
-class AndroidPlatform(private val context: Context, private val renderer: Renderer, private val exporter: VideoExporter) : Platform {
-    override fun startVideoExport(project: Project, fileName: String) = exporter.start(project, fileName)
+class AndroidPlatform(private val context: Context, private val renderer: Renderer, private val exporter: VideoExporter, private val peaks: (String) -> FloatArray? = { null }) : Platform {
+    override fun audioPeaks(assetId: String): FloatArray? = peaks(assetId)
+
+    override fun startVideoExport(project: Project, fileName: String, resolution: Int?, quality: String) = exporter.start(project, fileName, resolution, quality)
+
+    override fun videoFrame(assetId: String, ms: Long): Platform.Pixels {
+        val bmp = renderer.frame(assetId, ms) ?: fail("That frame of the video could not be read.")
+        return Platform.Pixels(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height)
+    }
+
+    override fun pdf(project: Project, dpi: Int): ByteArray {
+        // one page in points (1/72 inch): the canvas drawn scaled, so text and shapes stay vectors
+        val k = 72f / dpi
+        val doc = android.graphics.pdf.PdfDocument()
+        try {
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(maxOf(1, Math.round(project.width * k)), maxOf(1, Math.round(project.height * k)), 1).create())
+            page.canvas.scale(k, k)
+            renderer.draw(page.canvas, project)
+            doc.finishPage(page)
+            return java.io.ByteArrayOutputStream().also { doc.writeTo(it) }.toByteArray()
+        } finally {
+            doc.close()
+        }
+    }
     override fun videoExportStatus() = exporter.status.value
 
     override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = renderer.encode(project, maxSize, layerId, format, timeMs)
@@ -96,6 +118,22 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
     }
 
     override fun export(fileName: String, image: Platform.Image): String {
+        // PDFs, PSDs and subtitles are documents, not gallery pictures: they go to Download/Muse
+        if (image.mimeType != "image/png" && image.mimeType != "image/jpeg") {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, image.mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Muse")
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: fail("Downloads refused the export.")
+                context.contentResolver.openOutputStream(uri)!!.use { it.write(image.bytes) }
+                return "Download/Muse/$fileName".also { exporter.record(fileName, it, uri.toString(), fileName.substringAfterLast('.')) }
+            }
+            val f = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
+            f.writeBytes(image.bytes)
+            return f.path.also { exporter.record(fileName, it, android.net.Uri.fromFile(f).toString(), fileName.substringAfterLast('.')) }
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)

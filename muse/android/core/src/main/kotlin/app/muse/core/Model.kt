@@ -323,6 +323,14 @@ data class TextLayer(
     val backgroundRadius: Float = 0f,
     /** An imported font (asset id); when set it replaces [font]. */
     val fontAsset: String? = null,
+    /** Bend the text along an arc of this many degrees (one line); negative bends it down. 0 = straight. */
+    val arc: Float = 0f,
+    /** When set, the letters fade from [color] to this colour along [gradientAngle] degrees (0 = left to right). */
+    val gradient: String? = null,
+    val gradientAngle: Float = 0f,
+    /** Video: how the text appears, from [REVEALS]: letter by letter (typewriter) or word by word over [revealMs]. */
+    val reveal: String = "none",
+    val revealMs: Long = 1000,
 ) : DesignLayer
 
 @Serializable
@@ -459,6 +467,9 @@ data class VideoProject(
     val markers: List<Marker> = emptyList(),
     /** Audio lanes by number; a lane missing here plays with [AudioTrack] defaults. */
     val audioTracks: List<AudioTrack> = emptyList(),
+    /** Subtitles, sorted by start, never overlapping; all drawn in [captionStyle]. */
+    val captions: List<Caption> = emptyList(),
+    val captionStyle: CaptionStyle = CaptionStyle(),
 ) : LayeredProject {
     /** Also drops the timing and keyframes of overlays that no longer exist. */
     override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
@@ -480,19 +491,34 @@ data class VideoProject(
 
 /** Brightness, contrast and saturation, each -1..1 with 0 = unchanged (-1 saturation = grey). */
 @Serializable
-data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f, val hue: Float = 0f)
+data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f, val hue: Float = 0f,
+                  /** A film look from [LOOKS] over the adjustment, mixed in by [lookAmount] (0..1); null = none. */
+                  val look: String? = null, val lookAmount: Float = 1f)
 
 @Serializable
 data class TimeRange(val startMs: Long, val endMs: Long)
+
+/** One subtitle: [text] (may hold new lines) on screen from [startMs] to [endMs]. */
+@Serializable
+data class Caption(val startMs: Long, val endMs: Long, val text: String)
+
+/**
+ * How every caption looks: letters [fontSize] as a share of the frame height, centred, their middle at [y] (share of the
+ * height from the top), with an optional [box] behind them and an [outline].
+ */
+@Serializable
+data class CaptionStyle(val font: String = "sans", val fontSize: Float = 0.045f, val color: String = "#FFFFFFFF", val bold: Boolean = true,
+                        val box: String? = "#99000000", val outline: String? = null, val y: Float = 0.82f)
 
 /** A bookmark on the video timeline. */
 @Serializable
 data class Marker(val id: String, val atMs: Long, val name: String = "", val color: String = "#FFFFC107")
 
 /**
- * One animation key of an overlay, [atMs] after the overlay appears. Values are relative to the layer, so moving or
- * resizing it keeps its animation: offset [dx]/[dy] in px, [scale] around the centre, added [rotation], [opacity] multiplier.
- * [easing] shapes the change from the previous key to this one.
+ * One animation key of an overlay ([atMs] after it appears) or a main-track clip ([atMs] after the clip starts). Values
+ * are relative, so moving or resizing keeps the animation: offset [dx]/[dy] in px, [scale] around the centre, added
+ * [rotation], [opacity] multiplier, and (clips only) [flash], a mix toward white. [easing] shapes the change from the
+ * previous key to this one.
  */
 @Serializable
 data class Keyframe(
@@ -505,6 +531,7 @@ data class Keyframe(
     val easing: String = "linear",
     /** For easing "bezier": x1, y1, x2, y2 of the curve from the previous key (as CSS cubic-bezier). */
     val curve: List<Float>? = null,
+    val flash: Float = 0f,
 )
 
 /** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
@@ -540,6 +567,8 @@ data class VideoClip(
     override val fadeInMs: Long = 0,
     override val fadeOutMs: Long = 0,
     override val volumeKeys: List<VolumeKey> = emptyList(),
+    /** Camera moves over the clip (zoom, pan, beat hits), after its placement; sorted by [Keyframe.atMs]. */
+    val keys: List<Keyframe> = emptyList(),
 ) : Timed, Loudness {
     override val spanMs get() = trimEndMs - trimStartMs
     /** How long it plays on the timeline, speed included. */

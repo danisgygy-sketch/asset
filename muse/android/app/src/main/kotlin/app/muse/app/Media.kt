@@ -125,9 +125,9 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
     private fun changed() { jobs.value = queue.jobs; status.value = statusOf(queue.jobs) }
     private fun update(id: String, f: (ExportJob) -> ExportJob) { queue.update(id, f); changed() }
 
-    fun start(p: Project, fileName: String) {
+    fun start(p: Project, fileName: String, resolution: Int? = null, quality: String = "standard") {
         if (queue.jobs.any { it.projectId == p.id && !it.finished }) return // already waiting or running: no duplicate video
-        queue.add(ExportJob(UUID.randomUUID().toString(), p.id, p.name, fileName, "mp4", createdAt = now()))
+        queue.add(ExportJob(UUID.randomUUID().toString(), p.id, p.name, fileName, "mp4", createdAt = now(), resolution = resolution, quality = quality))
         changed()
         main.post(::pump)
     }
@@ -164,7 +164,7 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
         runningId = j.id
         update(j.id) { it.copy(state = "running", progress = 0f, error = null) }
         try {
-            run(j.id, p, j.fileName)
+            run(j.id, p, j.fileName, j.resolution, j.quality)
         } catch (e: Exception) {
             finish(j.id) { it.copy(state = "failed", error = e.message ?: e.javaClass.simpleName) }
         }
@@ -177,15 +177,22 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
         pump()
     }
 
-    private fun run(id: String, p: Project, fileName: String) {
+    private fun run(id: String, p: Project, fileName: String, resolution: Int?, quality: String) {
         val out = File(context.cacheDir, "export-$id.mp4").apply { delete() }
+        // the chosen size scales the finished frame (even sides, as encoders need); quality sets bits per pixel
+        val (w, h) = resolution?.let { r -> val s = r.toFloat() / minOf(p.width, p.height); (p.width * s / 2).roundToInt() * 2 to (p.height * s / 2).roundToInt() * 2 } ?: (p.width to p.height)
+        val size = resolution?.let { Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT) }
         val composition = when (p) {
-            is VideoProject -> composition(p, assets, renderer)
-            is DrawingProject -> timelapse(p, renderer, context.cacheDir)
+            is VideoProject -> composition(p, assets, renderer, size)
+            is DrawingProject -> timelapse(p, renderer, context.cacheDir, size)
             else -> error("Only videos and drawings export to MP4.")
         }
+        val fps = (p as? VideoProject)?.fps ?: 30
+        val bitrate = (w.toLong() * h * fps * (if (quality == "high") 0.16 else 0.08)).toLong().coerceIn(1_000_000, 80_000_000).toInt()
         val progress = ProgressHolder()
         val t = Transformer.Builder(context)
+            .setEncoderFactory(androidx.media3.transformer.DefaultEncoderFactory.Builder(context)
+                .setRequestedVideoEncoderSettings(androidx.media3.transformer.VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build())
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(object : Transformer.Listener {
@@ -270,7 +277,7 @@ private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcesso
 
 /** The Media3 composition of a video project; export and live preview both use it, so they cannot disagree. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
-fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Composition {
+fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer, size: Presentation? = null): Composition {
     fun source(assetId: String): Pair<Asset, Uri> {
         val a = assets.get(assetId) ?: error("A clip's file is missing from the Asset Library.")
         return a to Uri.fromFile(assets.file(a))
@@ -288,7 +295,7 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         // own move/scale/turn, its colour, effects, a track matte (where the matte sits on screen) and the transition
         val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), keyEffect(c.key), maskEffect(c.mask),
             if (c.placed) placement(c, p.width, p.height) else null, colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }) +
-            fxEffects(c.effects, p.width, p.height) +
+            fxEffects(c.effects, p.width, p.height) + camera(p, i) +
             listOfNotNull(c.mask?.takeIf { it.source != null }?.let { m -> matteEffect(renderer, p, m, minOf(p.width, p.height).toFloat()) { floatArrayOf(0f, 0f, 1f, 1f) } },
                 if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
         EditedMediaItem.Builder(item)
@@ -348,7 +355,7 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
     }
     return Composition.Builder(sequences)
         .apply { if (pips.isNotEmpty() || twoTracks) setVideoCompositorSettings(Tracks(p, pips, twoTracks)) }
-        .setEffects(Effects(emptyList(), listOfNotNull(clipFades(p), OverlayEffect(listOf(Overlays(p, renderer))))))
+        .setEffects(Effects(emptyList(), listOfNotNull(clipFades(p), OverlayEffect(listOf(Overlays(p, renderer))), size)))
         .build()
 }
 
@@ -368,6 +375,31 @@ internal fun placement(c: VideoClip, w: Int, h: Int): MatrixTransformation {
         postScale(2f / w, -2f / h)
     }
     return MatrixTransformation { m }
+}
+
+/**
+ * Clip [i]'s camera keys (zoom, pan, turn, then dim and flash) as Media3 effects; none without keys. Times are timeline
+ * time, as the transition shader reads them.
+ */
+@OptIn(UnstableApi::class)
+internal fun camera(p: VideoProject, i: Int): List<androidx.media3.effect.GlEffect> {
+    val c = p.clips[i]
+    if (c.keys.isEmpty()) return emptyList()
+    val (w, h) = p.width.toFloat() to p.height.toFloat()
+    fun at(us: Long) = keyAt(c.keys, us / 1000 - p.clipStarts()[i]) ?: Keyframe(0)
+    val move = MatrixTransformation { us ->
+        val k = at(us)
+        android.graphics.Matrix().apply {
+            setScale(w / 2, -h / 2); postScale(k.scale, k.scale); postRotate(k.rotation); postTranslate(k.dx, k.dy); postScale(2 / w, -2 / h)
+        }
+    }
+    val light = RgbMatrix { us, _ ->
+        val k = at(us)
+        val g = k.opacity * (1 - k.flash)
+        // rgb · opacity, mixed toward white by flash; the offsets ride on alpha (1 for video)
+        floatArrayOf(g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, g, 0f, k.flash, k.flash, k.flash, 1f)
+    }
+    return if (c.keys.any { it.opacity != 1f || it.flash != 0f }) listOf(move, light) else listOf(move)
 }
 
 /** A speed (or speed curve) as Media3 wants it: one speed per [SPEED_STEP_MS] of source, as [Timed] computes lengths. */
@@ -432,8 +464,9 @@ private class Overlays(private val p: VideoProject, private val renderer: Render
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val ms = presentationTimeUs / 1000
         val visible = renderer.overlaysAt(p, ms).filter { it !is VideoLayer } // the compositor draws those
-        // a glitch changes look every few frames, so then the time is part of what the bitmap shows
-        val k = visible to if (visible.any { it.effects.animated() }) ms / GLITCH_STEP_MS else -1L
+        // a glitch changes look every few frames, so then the time is part of what the bitmap shows; a new caption too
+        val k = (visible + listOfNotNull(p.captions.at(ms)?.let { TextLayer("caption", "", 0f, 0f, 1f, 1f, it.text + it.startMs) })) to
+            if (visible.any { it.effects.animated() }) ms / GLITCH_STEP_MS else -1L
         if (k != key || bitmap == null) {
             bitmap = renderer.overlayBitmap(p, ms)
             key = k
@@ -447,7 +480,7 @@ private class Overlays(private val p: VideoProject, private val renderer: Render
  * made, then holds the finished picture for 2 s.
  */
 @OptIn(UnstableApi::class)
-fun timelapse(p: DrawingProject, renderer: Renderer, dir: File): Composition {
+fun timelapse(p: DrawingProject, renderer: Renderer, dir: File, size: Presentation? = null): Composition {
     // encoders want even sizes, and phones rarely encode past 1920
     val s = minOf(1f, 1920f / maxOf(p.width, p.height))
     val (w, h) = ((p.width * s).toInt() / 2 * 2).coerceAtLeast(2) to ((p.height * s).toInt() / 2 * 2).coerceAtLeast(2)
@@ -459,7 +492,8 @@ fun timelapse(p: DrawingProject, renderer: Renderer, dir: File): Composition {
     val edited = EditedMediaItem.Builder(item).setFrameRate(30)
         .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT), OverlayEffect(listOf(Growth(p, renderer, total - 2000, maxOf(w, h)))))))
         .build()
-    return Composition.Builder(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItem(edited).build()).build()
+    return Composition.Builder(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItem(edited).build())
+        .apply { size?.let { setEffects(Effects(emptyList(), listOf(it))) } }.build()
 }
 
 /** The drawing after as many strokes as fit [playMs] by this frame; re-rendered only when that count changes. */

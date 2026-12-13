@@ -19,6 +19,11 @@ class FakePlatform : Platform {
     override fun jpeg(p: Platform.Pixels) = png(p)
     override fun png(p: Platform.Pixels): ByteArray = java.nio.ByteBuffer.allocate(8 + p.px.size * 4).putInt(p.width).putInt(p.height).apply { p.px.forEach { putInt(it) } }.array()
     override fun decode(bytes: ByteArray): Platform.Pixels = java.nio.ByteBuffer.wrap(bytes).let { b -> val w = b.int; val h = b.int; Platform.Pixels(IntArray(w * h) { b.int }, w, h) }
+    override fun videoFrame(assetId: String, ms: Long) = Platform.Pixels(IntArray(16) { -1 }, 4, 4)
+    override fun pdf(project: Project, dpi: Int) = byteArrayOf(0x25, 0x50, 0x44, 0x46)
+    /** A song: quiet, with a loud hit every 500 ms (25 peaks), for beat detection. */
+    var peaks: FloatArray? = FloatArray(50 * 10) { i -> if (i % 25 == 0) 0.9f else 0.05f + (i % 3) * 0.01f }
+    override fun audioPeaks(assetId: String) = peaks
 }
 
 class MuseTest {
@@ -1677,4 +1682,96 @@ class MuseTest {
         assertEquals("Pictures/Muse/Ep 1-01.jpg", m.ok("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "jpeg").jsonObject["savedTo"]!!.jsonArray[0].jsonPrimitive.content)
         assertContains(m.err("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "psd"), "PSD")
     }
+
+    @Test fun `captions, looks and reveals - pure helpers`() {
+        val caps = parseSrt("1\n00:00:01,000 --> 00:00:03,500\n<i>Hello</i>\nthere\n\n2\n00:00:03,000 --> 00:00:05,000\nNext\n")
+        assertEquals(listOf(Caption(1000, 3000, "Hello\nthere"), Caption(3000, 5000, "Next")), caps) // the overlap is trimmed
+        assertEquals(caps, parseSrt(toSrt(caps)))
+        assertEquals("Next", caps.at(4000)?.text); assertEquals(null, caps.at(5000))
+        assertContains(assertFailsWith<CommandException> { parseSrt("nothing here") }.message!!, "No captions")
+        assertEquals("", revealed("one two three", "words", 900, 0))
+        assertEquals("one two", revealed("one two three", "words", 900, 600))
+        assertEquals("one t", revealed("one two three", "typewriter", 1300, 500))
+        assertEquals("one two three", revealed("one two three", "typewriter", 1300, 5000))
+        // mono: every row the same; no look and full strength: no matrix at all
+        val mono = lookMatrix("mono")
+        assertEquals(mono.slice(0..4), mono.slice(5..9)); assertEquals(mono.slice(0..4), mono.slice(10..14))
+        assertEquals(floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f).toList(), colorMatrix(Adjust(look = "warm", lookAmount = 0f))!!.toList())
+        assertTrue(colorMatrix(Adjust(look = "warm"))!!.let { it[0] != it[12] }) // warm lifts red over blue
+    }
+
+    @Test fun `captions tool, text styles and pro exports`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        val cid = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to clip.id).s("clipId")
+        assertContains(m.err("projects_export", "projectId" to pid, "format" to "srt"), "caption")
+        assertEquals("2", m.ok("studio_set_captions", "projectId" to pid, "srt" to "1\n00:00:00,500 --> 00:00:02,000\nHi\n\n2\n00:00:02,000 --> 00:00:03,000\nBye", "removeBox" to true, "y" to 0.5).s("captions"))
+        var v = m.project(pid) as VideoProject
+        assertEquals(null, v.captionStyle.box); assertEquals(0.5f, v.captionStyle.y)
+        assertContains(m.err("studio_set_captions", "projectId" to pid, "captions" to JsonArray(listOf(buildJsonObject { put("startMs", 5); put("endMs", 1); put("text", "x") }))), "end after")
+        assertEquals("Pictures/Muse/Reel.srt", m.ok("projects_export", "projectId" to pid, "format" to "srt").s("savedTo"))
+        assertContains(m.err("projects_export", "projectId" to pid, "format" to "pdf"), "design")
+        assertContains(m.err("projects_export", "projectId" to pid, "format" to "png", "resolution" to "720"), "mp4")
+        // every text preset applies, and switching presets clears the last one's box and gradient
+        val t = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "GO", "startMs" to 0, "endMs" to 2000).s("layerId")
+        TEXT_STYLES.forEach { (_, args) -> m.ok("studio_update_layer", "projectId" to pid, "layerId" to t, *args.map { (k, x) -> k to x }.toTypedArray()) }
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to t, *TEXT_STYLES.first { it.first == "Label" }.second.map { (k, x) -> k to x }.toTypedArray())
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to t, *TEXT_STYLES.first { it.first == "Outline" }.second.map { (k, x) -> k to x }.toTypedArray(),
+            "arc" to 90, "reveal" to "typewriter", "revealMs" to 800)
+        val text = (m.project(pid) as VideoProject).layers.first { it.id == t } as TextLayer
+        assertEquals(null, text.background); assertEquals(null, text.gradient); assertEquals(6f, text.outlineWidth); assertEquals(90f, text.arc); assertEquals("typewriter", text.reveal)
+        // freeze: the clip splits around a 1.5 s still of that frame
+        m.ok("studio_freeze_frame", "projectId" to pid, "clipId" to cid, "atMs" to 3000, "durationMs" to 1500)
+        v = m.project(pid) as VideoProject
+        assertEquals(3, v.clips.size); assertEquals(9500, v.durationMs); assertEquals(0f, v.clips[1].volume)
+    }
+
+    @Test fun `beat edits - beat markers, cuts, fit to beats and camera hits`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val still = m.assets.add("im", "logo", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val song = m.assets.add("au", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 10_000)
+        val pid = m.ok("studio_create_video_project", "name" to "JJ", "preset" to "9:16").s("projectId")
+        val c = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to clip.id, "trimEndMs" to 3000).s("clipId")
+        val img = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 3000).s("clipId")
+        val a = m.ok("studio_add_audio_track", "projectId" to pid, "assetId" to song.id, "startMs" to 250).s("clipId")
+        // the hits every 500 ms of the song land 250 ms later on the timeline
+        assertEquals(beatsOf(FloatArray(500) { i -> if (i % 25 == 0) 0.9f else 0.05f + (i % 3) * 0.01f }), (0 until 20).map { it * 500L })
+        assertEquals("6", m.ok("studio_add_marker", "projectId" to pid, "beatsFrom" to a, "every" to 2).s("beats")) // the song is cut to the 6 s video
+        var v = m.project(pid) as VideoProject
+        assertEquals(listOf(250L, 1250L, 2250L), v.markers.take(3).map { it.atMs }); assertTrue(v.markers.all { it.name == "Beat" })
+        assertContains(m.err("studio_add_marker", "projectId" to pid, "beatsFrom" to a, "atMs" to 5), "not both")
+        // cut the video on every beat inside it, then make the still end on the next beat
+        assertEquals(4, m.ok("studio_split_clip", "projectId" to pid, "clipId" to c, "atMarkers" to true).jsonObject["clipIds"]!!.jsonArray.size)
+        v = m.project(pid) as VideoProject
+        assertEquals(listOf(0L, 250L, 1250L, 2250L, 3000L), v.clipStarts())
+        m.ok("studio_trim_clip", "projectId" to pid, "clipId" to img, "toNextMarker" to true)
+        v = m.project(pid) as VideoProject
+        assertEquals(250L, v.clips.last().lengthMs) // 3000 → the beat at 3250
+        assertEquals(250L, v.audio.single().startMs) // the music stays put
+        // a slow zoom plus a pulse on every beat inside the clip; keys split with the clip
+        m.ok("studio_apply_animation", "projectId" to pid, "clipId" to c, "animation" to "zoom_in")
+        assertContains(m.err("studio_apply_animation", "projectId" to pid, "clipId" to c, "animation" to "zoom_in", "atMarkers" to true), "hits")
+        assertContains(m.err("studio_apply_animation", "projectId" to pid, "clipId" to c, "layerId" to "x", "animation" to "pulse"), "either")
+        assertContains(m.err("studio_apply_animation", "projectId" to pid, "clipId" to c, "animation" to "pulse", "atMarkers" to true), "No markers")
+        val last = v.clips[3].id // 2250..3000 holds no beat; the image after it does
+        m.ok("studio_apply_animation", "projectId" to pid, "clipId" to v.clips[4].id, "animation" to "flash", "atMs" to 0, "durationMs" to 200)
+        m.ok("studio_apply_animation", "projectId" to pid, "clipId" to last, "animation" to "shake", "atMs" to 100)
+        m.ok("studio_set_keyframe", "projectId" to pid, "clipId" to last, "atMs" to 0, "scale" to 1.5, "flash" to 0.2)
+        v = m.project(pid) as VideoProject
+        assertEquals(0.85f, keyAt(v.clips[4].keys, 0)!!.flash); assertEquals(0f, keyAt(v.clips[4].keys, 200)!!.flash, 0.001f)
+        assertEquals(0.85f, v.cameraAt(3000)!!.flash) // the camera on the timeline is the clip's
+        assertEquals(1.5f, keyAt(v.clips[3].keys, 0)!!.scale)
+        assertTrue(v.clips[3].keys.size >= 8)
+        m.ok("studio_clear_keyframes", "projectId" to pid, "clipId" to last)
+        assertTrue((m.project(pid) as VideoProject).clips[3].keys.isEmpty())
+        // a pulse on a beat settles back to what a zoom showed there
+        val z = animationKeys("pulse", animationKeys("zoom_in", emptyList(), 1000, 500, 100), 1000, 200, 100, at = 500)
+        assertEquals(keyAt(z, 499)!!.scale * 1.18f, keyAt(z, 500)!!.scale, 0.01f)
+        (m.platform as FakePlatform).peaks = null
+        assertContains(m.err("studio_add_marker", "projectId" to pid, "beatsFrom" to a), "no sound")
+    }
+
+    private fun beatsOf(peaks: FloatArray) = detectBeats(peaks)
 }

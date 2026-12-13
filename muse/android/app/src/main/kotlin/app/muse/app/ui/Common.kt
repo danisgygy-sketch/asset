@@ -84,6 +84,9 @@ fun Context.run(tool: String, vararg args: Pair<String, Any?>): JsonElement? {
     return null
 }
 
+/** Runs a Muse tool as the user without showing an error: whether it worked (for batches that report a count). */
+fun Context.runQuiet(tool: String, vararg args: Pair<String, Any?>): Boolean = museApp.muse.call(tool, jsonArgs(*args), USER)["ok"]?.jsonPrimitive?.boolean == true
+
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
 fun JsonElement.str(k: String) = jsonObject[k]!!.jsonPrimitive.content

@@ -217,7 +217,7 @@ private fun StudioScreenEditor(id: String, back: () -> Unit) {
                 Box(Modifier.padding(start = 4.dp, end = 8.dp)) {
                     Button(onClick = { exportMenu = true }, shape = RoundedCornerShape(12.dp)) { Text("Export") }
                     DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
-                        listOf("png" to "PNG", "jpeg" to "JPEG").forEach { (f, label) ->
+                        listOf("png" to "PNG", "jpeg" to "JPEG", "pdf" to "PDF (print, 300 dpi)").forEach { (f, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = {
                                 exportMenu = false
                                 ctx.runSlow("projects_export", "projectId" to id, "format" to f) { ctx.toast("Saved to ${it.str("savedTo")}") }
@@ -406,13 +406,20 @@ private fun FontRow(name: String, face: android.graphics.Typeface, chosen: Boole
     }
 }
 
-/** Letter spacing, outline and the box behind the text; [onApply] gets the tool arguments. */
+/** Presets, letter spacing, outline, curve, gradient and the box behind the text (and, in [video], how it appears); [onApply] gets the tool arguments. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TextStyleSheet(t: TextLayer, onDismiss: () -> Unit, onApply: (Array<Pair<String, Any?>>) -> Unit) {
+internal fun TextStyleSheet(t: TextLayer, onDismiss: () -> Unit, video: Boolean = false, onApply: (Array<Pair<String, Any?>>) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Text style", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TEXT_STYLES.forEach { (name, args) ->
+                    // outline widths are for 64 px text: scale them to this layer
+                    AssistChip({ onApply(args.map { (k, v) -> k to if (k == "outlineWidth") (v as Float) * t.fontSize / 64f else v }.toTypedArray()) }, { Text(name) })
+                }
+            }
+            FilterSlider("Curve", t.arc, -360f..360f, "${t.arc.roundToInt()}°") { onApply(arrayOf("arc" to if (kotlin.math.abs(it) < 5f) 0f else it)) }
             FilterSlider("Letter spacing", t.letterSpacing, -0.2f..1f, "%.2f".format(t.letterSpacing)) { onApply(arrayOf("letterSpacing" to it)) }
             Text("Outline", style = MaterialTheme.typography.titleSmall)
             FilterSlider("Width", t.outlineWidth, 0f..maxOf(4f, t.fontSize * 0.2f), "${t.outlineWidth.roundToInt()} px") { onApply(arrayOf("outlineWidth" to it)) }
@@ -424,6 +431,21 @@ internal fun TextStyleSheet(t: TextLayer, onDismiss: () -> Unit, onApply: (Array
             if (t.background != null) {
                 ColorRow(t.background, { onApply(arrayOf("background" to it)) })
                 FilterSlider("Corners", t.backgroundRadius, 0f..t.fontSize, "${t.backgroundRadius.roundToInt()} px") { onApply(arrayOf("backgroundRadius" to it)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Gradient", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Switch(t.gradient != null, { on -> onApply(if (on) arrayOf("textGradient" to "#FFFF5F6D") else arrayOf("removeTextGradient" to true)) })
+            }
+            if (t.gradient != null) {
+                ColorRow(t.gradient, { onApply(arrayOf("textGradient" to it)) })
+                FilterSlider("Direction", t.gradientAngle, 0f..360f, "${t.gradientAngle.roundToInt()}°") { onApply(arrayOf("textGradientAngle" to it)) }
+            }
+            if (video) {
+                Text("Appear", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("none" to "At once", "typewriter" to "Typewriter", "words" to "Word by word").forEach { (k, n) -> FilterChip(t.reveal == k, { onApply(arrayOf("reveal" to k)) }, { Text(n) }) }
+                }
+                if (t.reveal != "none") FilterSlider("Takes", t.revealMs / 1000f, 0.2f..5f, "%.1f s".format(t.revealMs / 1000f)) { onApply(arrayOf("revealMs" to (it * 1000).roundToInt())) }
             }
         }
     }
@@ -453,23 +475,30 @@ internal fun CropSheet(crop: List<Float>?, key: String, onDismiss: () -> Unit, o
     }
 }
 
-/** Brightness, contrast and saturation sliders; [onApply] gets the tool arguments. */
+/** A colour look (LUT-style grade) with its strength, then brightness, contrast and saturation; [onApply] gets the tool arguments. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdjustSheet(adjust: Adjust?, onDismiss: () -> Unit, onApply: (Array<Pair<String, Any?>>) -> Unit) {
     val a = adjust ?: Adjust()
     val v = remember { mutableStateListOf(a.brightness, a.contrast, a.saturation) }
+    var look by remember { mutableStateOf(a.look) }
+    var amount by remember { mutableFloatStateOf(a.lookAmount) }
     val keys = listOf("brightness", "contrast", "saturation")
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Adjust", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(look == null, { look = null }, { Text("No look") })
+                LOOKS.forEach { k -> FilterChip(look == k, { look = k }, { Text(k.replace('_', ' ').replaceFirstChar(Char::uppercase)) }) }
+            }
+            if (look != null) LabeledSlider("Strength ${(amount * 100).roundToInt()}%", amount, 0f..1f) { amount = it }
             listOf("Brightness", "Contrast", "Saturation").forEachIndexed { i, label ->
                 LabeledSlider("$label ${(v[i] * 100).roundToInt()}", v[i], -1f..1f) { v[i] = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onApply(keys.map { it to 0f }.toTypedArray()); onDismiss() }) { Text("Reset") }
+                TextButton(onClick = { onApply((keys.map { it to 0f } + ("look" to "none")).toTypedArray()); onDismiss() }) { Text("Reset") }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { onApply(keys.zip(v.toList()).toTypedArray()); onDismiss() }) { Text("Apply") }
+                Button(onClick = { onApply((keys.zip(v.toList()) + ("look" to (look ?: "none")) + ("lookAmount" to amount)).toTypedArray()); onDismiss() }) { Text("Apply") }
             }
         }
     }

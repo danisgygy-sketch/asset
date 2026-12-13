@@ -12,6 +12,7 @@ import kotlin.math.sin
 object Limits {
     const val MIN_CANVAS = 16
     const val MAX_CANVAS = 8192
+    const val MAX_CAPTIONS = 2000
     const val MAX_LAYERS = 100
     const val MAX_POINTS = 10_000
     const val MAX_STROKES_PER_LAYER = 20_000
@@ -22,12 +23,12 @@ object Limits {
     /** Pictures Muse makes for its own use (merged layers, library art): the renderer reads images back at most this big anyway. */
     const val MAX_PICTURE = 4096
     const val MAX_CLIPS = 100
-    const val MAX_MARKERS = 200
+    const val MAX_MARKERS = 1000
     /** Picture-in-picture tracks: each is decoded alongside the main track, so phones run out of decoders past a few. */
     const val MAX_VIDEO_TRACKS = 4
     const val MAX_AUDIO = 20
     const val MAX_AUDIO_TRACKS = 8
-    const val MAX_KEYFRAMES = 50
+    const val MAX_KEYFRAMES = 400
     const val MAX_VIDEO_MS = 10 * 60 * 1000L
     const val MIN_CLIP_MS = 100L
     val FPS = listOf(24, 25, 30, 60)
@@ -231,6 +232,10 @@ private fun Muse.Ctx.textStyled(l: TextLayer, a: Args): TextLayer {
         background = if (a.opt("removeBackground") { bool(it) } == true) null else a.opt("background") { color(it) } ?: l.background,
         backgroundRadius = a.opt("backgroundRadius") { float(it, 0f, 1000f) } ?: l.backgroundRadius,
         fontAsset = if (a.opt("removeFontAsset") { bool(it) } == true) null else font ?: l.fontAsset,
+        arc = a.opt("arc") { float(it, -360f, 360f) } ?: l.arc,
+        gradient = if (a.opt("removeTextGradient") { bool(it) } == true) null else a.opt("textGradient") { color(it) } ?: l.gradient,
+        gradientAngle = a.opt("textGradientAngle") { float(it, -360f, 360f) } ?: l.gradientAngle,
+        reveal = a.opt("reveal") { choice(it, REVEALS) } ?: l.reveal, revealMs = a.opt("revealMs") { int(it, 100, 60000).toLong() } ?: l.revealMs,
     )
 }
 
@@ -311,7 +316,8 @@ val FONTS = listOf("sans", "serif", "mono", "condensed", "light", "medium", "bla
 /** A font id as people read it: "bebas-neue" → "Bebas Neue". */
 fun fontName(id: String) = id.split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 private val TEXT_KEYS = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow", "italic", "underline", "caps", "letterSpacing",
-    "outlineColor", "outlineWidth", "background", "removeBackground", "backgroundRadius", "fontAsset", "removeFontAsset")
+    "outlineColor", "outlineWidth", "background", "removeBackground", "backgroundRadius", "fontAsset", "removeFontAsset",
+    "arc", "textGradient", "textGradientAngle", "removeTextGradient", "reveal", "revealMs")
 private val textStyle = arrayOf(
     "font" to sEnum("Typeface.", *FONTS.toTypedArray()),
     "lineSpacing" to sNum("Line height multiplier, default 1.", 0.5, 3),
@@ -323,6 +329,11 @@ private val textStyle = arrayOf(
     "background" to sColor("A box behind the text in this color."), "removeBackground" to sBool("Remove the box behind the text."),
     "backgroundRadius" to sNum("Rounded corners of the box behind the text, px.", 0, 1000),
     "fontAsset" to sStr("An imported font: its asset id (assets_search with type font). Replaces 'font'."), "removeFontAsset" to sBool("Go back to the built-in 'font'."),
+    "arc" to sNum("Curved text: bend it along an arc of this many degrees (shown as one line); negative bends down; 0 = straight.", -360, 360),
+    "textGradient" to sColor("Gradient letters: fade from 'color' to this colour."), "removeTextGradient" to sBool("Plain-coloured letters again."),
+    "textGradientAngle" to sNum("Gradient direction in degrees, 0 = left to right.", -360, 360),
+    "reveal" to sEnum("Video: how the text appears when its overlay starts: typewriter (letter by letter), words (word by word) or none.", *REVEALS.toTypedArray()),
+    "revealMs" to sInt("How long the reveal takes, default 1000.", 100, 60000),
 )
 private val gradientProps = arrayOf(
     "gradient" to sColor("Turns the fill into a linear gradient from 'fill' to this color."),
@@ -544,9 +555,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
             "layerId" to sStr("Drawing only: export just this layer."),
             "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()),
+            "resolution" to sEnum("mp4: the video's shorter side: 720, 1080 or 2160 (4K). Default the project's own size.", "720", "1080", "2160"),
+            "quality" to sEnum("mp4: standard (smaller file) or high (more detail, about twice the bitrate). Default standard.", "standard", "high"),
             "sliceHeight" to sInt("Drawing only (webtoon): cut the picture top to bottom into parts this many px tall, saved as <name>-01, -02, … Webtoon platforms take 1280; png or jpeg.", 100, Limits.MAX_CANVAS), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
-        val format = a.opt("format") { choice(it, listOf("png", "jpeg", "psd", "mp4")) } ?: "png"
+        val format = a.opt("format") { choice(it, listOf("png", "jpeg", "psd", "pdf", "srt", "mp4")) } ?: "png"
         val dpi = a.opt("dpi") { int(it, 72, 1200) } ?: printDpi(p.width, p.height)
         if (format == "mp4" && a.has("dpi")) fail("'dpi' applies to pictures, not mp4.")
         val t = a.opt("timeMs") { ms(it) } ?: 0L
@@ -558,13 +571,28 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 is DrawingProject -> if (p.layers.all { it.strokes.isEmpty() }) fail("The drawing has no strokes to replay yet.")
                 else -> fail("mp4 export needs a video project, or a drawing (its time-lapse).")
             }
-            if (a.has("layerId") || a.has("maxSize")) fail("mp4 export takes no 'layerId' or 'maxSize'; it uses the project size.")
+            if (a.has("layerId") || a.has("maxSize")) fail("mp4 export takes no 'layerId' or 'maxSize'; use 'resolution'.")
+            val res = a.opt("resolution") { choice(it, listOf("720", "1080", "2160")).toInt() }
             // exports queue up and run one at a time
-            muse.platform.startVideoExport(p, if (p is DrawingProject) "$base-timelapse.mp4" else "$base.mp4")
+            muse.platform.startVideoExport(p, if (p is DrawingProject) "$base-timelapse.mp4" else "$base.mp4", res, a.opt("quality") { choice(it, listOf("standard", "high")) } ?: "standard")
             return@Tool buildJsonObject {
                 put("started", true); put("durationMs", (p as? VideoProject)?.durationMs ?: timelapseMs(p as DrawingProject))
                 put("note", "Queued behind any running export. Poll projects_get_export_status until state is done, failed or cancelled.")
             }
+        }
+        if (a.has("resolution") || a.has("quality")) fail("'resolution' and 'quality' are for mp4 export.")
+        if (format == "srt") {
+            val v = p as? VideoProject ?: fail("Only a video has captions to save as .srt.")
+            if (v.captions.isEmpty()) fail("The video has no captions yet; add them with studio_set_captions.")
+            val where = muse.platform.export("$base.srt", Platform.Image(toSrt(v.captions).toByteArray(), 0, 0, "application/x-subrip"))
+            return@Tool buildJsonObject { put("savedTo", where); put("captions", v.captions.size) }
+        }
+        if (format == "pdf") {
+            if (p is VideoProject) fail("PDF is for pictures: designs and drawings.")
+            if (a.has("layerId") || a.has("maxSize") || a.has("sliceHeight")) fail("A PDF is the whole page at its full size; leave out 'layerId', 'maxSize' and 'sliceHeight'.")
+            val d = dpi ?: 300
+            val where = muse.platform.export("$base.pdf", Platform.Image(muse.platform.pdf(p, d), p.width, p.height, "application/pdf"))
+            return@Tool buildJsonObject { put("savedTo", where); put("dpi", d); put("widthMm", Math.round(p.width * 25.4 / d)); put("heightMm", Math.round(p.height * 25.4 / d)) }
         }
         if (format == "psd") {
             val d = p as? DrawingProject ?: fail("PSD export is for drawings; export a design as png or jpeg.")
@@ -1670,58 +1698,95 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val i = p.clips.indexOf(c)
         buildJsonObject { put("clipId", c.id); put("transitionMs", after.overlapMs(i)); put("videoDurationMs", after.durationMs) }
     },
-    Tool("studio_set_keyframe", "Animate a video overlay: set its look at a moment, relative to when the overlay appears. Between keys it changes smoothly; before the first and after the last it holds. Values are relative to the layer, so moving it keeps the animation. A key at the same atMs is updated (values not given keep theirs).", false,
-        objectSchema(projectId, layerId, "atMs" to ms("Milliseconds after the overlay appears."),
+    Tool("studio_set_captions", "Video subtitles: replace the captions (a list of {startMs, endMs, text}, or SubRip .srt text) and/or change how they all look. Captions are drawn over everything and burned into the exported MP4; projects_export format srt saves them as a file.", false,
+        objectSchema(projectId,
+            "captions" to buildJsonObject {
+                put("type", "array"); put("description", "Every caption, in any order; overlaps are trimmed. [] removes them all.")
+                putJsonObject("items") { put("type", "object"); putJsonObject("properties") { put("startMs", ms("Start.")); put("endMs", ms("End.")); put("text", sStr("Words; \\n for a new line.")) } }
+            },
+            "srt" to sStr("SubRip (.srt) or WebVTT text to import instead of 'captions'."),
+            "font" to sEnum("Typeface.", *FONTS.toTypedArray()), "fontSize" to sNum("Letter size as a share of the frame height, default 0.045.", 0.015, 0.2),
+            "color" to sColor("Letter colour."), "bold" to sBool("Bold letters."), "box" to sColor("Box behind the words."), "removeBox" to sBool("No box."),
+            "outline" to sColor("Outline round the letters."), "removeOutline" to sBool("No outline."),
+            "y" to sNum("Where the middle of the caption sits, as a share of the height from the top; default 0.82.", 0.05, 0.95),
+            required = listOf("projectId"))) { a ->
+        val p = video(a)
+        if (a.has("captions") && a.has("srt")) fail("Give 'captions' or 'srt', not both.")
+        val caps = when {
+            a.has("srt") -> parseSrt(a.str("srt", 500_000))
+            a.has("captions") -> tidyCaptions(a.array("captions").map { e ->
+                val o = e as? JsonObject ?: fail("Each caption is an object {startMs, endMs, text}.")
+                val c = Args(o)
+                Caption(c.ms("startMs"), c.ms("endMs"), c.str("text", 500).trim().ifEmpty { fail("A caption's text must not be empty.") })
+                    .also { if (it.endMs <= it.startMs) fail("A caption must end after it starts (${it.startMs}-${it.endMs}).") }
+            })
+            else -> p.captions
+        }
+        val s = p.captionStyle
+        val style = s.copy(font = a.opt("font") { choice(it, FONTS) } ?: s.font, fontSize = a.opt("fontSize") { float(it, 0.015f, 0.2f) } ?: s.fontSize,
+            color = a.opt("color") { color(it) } ?: s.color, bold = a.opt("bold") { bool(it) } ?: s.bold,
+            box = if (a.opt("removeBox") { bool(it) } == true) null else a.opt("box") { color(it) } ?: s.box,
+            outline = if (a.opt("removeOutline") { bool(it) } == true) null else a.opt("outline") { color(it) } ?: s.outline,
+            y = a.opt("y") { float(it, 0.05f, 0.95f) } ?: s.y)
+        muse.commit(this, "studio_set_captions", p, p.copy(captions = caps, captionStyle = style))
+        buildJsonObject { put("captions", caps.size); caps.lastOrNull()?.let { put("lastEndsMs", it.endMs) } }
+    },
+    Tool("studio_set_keyframe", "Animate a video overlay (layerId: relative to when it appears) or a main-track clip's camera (clipId: relative to the clip's start; zoom, pan, turn, dim and flash the clip's picture). Between keys it changes smoothly; before the first and after the last it holds. Values are relative, so moving it keeps the animation. A key at the same atMs is updated (values not given keep theirs).", false,
+        objectSchema(projectId, layerId, keyClip, "atMs" to ms("Milliseconds after the overlay appears, or after the clip starts."),
             "dx" to coord("Horizontal offset in px, default 0."), "dy" to coord("Vertical offset in px, default 0."),
             "scale" to sNum("Size multiplier around the centre, default 1.", 0.01, 20), "rotation" to sNum("Added degrees, default 0.", -3600, 3600),
-            "opacity" to sNum("Opacity multiplier, default 1.", 0, 1), "easing" to sEnum("How it changes from the previous key, default linear; bezier uses curve.", *EASINGS.toTypedArray()),
+            "opacity" to sNum("Opacity multiplier, default 1.", 0, 1), "flash" to sNum("Clips: mix toward white, 0-1, default 0.", 0, 1),
+            "easing" to sEnum("How it changes from the previous key, default linear; bezier uses curve.", *EASINGS.toTypedArray()),
             "curve" to buildJsonObject { put("type", "array"); put("description", "For easing bezier: [x1, y1, x2, y2] as CSS cubic-bezier; x1, x2 in 0..1, y1, y2 in -1..2."); putJsonObject("items") { put("type", "number") } },
-            required = listOf("projectId", "layerId", "atMs"))) { a ->
+            required = listOf("projectId", "atMs"))) { a ->
         val p = video(a)
-        val l = p.layer(a.str("layerId"))
-        val keys = p.keyframes[l.id].orEmpty()
+        val t = p.keyTarget(a)
         val at = a.ms("atMs")
         // a key already at that moment keeps what this call does not change
-        val old = keys.firstOrNull { it.atMs == at } ?: Keyframe(at)
+        val old = t.keys.firstOrNull { it.atMs == at } ?: Keyframe(at)
         val curve = a.opt("curve") { k -> array(k).map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'curve' is 4 numbers.") } }
             ?.also { c -> if (c.size != 4 || c[0] !in 0f..1f || c[2] !in 0f..1f || c[1] !in -1f..2f || c[3] !in -1f..2f) fail("'curve' is [x1 0-1, y1 -1..2, x2 0-1, y2 -1..2].") }
         val easing = a.opt("easing") { choice(it, EASINGS) } ?: if (curve != null) "bezier" else old.easing
         if (easing == "bezier" && (curve ?: old.curve) == null) fail("Easing 'bezier' needs a 'curve'.")
         val k = Keyframe(at, a.opt("dx") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: old.dx, a.opt("dy") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: old.dy,
             a.opt("scale") { float(it, 0.01f, 20f) } ?: old.scale, a.opt("rotation") { float(it, -3600f, 3600f) } ?: old.rotation, a.opt("opacity") { float(it, 0f, 1f) } ?: old.opacity,
-            easing, if (easing == "bezier") curve ?: old.curve else null)
-        val next = (keys.filter { it.atMs != k.atMs } + k).sortedBy { it.atMs }
-        if (next.size > Limits.MAX_KEYFRAMES) fail("An overlay can have at most ${Limits.MAX_KEYFRAMES} keyframes.")
-        muse.commit(this, "studio_set_keyframe", p, p.copy(keyframes = p.keyframes + (l.id to next)))
-        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+            easing, if (easing == "bezier") curve ?: old.curve else null, a.opt("flash") { float(it, 0f, 1f) } ?: old.flash)
+        val next = (t.keys.filter { it.atMs != k.atMs } + k).sortedBy { it.atMs }
+        muse.commit(this, "studio_set_keyframe", p, t.with(next))
+        t.result(next)
     },
-    Tool("studio_apply_animation", "Add a ready-made animation to a video overlay: fade_in, fade_out, slide_up or pop. Presets combine (e.g. pop then fade_out).", false,
-        objectSchema(projectId, layerId, "animation" to sEnum("Preset.", *ANIMATIONS.toTypedArray()), "durationMs" to ms("How long it takes, default 500."),
-            required = listOf("projectId", "layerId", "animation"))) { a ->
+    Tool("studio_apply_animation", "Add a ready-made animation to a video overlay (layerId) or a main-track clip's camera (clipId). Entrances/exits: fade_in, fade_out, slide_up, pop, spin_in. Moves across the whole clip/overlay: zoom_in, zoom_out, pan_left, pan_right. Hits (for beat edits): pulse (zoom punch), shake, flash (white) at atMs, or with atMarkers on every timeline marker inside it (detect beats with studio_add_marker beatsFrom). Presets combine (e.g. zoom_in plus a pulse on every beat).", false,
+        objectSchema(projectId, layerId, keyClip, "animation" to sEnum("Preset.", *ANIMATIONS.toTypedArray()), "durationMs" to ms("How long it takes, default 500 (hits 300)."),
+            "atMs" to ms("Hits: when, after the overlay appears / the clip starts; default 0."), "atMarkers" to sBool("Hits: stamp it at every marker inside the overlay or clip."),
+            required = listOf("projectId", "animation"))) { a ->
         val p = video(a)
-        val l = p.layer(a.str("layerId"))
-        val w = p.window(l.id)
-        val next = animationKeys(a.choice("animation", ANIMATIONS), p.keyframes[l.id].orEmpty(), w.endMs - w.startMs, a.opt("durationMs") { ms(it) } ?: 500, p.height)
-        if (next.size > Limits.MAX_KEYFRAMES) fail("An overlay can have at most ${Limits.MAX_KEYFRAMES} keyframes.")
-        muse.commit(this, "studio_apply_animation", p, p.copy(keyframes = p.keyframes + (l.id to next)))
-        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+        val t = p.keyTarget(a)
+        val anim = a.choice("animation", ANIMATIONS)
+        val hit = anim in HITS
+        if (!hit && (a.has("atMs") || a.has("atMarkers"))) fail("'atMs' and 'atMarkers' are for the hits: ${HITS.joinToString()}.")
+        val d = a.opt("durationMs") { ms(it) } ?: if (hit) 300 else 500
+        val times = if (a.opt("atMarkers") { bool(it) } == true) p.markers.map { it.atMs - t.startMs }.filter { it in 0 until t.windowMs }
+            .ifEmpty { fail("No markers inside it. Add some (studio_add_marker, or beatsFrom to find the beats).") }
+            else listOf(a.opt("atMs") { ms(it) } ?: 0L)
+        val next = times.fold(t.keys) { ks, at -> animationKeys(anim, ks, t.windowMs, d, p.height, p.width, at) }
+        muse.commit(this, "studio_apply_animation", p, t.with(next))
+        t.result(next).let { r -> buildJsonObject { r.forEach { (k, v) -> put(k, v) }; put("applied", times.size) } }
     },
-    Tool("studio_clear_keyframes", "Remove all animation from a video overlay.", false, objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
+    Tool("studio_clear_keyframes", "Remove all animation from a video overlay (layerId) or a clip's camera (clipId).", false, objectSchema(projectId, layerId, keyClip, required = listOf("projectId"))) { a ->
         val p = video(a)
-        val l = p.layer(a.str("layerId"))
-        muse.commit(this, "studio_clear_keyframes", p, p.copy(keyframes = p.keyframes - l.id))
-        buildJsonObject { put("layerId", l.id) }
+        val t = p.keyTarget(a)
+        muse.commit(this, "studio_clear_keyframes", p, t.with(emptyList()))
+        t.result(emptyList())
     },
-    Tool("studio_delete_keyframe", "Remove one animation key of a video overlay.", false,
-        objectSchema(projectId, layerId, "atMs" to ms("The key's time, after the overlay appears."), required = listOf("projectId", "layerId", "atMs"))) { a ->
+    Tool("studio_delete_keyframe", "Remove one animation key of a video overlay (layerId) or a clip's camera (clipId).", false,
+        objectSchema(projectId, layerId, keyClip, "atMs" to ms("The key's time, after the overlay appears / the clip starts."), required = listOf("projectId", "atMs"))) { a ->
         val p = video(a)
-        val l = p.layer(a.str("layerId"))
-        val keys = p.keyframes[l.id].orEmpty()
+        val t = p.keyTarget(a)
         val at = a.ms("atMs")
-        if (keys.none { it.atMs == at }) fail("No key at $at ms. Keys: ${keys.joinToString { it.atMs.toString() }.ifEmpty { "none" }}.")
-        val next = keys.filter { it.atMs != at }
-        muse.commit(this, "studio_delete_keyframe", p, p.copy(keyframes = if (next.isEmpty()) p.keyframes - l.id else p.keyframes + (l.id to next)))
-        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+        if (t.keys.none { it.atMs == at }) fail("No key at $at ms. Keys: ${t.keys.joinToString { it.atMs.toString() }.ifEmpty { "none" }}.")
+        val next = t.keys.filter { it.atMs != at }
+        muse.commit(this, "studio_delete_keyframe", p, t.with(next))
+        t.result(next)
     },
     Tool("studio_set_mask", "Mask a clip or layer. rect / ellipse: show only that shape (x, y, width, height as fractions of the layer's box; for a main-track clip, of the clip's picture, so it moves with the clip). luma / alpha: track matte — layer 'source' (a text, shape or image layer in the same project, then hidden) shows this clip or layer where it is bright / opaque, where the matte sits on screen. feather softens the edge, invert shows the outside. remove=true takes the mask off.", false,
         objectSchema(projectId, "clipId" to sStr("A main-track clip (video projects)."), layerId, "shape" to sEnum("Mask kind.", *MASK_SHAPES.toTypedArray()),
@@ -2051,9 +2116,26 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), "trimStartMs" to ms("New start in the source."), "trimEndMs" to ms("New end in the source."),
             "durationMs" to ms("Image clips: new duration."), "volume" to sNum("0 = silent, 1 = original.", 0, 2), "startMs" to ms("Audio only: new position on the timeline."),
             "track" to sInt("Audio only: move to this lane.", 0, Limits.MAX_AUDIO_TRACKS - 1),
-            "ripple" to sBool("Ripple: overlays, audio and markers after the change move with it, so no gap or overlap opens. Default false."), required = listOf("projectId", "clipId"))) { a ->
+            "ripple" to sBool("Ripple: overlays, audio and markers after the change move with it, so no gap or overlap opens. Default false."),
+            "toNextMarker" to sBool("Main-track clips: make the clip end on the first marker after its start (a beat); later clips follow, while music, overlays and markers stay put. Do it clip after clip to cut a slideshow to the beat."),
+            required = listOf("projectId", "clipId"))) { a ->
         val p = video(a)
         val id = a.str("clipId")
+        if (a.opt("toNextMarker") { bool(it) } == true) {
+            val c = p.clip(id) ?: fail("'toNextMarker' is for main-track clips.")
+            if (listOf("trimStartMs", "trimEndMs", "durationMs").any(a::has)) fail("Give 'toNextMarker' or a trim, not both.")
+            if (c.ramp != null) fail("The clip has a speed curve; set a plain speed first.")
+            val i = p.clips.indexOf(c)
+            val start = p.clipStarts()[i]
+            val target = p.markers.firstOrNull { it.atMs >= start + Limits.MIN_CLIP_MS }?.atMs ?: fail("No marker after the clip's start.")
+            val asset = muse.assets.get(c.assetId) ?: fail("The asset of clip '$id' is missing.")
+            // the length on the timeline is target - start, plus what the next clip's transition overlaps
+            val played = target - start + p.overlapMs(i + 1)
+            val end = c.trimStartMs + (played * c.speed).toLong()
+            if (asset.type != "image" && end > (asset.durationMs ?: c.trimEndMs)) fail("The clip's video is too short to reach the marker at $target ms.")
+            muse.commit(this, "studio_trim_clip", p, p.copy(clips = p.clips.map { if (it.id == id) it.copy(trimEndMs = end) else it }).checkLength())
+            return@Tool buildJsonObject { put("clipId", id); put("endsAtMs", target) }
+        }
         val after = p.clip(id)?.let { c ->
             if (a.has("track")) fail("'track' only applies to audio clips.")
             if (a.has("startMs")) fail("'startMs' only applies to audio clips; reorder video clips with studio_move_clip.")
@@ -2080,21 +2162,71 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_trim_clip", p, after)
         buildJsonObject { put("clipId", id); put("videoDurationMs", after.durationMs) }
     },
-    Tool("studio_split_clip", "Cut a video clip in two at a moment on the timeline (atMs). Both halves stay on the track.", false,
-        objectSchema(projectId, "clipId" to sStr("Video clip id."), "atMs" to ms("Timeline position inside that clip."), required = listOf("projectId", "clipId", "atMs"))) { a ->
+    Tool("studio_freeze_frame", "Hold a video clip's picture still: at atMs (on the timeline, inside the clip) the clip pauses on that frame for durationMs, then plays on. What comes later moves along unless ripple is false.", false,
+        objectSchema(projectId, "clipId" to sStr("Video clip id."), "atMs" to ms("Timeline moment inside the clip to freeze."),
+            "durationMs" to sInt("How long to hold, default 2000.", Limits.MIN_CLIP_MS.toInt(), 60000),
+            "ripple" to sBool("Move overlays, audio and markers after the freeze along with it. Default true."), required = listOf("projectId", "clipId", "atMs"))) { a ->
         val p = video(a)
-        if (p.clips.size >= Limits.MAX_CLIPS) fail("A video can have at most ${Limits.MAX_CLIPS} clips.")
+        if (p.clips.size + 2 > Limits.MAX_CLIPS) fail("A video can have at most ${Limits.MAX_CLIPS} clips.")
         val c = p.clip(a.str("clipId")) ?: fail("No video clip '${a.str("clipId")}'.")
+        if (muse.assets.get(c.assetId)?.type != "video") fail("'${c.id}' is a still already.")
         val i = p.clips.indexOf(c)
-        val played = a.ms("atMs") - p.clipStarts()[i]
-        if (played !in 1 until c.lengthMs) fail("'atMs' must be inside the clip (it runs from ${p.clipStarts()[i]} to ${p.clipStarts()[i] + c.lengthMs} ms).")
-        val cut = c.trimStartMs + c.sourceAt(played) // speed changes turn timeline time into source time
-        if (cut - c.trimStartMs < Limits.MIN_CLIP_MS || c.trimEndMs - cut < Limits.MIN_CLIP_MS)
-            fail("'atMs' must be at least ${Limits.MIN_CLIP_MS} ms of source inside the clip (it runs from ${p.clipStarts()[i]} to ${p.clipStarts()[i] + c.lengthMs} ms).")
-        val f = (cut - c.trimStartMs).toFloat() / c.spanMs
-        val second = c.copy(id = muse.newId(), trimStartMs = cut, ramp = subRamp(c, f, 1f), transition = "cut")
-        muse.commit(this, "studio_split_clip", p, p.copy(clips = p.clips.toMutableList().apply { set(i, c.copy(trimEndMs = cut, ramp = subRamp(c, 0f, f))); add(i + 1, second) }))
-        buildJsonObject { put("firstClipId", c.id); put("secondClipId", second.id) }
+        val start = p.clipStarts()[i]
+        val played = a.ms("atMs") - start
+        if (played !in 0..c.lengthMs) fail("'atMs' must be inside the clip (it runs from $start to ${start + c.lengthMs} ms).")
+        val src = (c.trimStartMs + c.sourceAt(played)).coerceIn(c.trimStartMs, c.trimEndMs - 1)
+        val px = muse.platform.videoFrame(c.assetId, src)
+        val png = muse.platform.png(px)
+        val asset = muse.assets.add(muse.newId(), "Freeze ${p.name} ${src} ms".take(100), png, "image/png", px.width, px.height, p.id, muse.clock(), hidden = true)
+        val hold = a.opt("durationMs") { int(it, Limits.MIN_CLIP_MS.toInt(), 60000).toLong() } ?: 2000L
+        // the still wears the clip's look and placement, so the pause does not jump
+        val still = VideoClip(muse.newId(), asset.id, 0, hold, volume = 0f, adjust = c.adjust, effects = c.effects, mask = c.mask, key = c.key,
+            x = c.x, y = c.y, scale = c.scale, rotation = c.rotation, crop = c.crop, fit = c.fit)
+        val cut = src - c.trimStartMs
+        val parts = when {
+            cut < Limits.MIN_CLIP_MS -> listOf(still, c)
+            c.trimEndMs - src < Limits.MIN_CLIP_MS -> listOf(c, still)
+            else -> { val f = cut.toFloat() / c.spanMs; listOf(c.copy(trimEndMs = src, ramp = subRamp(c, 0f, f)), still, c.copy(id = muse.newId(), trimStartMs = src, ramp = subRamp(c, f, 1f), transition = "cut")) }
+        }
+        val n = p.copy(clips = p.clips.take(i) + parts + p.clips.drop(i + 1)).checkLength()
+        val after = if (a.opt("ripple") { bool(it) } != false) n.rippled(start + played, n.durationMs - p.durationMs) else n
+        muse.commit(this, "studio_freeze_frame", p, after)
+        buildJsonObject { put("stillClipId", still.id); put("videoDurationMs", after.durationMs) }
+    },
+    Tool("studio_split_clip", "Cut a video clip in two at a moment on the timeline (atMs), or with atMarkers at every marker inside it (beat cuts). All pieces stay on the track; camera keys go with the piece they fall in.", false,
+        objectSchema(projectId, "clipId" to sStr("Video clip id."), "atMs" to ms("Timeline position inside that clip."), "atMarkers" to sBool("Cut at every marker inside the clip instead."),
+            required = listOf("projectId", "clipId"))) { a ->
+        val p = video(a)
+        val c0 = p.clip(a.str("clipId")) ?: fail("No video clip '${a.str("clipId")}'.")
+        val start = p.clipStarts()[p.clips.indexOf(c0)]
+        val atMarkers = a.opt("atMarkers") { bool(it) } == true
+        if (atMarkers == a.has("atMs")) fail("Give 'atMs' or 'atMarkers'.")
+        // cut points as time into the clip; marker cuts too close to an edge or each other are skipped
+        val cuts = if (atMarkers) p.markers.map { it.atMs - start }.filter { it in 1 until c0.lengthMs }
+            .ifEmpty { fail("No markers inside the clip.") } else listOf(a.ms("atMs") - start)
+        var clips = p.clips
+        var c = c0
+        var offset = 0L // timeline time of the current piece's start, into the original clip
+        val ids = mutableListOf(c0.id)
+        for (cut in cuts.sorted()) {
+            val played = cut - offset
+            if (!atMarkers && played !in 1 until c.lengthMs) fail("'atMs' must be inside the clip (it runs from $start to ${start + c0.lengthMs} ms).")
+            val src = c.trimStartMs + c.sourceAt(played) // speed changes turn timeline time into source time
+            if (src - c.trimStartMs < Limits.MIN_CLIP_MS || c.trimEndMs - src < Limits.MIN_CLIP_MS) {
+                if (atMarkers) continue
+                fail("'atMs' must be at least ${Limits.MIN_CLIP_MS} ms of source inside the clip (it runs from $start to ${start + c0.lengthMs} ms).")
+            }
+            if (clips.size >= Limits.MAX_CLIPS) fail("A video can have at most ${Limits.MAX_CLIPS} clips.")
+            val f = (src - c.trimStartMs).toFloat() / c.spanMs
+            val second = c.copy(id = muse.newId(), trimStartMs = src, ramp = subRamp(c, f, 1f), transition = "cut",
+                keys = c.keys.filter { it.atMs >= played }.map { it.copy(atMs = it.atMs - played) })
+            val i = clips.indexOfFirst { it.id == c.id }
+            clips = clips.toMutableList().apply { set(i, c.copy(trimEndMs = src, ramp = subRamp(c, 0f, f), keys = c.keys.filter { it.atMs < played })); add(i + 1, second) }
+            ids += second.id; c = second; offset = cut
+        }
+        if (ids.size == 1) fail("Every marker is within ${Limits.MIN_CLIP_MS} ms of the clip's edges; nothing to cut.")
+        muse.commit(this, "studio_split_clip", p, p.copy(clips = clips))
+        buildJsonObject { put("firstClipId", c0.id); put("secondClipId", ids[1]); put("clipIds", JsonArray(ids.map(::JsonPrimitive))) }
     },
     Tool("studio_move_clip", "Move a video clip to another position on the main track. index 0 = first.", false,
         objectSchema(projectId, "clipId" to sStr("Video clip id."), "index" to sInt("New position.", 0, Limits.MAX_CLIPS), required = listOf("projectId", "clipId", "index"))) { a ->
@@ -2129,13 +2261,36 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_close_gaps", p, after)
         buildJsonObject { put("moved", after.audio.zip(p.audio).count { (x, y) -> x.startMs != y.startMs }) }
     },
-    Tool("studio_add_marker", "Bookmark a moment on a video's timeline, with an optional name and colour.", false,
-        objectSchema(projectId, "atMs" to ms("When."), "name" to sStr("Label, e.g. 'Chorus'."), "color" to sColor("Flag colour."), required = listOf("projectId", "atMs"))) { a ->
+    Tool("studio_add_marker", "Bookmark a moment on a video's timeline, with an optional name and colour. Or, with beatsFrom, find the beats of a song (an audio clip, or a video clip's own sound) and put a 'Beat' marker on each, replacing earlier 'Beat' markers: then cut on them (studio_split_clip atMarkers, studio_trim_clip toNextMarker) and hit them (studio_apply_animation pulse/shake/flash atMarkers).", false,
+        objectSchema(projectId, "atMs" to ms("When."), "name" to sStr("Label, e.g. 'Chorus'."), "color" to sColor("Flag colour."),
+            "beatsFrom" to sStr("An audio or video clip id: mark its beats instead of one moment."), "sensitivity" to sNum("With beatsFrom: 0-1, higher finds softer beats; default 0.5.", 0, 1),
+            "every" to sInt("With beatsFrom: keep every Nth beat, default 1 (2 = half as many cuts).", 1, 16), required = listOf("projectId"))) { a ->
         val p = video(a)
-        if (p.markers.size >= Limits.MAX_MARKERS) fail("A video can have at most ${Limits.MAX_MARKERS} markers.")
-        val m = Marker(muse.newId(), a.ms("atMs"), a.opt("name") { str(it, 60) } ?: "", a.opt("color") { color(it) } ?: "#FFFFC107")
-        muse.commit(this, "studio_add_marker", p, p.copy(markers = (p.markers + m).sortedBy { it.atMs }))
-        buildJsonObject { put("markerId", m.id) }
+        val from = a.opt("beatsFrom") { str(it) }
+        if (from == null) {
+            if (p.markers.size >= Limits.MAX_MARKERS) fail("A video can have at most ${Limits.MAX_MARKERS} markers.")
+            val m = Marker(muse.newId(), a.ms("atMs"), a.opt("name") { str(it, 60) } ?: "", a.opt("color") { color(it) } ?: "#FFFFC107")
+            muse.commit(this, "studio_add_marker", p, p.copy(markers = (p.markers + m).sortedBy { it.atMs }))
+            return@Tool buildJsonObject { put("markerId", m.id) }
+        }
+        if (a.has("atMs")) fail("Give 'atMs' or 'beatsFrom', not both.")
+        // where the source plays on the timeline, and how its source time maps to it
+        val (assetId, map) = p.audioClip(from)?.let { c -> c.assetId to { s: Long -> if (s in c.trimStartMs until c.trimEndMs) c.startMs + s - c.trimStartMs else null } }
+            ?: p.clip(from)?.let { c ->
+                val start = p.clipStarts()[p.clips.indexOf(c)]
+                // shortcut: a speed curve is read as its average speed; beats drift on ramped clips, re-detect after ramping if that matters
+                val speed = c.spanMs.toFloat() / c.lengthMs
+                c.assetId to { s: Long -> if (s in c.trimStartMs until c.trimEndMs) start + ((s - c.trimStartMs) / speed).toLong() else null }
+            } ?: fail("No clip '$from'.")
+        val peaks = muse.platform.audioPeaks(assetId) ?: fail("That clip has no sound Muse can read.")
+        val every = a.opt("every") { int(it, 1, 16) } ?: 1
+        val beats = detectBeats(peaks, a.opt("sensitivity") { float(it, 0f, 1f) } ?: 0.5f).mapNotNull(map).filterIndexed { i, _ -> i % every == 0 }
+        if (beats.isEmpty()) fail("No beats found; try a higher 'sensitivity'.")
+        val kept = p.markers.filter { it.name != "Beat" }
+        if (kept.size + beats.size > Limits.MAX_MARKERS) fail("${beats.size} beats is too many (at most ${Limits.MAX_MARKERS} markers); use 'every' 2 or more.")
+        val color = a.opt("color") { color(it) } ?: "#FF4FC3F7"
+        muse.commit(this, "studio_add_marker", p, p.copy(markers = (kept + beats.map { Marker(muse.newId(), it, "Beat", color) }).sortedBy { it.atMs }))
+        buildJsonObject { put("beats", beats.size) }
     },
     Tool("studio_update_marker", "Rename, recolour or move a timeline marker, or delete it.", false,
         objectSchema(projectId, "markerId" to sStr("Marker id."), "atMs" to ms("New time."), "name" to sStr("New label."), "color" to sColor("New colour."),
@@ -2159,17 +2314,20 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
 
 // ---------------------------------------------------------------- video helpers
 
-private val ADJUST_KEYS = listOf("brightness", "contrast", "saturation", "hue")
+private val ADJUST_KEYS = listOf("brightness", "contrast", "saturation", "hue", "look", "lookAmount")
 private val adjustProps = arrayOf(
     "brightness" to sNum("-1..1, 0 = unchanged.", -1, 1), "contrast" to sNum("-1..1, 0 = unchanged.", -1, 1),
     "saturation" to sNum("-1..1, 0 = unchanged, -1 = black and white.", -1, 1),
     "hue" to sNum("Turn every colour around the colour wheel by this many degrees, 0 = unchanged.", -180, 180),
+    "look" to sEnum("A film look over the colours; none removes it.", *(LOOKS + "none").toTypedArray()),
+    "lookAmount" to sNum("How strongly the look shows, 0-1, default 1.", 0, 1),
 )
 /** [old] with the adjust values given in this call; null when everything is back to 0. */
 private fun Args.adjust(old: Adjust?): Adjust? {
     val o = old ?: Adjust()
     val n = Adjust(opt("brightness") { float(it, -1f, 1f) } ?: o.brightness, opt("contrast") { float(it, -1f, 1f) } ?: o.contrast,
-        opt("saturation") { float(it, -1f, 1f) } ?: o.saturation, opt("hue") { float(it, -180f, 180f) } ?: o.hue)
+        opt("saturation") { float(it, -1f, 1f) } ?: o.saturation, opt("hue") { float(it, -180f, 180f) } ?: o.hue,
+        opt("look") { choice(it, LOOKS + "none") }.let { if (it == null) o.look else it.takeIf { l -> l != "none" } }, opt("lookAmount") { float(it, 0f, 1f) } ?: o.lookAmount)
     return n.takeIf { it != Adjust() }
 }
 private fun Args.ms(k: String): Long = int(k, 0, Limits.MAX_VIDEO_MS.toInt()).toLong()
@@ -2211,6 +2369,29 @@ private fun Args.trim(asset: Asset, start: Long?, end: Long?): Pair<Long, Long> 
 private fun VideoProject.checkLength(): VideoProject = also { if (durationMs > Limits.MAX_VIDEO_MS) fail("A video can be at most ${Limits.MAX_VIDEO_MS / 60000} minutes long.") }
 
 private fun VideoProject.clip(id: String) = clips.firstOrNull { it.id == id }
+
+private val keyClip = "clipId" to sStr("A main-track clip, instead of layerId: animates the clip's picture (its camera).")
+
+/** The keys a keyframe tool works on: an overlay's (layerId) or a main-track clip's (clipId), with its window. */
+private class KeyTarget(val p: VideoProject, val layerId: String?, val clipId: String?, val keys: List<Keyframe>, val startMs: Long, val windowMs: Long) {
+    fun with(next: List<Keyframe>): VideoProject {
+        if (next.size > Limits.MAX_KEYFRAMES) fail("At most ${Limits.MAX_KEYFRAMES} keyframes on one overlay or clip.")
+        return if (clipId != null) p.copy(clips = p.clips.map { if (it.id == clipId) it.copy(keys = next) else it })
+        else p.copy(keyframes = if (next.isEmpty()) p.keyframes - layerId!! else p.keyframes + (layerId!! to next))
+    }
+    fun result(next: List<Keyframe>) = buildJsonObject { layerId?.let { put("layerId", it) }; clipId?.let { put("clipId", it) }; put("keyframes", next.size) }
+}
+
+private fun VideoProject.keyTarget(a: Args): KeyTarget {
+    if (a.has("clipId") == a.has("layerId")) fail("Give either 'layerId' (an overlay) or 'clipId' (a main-track clip).")
+    a.opt("clipId") { str(it) }?.let { id ->
+        val c = clip(id) ?: fail("No video clip '$id'.")
+        return KeyTarget(this, null, c.id, c.keys, clipStarts()[clips.indexOf(c)], c.lengthMs)
+    }
+    val l = layer(a.str("layerId"))
+    val w = window(l.id)
+    return KeyTarget(this, l.id, null, keyframes[l.id].orEmpty(), w.startMs, w.endMs - w.startMs)
+}
 
 val FITS = listOf("fit", "fill")
 

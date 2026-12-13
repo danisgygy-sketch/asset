@@ -78,6 +78,8 @@ private fun VideoScreenEditor(id: String, back: () -> Unit) {
     var showExports by remember { mutableStateOf(false) }
     if (showExports) ExportsSheet { showExports = false }
     var showCanvas by remember { mutableStateOf(false) }
+    var showCaptions by remember { mutableStateOf(false) }
+    if (showCaptions) CaptionsSheet(project, playhead) { showCaptions = false }
     // magnetic timeline: drags snap to edit points, and deleting or trimming a clip ripples what follows
     var magnet by remember { mutableStateOf(true) }
     val duration = project.durationMs
@@ -133,7 +135,10 @@ private fun VideoScreenEditor(id: String, back: () -> Unit) {
                         BarTool(MuseIcons.FrameCorners, "Canvas") { showCanvas = true },
                     )),
                     BarTool(MuseIcons.MusicNote, "Audio", has) { picker = AssetKind.AUDIO },
-                    BarTool(MuseIcons.TextFields, "Text", has) { addingText = true },
+                    BarTool(MuseIcons.TextFields, "Text", has, children = listOf(
+                        BarTool(MuseIcons.TextFields, "Title") { addingText = true },
+                        BarTool(MuseIcons.ChatDots, "Captions", active = project.captions.isNotEmpty()) { showCaptions = true },
+                    )),
                     BarTool(MuseIcons.Sticker, "Sticker", has) { picker = AssetKind.IMAGE },
                     BarTool(MuseIcons.Star, "Effect", project.clips.isNotEmpty()) { look("Look") },
                     BarTool(MuseIcons.Contrast, "Filter", project.clips.isNotEmpty()) { look("Look") },
@@ -141,6 +146,13 @@ private fun VideoScreenEditor(id: String, back: () -> Unit) {
                         BarTool(MuseIcons.SkipBack, "Previous", project.markers.any { it.atMs < playhead }) { project.markers.lastOrNull { it.atMs < playhead }?.let { playing = false; playhead = it.atMs } },
                         BarTool(MuseIcons.Add, "Add") { ctx.run("studio_add_marker", "projectId" to id, "atMs" to playhead, "name" to "Marker ${project.markers.size + 1}")?.let { selected = Track.MARKER to it.str("markerId") } },
                         BarTool(MuseIcons.SkipForward, "Next", project.markers.any { it.atMs > playhead }) { project.markers.firstOrNull { it.atMs > playhead }?.let { playing = false; playhead = it.atMs } },
+                        // beat edits: mark the song's beats, then cut every clip to them
+                        BarTool(MuseIcons.Waveform, "Beats", project.audio.isNotEmpty() || project.clips.isNotEmpty(), panel = { BeatPanel(project, clipAtPlayhead()) }),
+                        BarTool(MuseIcons.Scissors, "Fit to beats", project.markers.isNotEmpty() && project.clips.isNotEmpty()) {
+                            // clip by clip: each ends on the next marker after where the one before now ends
+                            val done = project.clips.map { it.id }.count { cid -> ctx.runQuiet("studio_trim_clip", "projectId" to id, "clipId" to cid, "toNextMarker" to true) }
+                            ctx.toast("$done of ${project.clips.size} clips end on a beat")
+                        },
                     )),
                 ), key = "root")
             }
@@ -161,7 +173,13 @@ private fun VideoScreenEditor(id: String, back: () -> Unit) {
                 Box(Modifier.padding(end = 8.dp)) {
                     Button(onClick = { exportMenu = true }, shape = RoundedCornerShape(12.dp)) { Text("Export") }
                     DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
-                        DropdownMenuItem(text = { Text("MP4 video") }, onClick = { exportMenu = false; ctx.run("projects_export", "projectId" to id, "format" to "mp4") })
+                        listOf(Triple("MP4 1080p", "1080", "standard"), Triple("MP4 720p (smaller)", "720", "standard"), Triple("MP4 1080p high quality", "1080", "high"), Triple("MP4 4K", "2160", "high")).forEach { (label, res, q) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = { exportMenu = false; ctx.run("projects_export", "projectId" to id, "format" to "mp4", "resolution" to res, "quality" to q) })
+                        }
+                        if (project.captions.isNotEmpty()) DropdownMenuItem(text = { Text("Captions (.srt)") }, onClick = {
+                            exportMenu = false
+                            ctx.runSlow("projects_export", "projectId" to id, "format" to "srt") { ctx.toast("Saved to ${it.str("savedTo")}") }
+                        })
                         DropdownMenuItem(text = { Text("This frame (PNG)") }, onClick = {
                             exportMenu = false
                             ctx.runSlow("projects_export", "projectId" to id, "timeMs" to playhead) { ctx.toast("Saved to ${it.str("savedTo")}") }
@@ -365,6 +383,7 @@ private fun ClipBar(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boole
     val video = asset?.type == "video"
     fun trim(vararg a: Pair<String, Any?>) = ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, *a)
     val maxFade = (c.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
+    val start = p.clipStarts()[index]
     EditorBar(listOfNotNull(
         if (video) BarTool(MuseIcons.Scissors, "Trim", panel = {
             val len = (asset!!.durationMs ?: c.trimEndMs).toFloat()
@@ -374,7 +393,12 @@ private fun ClipBar(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boole
         }) else BarTool(MuseIcons.Scissors, "Duration", panel = {
             FilterSlider("", c.lengthMs / 1000f, 0.5f..15f, "%.1f s".format(c.lengthMs / 1000f)) { trim("durationMs" to (it * 1000).roundToLong(), "ripple" to magnet) }
         }),
-        BarTool(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) },
+        BarTool(MuseIcons.Scissors, "Split", children = listOfNotNull(
+            BarTool(MuseIcons.Scissors, "At playhead") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) },
+            BarTool(MuseIcons.Waveform, "On markers", p.markers.any { it.atMs - start in 1 until c.lengthMs }) { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMarkers" to true) },
+            BarTool(MuseIcons.BookmarkSimple, "End on beat", p.markers.any { it.atMs > start }) { ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, "toNextMarker" to true) },
+            if (video) BarTool(MuseIcons.Image, "Freeze") { ctx.run("studio_freeze_frame", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead, "ripple" to magnet) } else null,
+        )),
         if (video) BarTool(MuseIcons.Gauge, "Speed", active = c.speed != 1f || c.ramp != null) { sheet = "speed" } else null,
         if (video) BarTool(MuseIcons.Waveform, "Sound", children = listOf(
             BarTool(MuseIcons.MusicNote, "Volume", panel = { FilterSlider("", c.volume, 0f..2f, "${(c.volume * 100).roundToInt()}%") { trim("volume" to it) } }),
@@ -387,6 +411,7 @@ private fun ClipBar(p: VideoProject, c: VideoClip, playhead: Long, magnet: Boole
             BarTool(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) },
             BarTool(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) },
         )),
+        BarTool(MuseIcons.Diamond, "Motion", active = c.keys.isNotEmpty(), children = motionTools(p, "clipId" to c.id, start, c.lengthMs, playhead, c.keys.isNotEmpty())),
         BarTool(MuseIcons.Contrast, "Look", children = listOf(
             BarTool(MuseIcons.Tune, "Filter", active = c.adjust != null) { sheet = "adjust" },
             BarTool(MuseIcons.Star, "Effects", active = c.effects.isNotEmpty()) { sheet = "effects" },
@@ -428,6 +453,7 @@ private fun OverlayBar(p: VideoProject, l: DesignLayer, playhead: Long, onEditTe
     EditorBar(listOfNotNull(
         if (l is TextLayer) BarTool(MuseIcons.Edit, "Edit") { onEditText(l) } else null,
         if (l is TextLayer) BarTool(MuseIcons.Palette, "Color", panel = { ColorRow(l.color, { update("color" to it) }) }) else null,
+        if (l is TextLayer) BarTool(MuseIcons.TextStyle, "Style", active = l.reveal != "none" || l.arc != 0f || l.gradient != null) { sheet = "style" } else null,
         if (l is VideoLayer) BarTool(MuseIcons.Scissors, "Trim", panel = {
             var trim by remember(l) { mutableStateOf(l.trimStartMs.toFloat()..l.trimEndMs.toFloat()) }
             Text("${formatMs(trim.start.toLong())} – ${formatMs(trim.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
@@ -450,8 +476,14 @@ private fun OverlayBar(p: VideoProject, l: DesignLayer, playhead: Long, onEditTe
             if (l is VideoLayer) BarTool(MuseIcons.Crop, "Crop") { sheet = "crop" } else null,
             if (l is VideoLayer) BarTool(MuseIcons.FrameCorners, if (l.fit == "fill") "Fill" else "Fit") { update("fit" to if (l.fit == "fill") "fit" else "fill") } else null,
         )),
-        BarTool(MuseIcons.Diamond, "Animate", active = keys.isNotEmpty(), children = listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").map { (anim, label) ->
+        BarTool(MuseIcons.Diamond, "Animate", active = keys.isNotEmpty(), children = listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "spin_in" to "Spin in", "fade_out" to "Fade out").map { (anim, label) ->
             BarTool(MuseIcons.Transition, label) { ctx.run("studio_apply_animation", "projectId" to p.id, "layerId" to l.id, "animation" to anim) }
+        } + listOf("pulse" to "Pulse", "shake" to "Shake").map { (anim, label) ->
+            // on every beat inside the overlay, or once at the playhead
+            val inside = p.markers.any { it.atMs in t.startMs until t.endMs }
+            BarTool(MuseIcons.Lightning, if (inside) "$label on beats" else label) {
+                ctx.run("studio_apply_animation", "projectId" to p.id, "layerId" to l.id, "animation" to anim, *if (inside) arrayOf("atMarkers" to true) else arrayOf("atMs" to (playhead - t.startMs).coerceAtLeast(0)))
+            }
         } + listOf(
             BarTool(MuseIcons.Diamond, "Keys", panel = {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -477,10 +509,93 @@ private fun OverlayBar(p: VideoProject, l: DesignLayer, playhead: Long, onEditTe
     keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
     when (sheet) {
         "effects" -> EffectsSheet(l.effects, { sheet = null }, LAYER_FX) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
+        "style" -> if (l is TextLayer) TextStyleSheet(l, onDismiss = { sheet = null }, video = true) { update(*it) }
         "mask" -> MaskSheet(p.id, "layerId" to l.id, l.mask, mattesFor(p.layers, l)) { sheet = null }
         "key" -> KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
         "speed" -> if (l is VideoLayer) SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }
         "crop" -> if (l is VideoLayer) CropSheet(l.crop, l.id, onDismiss = { sheet = null }) { v -> update("crop" to JsonArray(v.map(::JsonPrimitive))) }
+    }
+}
+
+/** A clip's camera: moves across the whole clip, hits on its beats (or at the playhead), and clearing them. */
+@Composable
+private fun motionTools(p: VideoProject, target: Pair<String, Any?>, start: Long, length: Long, playhead: Long, animated: Boolean): List<BarTool> {
+    val ctx = LocalContext.current
+    fun apply(anim: String, vararg extra: Pair<String, Any?>) = ctx.run("studio_apply_animation", "projectId" to p.id, target, "animation" to anim, *extra)
+    val beats = p.markers.any { it.atMs - start in 0 until length }
+    val at = (playhead - start).coerceIn(0, length - 1)
+    return listOf("zoom_in" to "Zoom in", "zoom_out" to "Zoom out", "pan_left" to "Pan left", "pan_right" to "Pan right").map { (k, n) -> BarTool(MuseIcons.ZoomIn, n) { apply(k) } } +
+        listOf("pulse" to "Pulse", "shake" to "Shake", "flash" to "Flash").map { (k, n) ->
+            BarTool(MuseIcons.Lightning, if (beats) "$n on beats" else n) { if (beats) apply(k, "atMarkers" to true) else apply(k, "atMs" to at) }
+        } + BarTool(MuseIcons.Close, "None", animated) { ctx.run("studio_clear_keyframes", "projectId" to p.id, target) }
+}
+
+/** Find a song's beats and mark them: from the first music track, else the clip under the playhead. */
+@Composable
+private fun BeatPanel(p: VideoProject, clip: VideoClip?) {
+    val ctx = LocalContext.current
+    var sensitivity by remember { mutableFloatStateOf(0.5f) }
+    var every by remember { mutableIntStateOf(1) }
+    val source = p.audio.firstOrNull()?.id ?: clip?.id
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LabeledSlider("Sensitivity ${(sensitivity * 100).roundToInt()}%", sensitivity, 0f..1f) { sensitivity = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(1 to "Every beat", 2 to "Every 2nd", 4 to "Every 4th").forEach { (n, label) -> FilterChip(every == n, { every = n }, { Text(label) }) }
+            Spacer(Modifier.weight(1f))
+            Button({
+                ctx.runSlow("studio_add_marker", "projectId" to p.id, "beatsFrom" to source, "sensitivity" to sensitivity, "every" to every) { ctx.toast("${it.str("beats")} beats marked") }
+            }, enabled = source != null) { Text("Find beats") }
+        }
+    }
+}
+
+/** Subtitles: add at the playhead, edit or delete each, import a .srt file, and how they all look. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CaptionsSheet(p: VideoProject, playhead: Long, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    fun set(caps: List<Caption>) = ctx.run("studio_set_captions", "projectId" to p.id, "captions" to JsonArray(caps.map { c ->
+        kotlinx.serialization.json.buildJsonObject { put("startMs", JsonPrimitive(c.startMs)); put("endMs", JsonPrimitive(c.endMs)); put("text", JsonPrimitive(c.text)) }
+    }))
+    fun style(vararg a: Pair<String, Any?>) = ctx.run("studio_set_captions", "projectId" to p.id, *a)
+    val importSrt = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }
+            .onSuccess { text -> ctx.run("studio_set_captions", "projectId" to p.id, "srt" to text)?.let { ctx.toast("${it.str("captions")} captions imported") } }
+            .onFailure { ctx.toast("Could not read the file") }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Captions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton({ importSrt.launch(arrayOf("*/*")) }) { Text("Import .srt") }
+                FilledTonalButton({
+                    // 2 s from the playhead, cut short by the next caption
+                    val end = minOf(playhead + 2000, p.captions.firstOrNull { it.startMs > playhead }?.startMs ?: Long.MAX_VALUE, p.durationMs.coerceAtLeast(playhead + 500))
+                    set(p.captions + Caption(playhead, end, "Caption"))
+                }, enabled = p.captions.at(playhead) == null) { Text("Add") }
+            }
+            if (p.captions.isEmpty()) Text("No captions yet. Add one at the playhead or import a subtitle file.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            p.captions.forEachIndexed { i, c ->
+                var text by remember(c) { mutableStateOf(c.text) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${formatMs(c.startMs)}–${formatMs(c.endMs)}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp))
+                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true,
+                        trailingIcon = { if (text != c.text && text.isNotBlank()) IconButton({ set(p.captions.mapIndexed { j, o -> if (j == i) o.copy(text = text.trim()) else o }) }) { Icon(MuseIcons.Check, "Save") } })
+                    IconButton({ set(p.captions.filterIndexed { j, _ -> j != i }) }) { Icon(MuseIcons.Delete, "Delete caption") }
+                }
+            }
+            Text("Look", style = MaterialTheme.typography.titleSmall)
+            val st = p.captionStyle
+            FilterSlider("Size", st.fontSize, 0.02f..0.1f, "${(st.fontSize * 1000).roundToInt() / 10f}%") { style("fontSize" to it) }
+            FilterSlider("Position", st.y, 0.05f..0.95f, "${(st.y * 100).roundToInt()}%") { style("y" to it) }
+            ColorRow(st.color, { style("color" to it) })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Box behind", Modifier.weight(1f)); Switch(st.box != null, { on -> style(if (on) "box" to "#99000000" else "removeBox" to true) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Outline", Modifier.weight(1f)); Switch(st.outline != null, { on -> style(if (on) "outline" to "#FF000000" else "removeOutline" to true) })
+            }
+        }
     }
 }
 

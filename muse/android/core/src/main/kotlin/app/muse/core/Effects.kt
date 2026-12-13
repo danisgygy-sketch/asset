@@ -74,7 +74,15 @@ fun colorMatrix(adjust: Adjust?, fade: Float = 1f): FloatArray? {
         m[row * 5 + 4] = offset
     }
     m[18] = 1f
-    return m
+    val look = a.look ?: return m
+    // the look goes over the adjustment, mixed in by its amount (identity at 0)
+    val l = lookMatrix(look).copyOf(15).let { lm -> FloatArray(15) { k -> val id = if (k % 5 == k / 5) 1f else 0f; id + (lm[k] - id) * a.lookAmount } }
+    val out = m.copyOf()
+    for (r in 0..2) {
+        for (c in 0..3) out[r * 5 + c] = (0..2).sumOf { k -> (l[r * 5 + k] * m[k * 5 + c]).toDouble() }.toFloat() + if (c == 3) l[r * 5 + 3] else 0f
+        out[r * 5 + 4] = (0..2).sumOf { k -> (l[r * 5 + k] * m[k * 5 + 4]).toDouble() }.toFloat() + l[r * 5 + 4] * fade
+    }
+    return out
 }
 
 /** How bright clip [index] is [localMs] into it: dips to 0 at a fade joint (into this clip or into the next). */

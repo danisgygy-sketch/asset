@@ -315,6 +315,11 @@ class RendererTest {
         val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("c", v.id, 1000, 3000)), audio = listOf(AudioClip("a", m.id, 0, 0, 2000)))
         val items = composition(p, assets, r).sequences.flatMap { it.editedMediaItems }
         assertEquals(listOf(8_000_000L, 60_000_000L), items.map { it.durationUs })
+        // camera keys reach the export: a move, plus a light effect once a key dims or flashes
+        fun fx(c: VideoClip) = composition(p.copy(clips = listOf(c)), assets, r).sequences[0].editedMediaItems[0].effects.videoEffects.size
+        val plain = fx(p.clips[0])
+        assertEquals(plain + 1, fx(p.clips[0].copy(keys = listOf(Keyframe(0, scale = 1.2f)))))
+        assertEquals(plain + 2, fx(p.clips[0].copy(keys = listOf(Keyframe(0, flash = 1f), Keyframe(300)))))
     }
 
     @Test fun everyBundledFontLoadsFromTheAppsFiles() {
@@ -682,5 +687,31 @@ class RendererTest {
             val inked = (0 until 400 step 2).sumOf { x -> (0 until 120 step 2).count { y -> Color.red(b.getPixel(x, y)) < 245 } }
             assertTrue("${p.id} paints nothing", inked > 20)
         }
+    }
+
+    @Test fun captionsCurvedGradientTextLooksAndClipCamera() {
+        val red = solid("red", Color.RED, 100, 100)
+        val base = VideoProject("v", "V", 100, 100, "#FF000000", clips = listOf(VideoClip("c", red.id, 0, 2000, fit = "fill")))
+        // a white caption on a dark box near the bottom, only in its time
+        val cap = base.copy(captions = listOf(Caption(0, 1000, "HH")), captionStyle = CaptionStyle(fontSize = 0.12f, box = "#FF000000"))
+        fun count(b: Bitmap, f: (Int) -> Boolean) = (0 until b.width).sumOf { x -> (0 until b.height).count { y -> f(b.getPixel(x, y)) } }
+        assertTrue(count(r.bitmap(cap, 100, timeMs = 500)) { it == Color.WHITE } > 20)
+        assertEquals(0, count(r.bitmap(cap, 100, timeMs = 1500)) { it == Color.WHITE })
+        // camera keys: a flash whitens, a zoom out shows the black around the picture
+        val flash = base.copy(clips = listOf(base.clips[0].copy(keys = listOf(Keyframe(0, flash = 1f), Keyframe(1000)))))
+        assertEquals(0xFFFFFF, r.bitmap(flash, 100, timeMs = 0).rgb(50, 50)); assertEquals(0xFF0000, r.bitmap(flash, 100, timeMs = 1500).rgb(50, 50))
+        val zoom = base.copy(clips = listOf(base.clips[0].copy(keys = listOf(Keyframe(0, scale = 0.5f)))))
+        assertEquals(0x000000, r.bitmap(zoom, 100).rgb(5, 5)); assertEquals(0xFF0000, r.bitmap(zoom, 100).rgb(50, 50))
+        // a mono look on a red image gives grey; half strength keeps some red
+        val img = { a: Adjust -> r.bitmap(DesignProject("g", "G", 10, 10, "#FFFFFFFF", listOf(ImageLayer("i", "i", 0f, 0f, 10f, 10f, red.id, adjust = a))), 10).getPixel(5, 5) }
+        img(Adjust(look = "mono")).let { assertEquals(Color.red(it).toDouble(), Color.blue(it).toDouble(), 3.0) }
+        img(Adjust(look = "mono", lookAmount = 0.5f)).let { assertTrue(Color.red(it) > Color.blue(it) + 40) }
+        // curved text spreads up and down more than straight text; a gradient text has two colours
+        fun text(t: TextLayer) = r.bitmap(DesignProject("p", "P", 300, 200, "#FF000000", listOf(t)), 300)
+        val word = TextLayer("t", "t", 0f, 50f, 300f, 100f, "CURVED WORDS", fontSize = 40f, color = "#FFFFFFFF", align = "center")
+        fun inkRows(b: Bitmap) = (0 until 200).filter { y -> (0 until 300).any { x -> Color.green(b.getPixel(x, y)) > 128 } }.let { it.last() - it.first() }
+        assertTrue(inkRows(text(word.copy(arc = 180f))) > inkRows(text(word)) + 20)
+        val g = text(word.copy(color = "#FFFF0000", gradient = "#FF0000FF"))
+        assertTrue(count(g) { Color.red(it) > 180 && Color.blue(it) < 80 } > 10 && count(g) { Color.blue(it) > 180 && Color.red(it) < 80 } > 10)
     }
 }

@@ -168,17 +168,22 @@ for comics, and what CapCut / VN / Canva Pro offer for video and posters. What M
 | B11.4 | Webtoon reading preview | platform previews | ✅ Scroll the episode at phone width, as readers will |
 | B11.5 | Series and episodes | CSP story management | ✅ Drawings carry a series name and episode number; Home groups them |
 | B11.6 | Upload-ready webtoon export | platform limits (800 px wide, JPEG/PNG parts) | ✅ Slices as JPEG too |
-| B11.7 | Captions | CapCut / VN captions, SRT | A caption track with one style (font, size, colours, box, position); SRT import and export |
-| B11.8 | Animated titles | typewriter / word-by-word reveals | Text overlays reveal by letter or word |
-| B11.9 | Colour looks | filters and LUTs | 10 film looks (warm, cool, vintage, noir, teal & orange, ...) with strength, on clips and images, in preview and export |
-| B11.10 | Curved and gradient text | Canva curved text | Text on an arc, and gradient-filled text |
-| B11.11 | Print-ready poster | Canva PDF print | PDF export at the chosen dpi |
-| B11.12 | Export quality | resolution / fps / bitrate | Export at 720p, 1080p or 4K, with standard or high quality |
-| B11.13 | Freeze frame | CapCut freeze | Hold a clip's frame as a still for a chosen time |
-| B11.14 | One-tap text styles | Canva text effects | Neon, outline, shadow, retro, label and more as presets |
+| B11.7 | Captions | CapCut / VN captions, SRT | ✅ A caption track with one style (font, size, colours, box, position); SRT import and export |
+| B11.8 | Animated titles | typewriter / word-by-word reveals | ✅ Text overlays reveal by letter or word |
+| B11.9 | Colour looks | filters and LUTs | ✅ 10 film looks (warm, cool, vintage, noir, teal & orange, ...) with strength, on clips and images, in preview and export |
+| B11.10 | Curved and gradient text | Canva curved text | ✅ Text on an arc, and gradient-filled text |
+| B11.11 | Print-ready poster | Canva PDF print | ✅ PDF export at the chosen dpi |
+| B11.12 | Export quality | resolution / fps / bitrate | ✅ Export at 720p, 1080p or 4K, with standard or high quality |
+| B11.13 | Freeze frame | CapCut freeze | ✅ Hold a clip's frame as a still for a chosen time |
+| B11.14 | One-tap text styles | Canva text effects | ✅ Neon, outline, shadow, retro, label and more as presets |
+| B11.15 | Beat edits (JJ) | CapCut Beat / auto beat, AM beat markers | ✅ Deepens markers: "Find beats" marks a song's (or clip's) beats, every 1/2/4 |
+| B11.16 | Cut on the beat | CapCut split on beat, slideshow to beat | ✅ Deepens split and trim: split a clip at every marker; "end on beat" / "Fit to beats" for every clip |
+| B11.17 | Camera keyframes on clips | Alight Motion keyframes on any layer | ✅ Deepens keyframes: main-track clips take the same bézier keys (move, zoom, turn, dim, flash) |
+| B11.18 | Camera moves and beat hits | CapCut zoom/shake/flash effects | ✅ Deepens presets: zoom in/out, pan, spin in; pulse, shake and flash once or on every beat |
 
 ⏭ Left out, with reasons:
 - AI auto-captions and AI colouring: they need a speech or vision model on the phone or a server.
 - 3D, and multi-page print manga books (one canvas is one page; the series groups pages or episodes).
 - Reverse playback: Media3 cannot decode backwards cheaply.
 - .cube LUT import: the looks are built in. Import is a follow-up if people ask.
+- Optical-flow slow motion, stabilisation and velocity motion blur: GPU-heavy; the speed curves (montage, hero, bullet, flash in/out) cover velocity edits.

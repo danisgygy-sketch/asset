@@ -264,3 +264,21 @@ All new fields have defaults, so older files load unchanged (no format bump).
 
 - `Asset.pack` (default null): set on files the app ships (`stickers`, `comic`, `backgrounds`, `doodles`), copied into the Library by `AssetStore.seed`. Backups skip them.
 - Fonts in `BUNDLED_FONTS` load from app assets; brush textures `builtin:<name>` prefer the photographed tile in app assets. Sources and licences: `docs/assets.md`.
+
+## Video and poster finishing (Batch 11b)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `VideoProject.captions: [Caption{startMs, endMs, text}]`, sorted and never overlapping (at most 2000), all drawn in
+  `captionStyle: CaptionStyle{font, fontSize (share of height), color, bold, box?, outline?, y (share of height)}`. Burned
+  into the MP4; `projects_export format srt` writes them as SubRip. `studio_set_captions` takes a list or `.srt`/WebVTT text.
+- `Adjust.look` (warm, cool, vintage, noir, teal_orange, fade, vivid, mono, sunset, cinema) and `lookAmount` 0–1: a colour
+  matrix composed over brightness/contrast/saturation/hue, the same in preview and export.
+- `TextLayer.arc` (degrees, one line on an arc), `gradient` + `gradientAngle` (letters fade from `color`), `reveal`
+  (none, typewriter, words) + `revealMs` (video overlays appear letter by letter or word by word).
+- `Keyframe.flash` (0–1, mix toward white) and `VideoClip.keys`: camera keys on a main-track clip, `atMs` after the clip
+  starts, applied after its placement (export: a time-based matrix and colour effect on the clip; preview: the renderer).
+  The keyframe tools take `clipId` instead of `layerId`; splitting a clip splits its keys. At most 400 keys per target.
+- Beat markers: `studio_add_marker beatsFrom` marks onsets found in the waveform peaks (`detectBeats`) as markers named
+  "Beat", replacing earlier ones. Markers are capped at 1000.
+- `ExportJob.resolution` (short side 720/1080/2160) and `quality` (standard/high: bitrate w·h·fps·0.08/0.16, 1–80 Mbit/s).

@@ -5,7 +5,10 @@ import kotlin.math.max
 /** Easing presets; "bezier" uses the key's own [Keyframe.curve], "hold" jumps at the key. */
 val EASINGS = listOf("linear", "ease_in", "ease_out", "ease_in_out", "ease_in_cubic", "ease_out_cubic", "ease_in_out_cubic",
     "back_in", "back_out", "bounce", "elastic", "hold", "bezier")
-val ANIMATIONS = listOf("fade_in", "fade_out", "slide_up", "pop")
+/** Presets: entrances and exits, camera moves across the whole window, and short hits (see [HITS]). */
+val ANIMATIONS = listOf("fade_in", "fade_out", "slide_up", "pop", "spin_in", "zoom_in", "zoom_out", "pan_left", "pan_right", "pulse", "shake", "flash")
+/** Hits last durationMs from a moment (a beat): they can be stamped at every marker. */
+val HITS = setOf("pulse", "shake", "flash")
 
 /** [t] (0..1 of the way between two keys) shaped by [kind]; [curve] is x1, y1, x2, y2 of a CSS-style cubic Bézier. */
 fun ease(kind: String, t: Float, curve: List<Float>? = null): Float = when (kind) {
@@ -55,7 +58,8 @@ fun keyAt(keys: List<Keyframe>, ms: Long): Keyframe? {
     val i = keys.indexOfLast { it.atMs <= ms }
     val (a, b) = keys[i] to keys[i + 1]
     val t = ease(b.easing, (ms - a.atMs).toFloat() / (b.atMs - a.atMs), b.curve)
-    return Keyframe(ms, lerp(a.dx, b.dx, t), lerp(a.dy, b.dy, t), lerp(a.scale, b.scale, t), lerp(a.rotation, b.rotation, t), lerp(a.opacity, b.opacity, t))
+    return Keyframe(ms, lerp(a.dx, b.dx, t), lerp(a.dy, b.dy, t), lerp(a.scale, b.scale, t), lerp(a.rotation, b.rotation, t), lerp(a.opacity, b.opacity, t),
+        flash = lerp(a.flash, b.flash, t))
 }
 
 /** When overlay [id] is shown: its timing, or the whole video. */
@@ -71,16 +75,45 @@ fun VideoProject.animated(l: DesignLayer, ms: Long): DesignLayer {
     return if (n is TextLayer) n.copy(fontSize = n.fontSize * k.scale) else n
 }
 
-/** Keys for a preset over [durationMs], merged into [keys]: a preset's keys replace keys at the same time. */
-fun animationKeys(preset: String, keys: List<Keyframe>, windowMs: Long, durationMs: Long, canvasHeight: Int): List<Keyframe> {
+/**
+ * Keys for a preset, merged into [keys] (a preset's keys replace keys at the same time). Moves span the window; a hit
+ * starts at [at] and settles back to what the keys showed there, so hits stamped on beats stack on top of a zoom.
+ */
+fun animationKeys(preset: String, keys: List<Keyframe>, windowMs: Long, durationMs: Long, canvasHeight: Int, canvasWidth: Int = canvasHeight, at: Long = 0): List<Keyframe> {
     val d = durationMs.coerceAtMost(windowMs)
     val end = windowMs - 1
+    val pan = canvasWidth * 0.08f
     val add = when (preset) {
         "fade_in" -> listOf(Keyframe(0, opacity = 0f), Keyframe(d, easing = "ease_out"))
         "fade_out" -> listOf(Keyframe(end - d), Keyframe(end, opacity = 0f, easing = "ease_in"))
         "slide_up" -> listOf(Keyframe(0, dy = canvasHeight * 0.08f, opacity = 0f), Keyframe(d, easing = "ease_out"))
         "pop" -> listOf(Keyframe(0, scale = 0.6f, opacity = 0f), Keyframe(d * 7 / 10, scale = 1.08f, easing = "ease_out"), Keyframe(d, easing = "ease_in_out"))
+        "spin_in" -> listOf(Keyframe(0, scale = 0.3f, rotation = -180f, opacity = 0f), Keyframe(d, easing = "ease_out_cubic"))
+        "zoom_in" -> listOf(Keyframe(0), Keyframe(end, scale = 1.25f, easing = "ease_in_out"))
+        "zoom_out" -> listOf(Keyframe(0, scale = 1.25f), Keyframe(end, easing = "ease_in_out"))
+        "pan_left" -> listOf(Keyframe(0, dx = pan, scale = 1.2f), Keyframe(end, dx = -pan, scale = 1.2f, easing = "ease_in_out"))
+        "pan_right" -> listOf(Keyframe(0, dx = -pan, scale = 1.2f), Keyframe(end, dx = pan, scale = 1.2f, easing = "ease_in_out"))
+        in HITS -> {
+            val base = keyAt(keys, at) ?: Keyframe(at)
+            val e = (at + d).coerceAtMost(end)
+            fun k(t: Long, easing: String = "linear", f: (Keyframe) -> Keyframe = { it }) = f(base.copy(atMs = t, easing = easing, curve = null))
+            // the key just before holds the look until the beat, so the hit lands at once instead of ramping in
+            listOfNotNull(if (at > 0) k(at - 1) else null) + when (preset) {
+                "pulse" -> listOf(k(at) { it.copy(scale = it.scale * 1.18f) }, k(e, "ease_out_cubic"))
+                "flash" -> listOf(k(at) { it.copy(flash = 0.85f) }, k(e, "ease_out"))
+                else -> (0..5).map { j -> // shake: six jolts that die away
+                    val fade = 1 - j / 6f; val sx = if (j % 2 == 0) 1 else -1; val sy = if (j % 3 == 0) -1 else 1
+                    k(at + (e - at) * j / 6) { it.copy(dx = it.dx + sx * pan * 0.4f * fade, dy = it.dy + sy * pan * 0.25f * fade, rotation = it.rotation + sx * 2f * fade) }
+                } + k(e, "ease_out")
+            }
+        }
         else -> error(preset)
     }
     return (keys.filter { k -> add.none { it.atMs == k.atMs } } + add).sortedBy { it.atMs }
+}
+
+/** How the main track is moved and lit [ms] into the video: the clip at that moment's camera keys. */
+fun VideoProject.cameraAt(ms: Long): Keyframe? {
+    val i = clipIndexAt(ms).takeIf { it >= 0 } ?: return null
+    return keyAt(clips[i].keys, ms - clipStarts()[i])
 }

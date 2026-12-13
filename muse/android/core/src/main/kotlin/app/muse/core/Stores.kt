@@ -175,7 +175,12 @@ interface Platform {
     fun export(fileName: String, image: Image): String
 
     /** Queues encoding [project] to MP4 in the background (jobs run one at a time): a video, or a drawing's time-lapse. Progress via [videoExportStatus]. */
-    fun startVideoExport(project: Project, fileName: String): Unit = fail("Video export is not available on this platform.")
+    fun startVideoExport(project: Project, fileName: String, resolution: Int? = null, quality: String = "standard"): Unit = fail("Video export is not available on this platform.")
+
+    /** A still of video asset [assetId] at [ms] of its source. */
+    fun videoFrame(assetId: String, ms: Long): Pixels = fail("Reading video frames is not available on this platform.")
+    /** An audio or video asset's loudness, [PEAKS_PER_SECOND] values a second in 0..1; null when it has no sound. */
+    fun audioPeaks(assetId: String): FloatArray? = fail("Reading sound is not available on this platform.")
 
     fun videoExportStatus(): ExportStatus = ExportStatus("idle")
 
@@ -187,6 +192,9 @@ interface Platform {
 
     /** [p] as PNG bytes. */
     fun png(p: Pixels): ByteArray = fail("Saving pictures is not available on this platform.")
+
+    /** [project] as a one-page PDF, the page sized for [dpi] (text and shapes stay sharp vectors where the platform can). */
+    fun pdf(project: Project, dpi: Int): ByteArray = fail("PDF export is not available on this platform.")
 
     /** [p] as JPEG bytes on white (high quality). */
     fun jpeg(p: Pixels): ByteArray = fail("Saving pictures is not available on this platform.")

@@ -86,6 +86,33 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
 
     /** Overlays of [p] shown at [ms], bottom to top, as their keyframes place them. */
     fun overlaysAt(p: VideoProject, ms: Long) = p.layers.filter { l -> l.visible && p.timing[l.id].let { it == null || ms in it.startMs until it.endMs } }.map { p.animated(it, ms) }
+        .map { l -> if (l is TextLayer && l.reveal != "none") l.copy(text = revealed(l.text, l.reveal, l.revealMs, ms - (p.timing[l.id]?.startMs ?: 0))) else l }
+
+    /** The caption on screen at [ms], centred on [CaptionStyle.y], with its box or outline. */
+    fun drawCaption(c: Canvas, p: VideoProject, ms: Long) {
+        val cap = p.captions.at(ms) ?: return
+        val st = p.captionStyle
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = st.fontSize * p.height; color = colorToArgb(st.color)
+            typeface = Typeface.create(typeface(null, st.font), if (st.bold) Typeface.BOLD else Typeface.NORMAL)
+        }
+        val layout = StaticLayout.Builder.obtain(cap.text, 0, cap.text.length, paint, max(1, (p.width * 0.86f).roundToInt())).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        c.save()
+        c.translate(p.width * 0.07f, st.y * p.height - layout.height / 2f)
+        st.box?.let { b ->
+            val pad = paint.textSize * 0.3f
+            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorToArgb(b) }
+            for (i in 0 until layout.lineCount) if (layout.getLineMax(i) > 0f)
+                c.drawRoundRect(layout.getLineLeft(i) - pad, layout.getLineTop(i) - pad / 4, layout.getLineRight(i) + pad, layout.getLineBottom(i) + pad / 4, pad / 2, pad / 2, bp)
+        }
+        st.outline?.let { o ->
+            paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = paint.textSize * 0.16f; paint.color = colorToArgb(o)
+            layout.draw(c)
+            paint.style = Paint.Style.FILL; paint.color = colorToArgb(st.color)
+        }
+        layout.draw(c)
+        c.restore()
+    }
 
     /** Renders to a bitmap whose longest side is at most [maxSize]. [onlyLayer] renders one drawing layer on transparency; a video renders the frame at [timeMs]. */
     fun bitmap(p: Project, maxSize: Int, onlyLayer: String? = null, timeMs: Long = 0): Bitmap {
@@ -132,6 +159,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
                     drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0)), timeMs, matte)
                 }
                 drawDesign(c, shown.filter { it !is VideoLayer }, p.layers, timeMs, hidden = clipMattes(p))
+                drawCaption(c, p, timeMs)
             }
         }
     }
@@ -163,8 +191,12 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         c.translate(look.dx * w, look.dy * h)
         c.scale(look.scale, look.scale, w / 2, h / 2)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) }
+        val cam = keyAt(clip.keys, inClip)
+        if (cam != null && cam.opacity < 1f) c.saveLayerAlpha(null, (cam.opacity * 255).roundToInt())
         val place = { cv: Canvas ->
             cv.save()
+            // the camera keys move the placed picture, as the export's camera effect does after placement
+            if (cam != null) { cv.translate(w / 2 + cam.dx, h / 2 + cam.dy); cv.rotate(cam.rotation); cv.scale(cam.scale, cam.scale); cv.translate(-w / 2, -h / 2) }
             cv.translate(w / 2 + clip.x, h / 2 + clip.y); cv.rotate(clip.rotation); cv.scale(clip.scale, clip.scale); cv.translate(-w / 2, -h / 2)
             if (pic != null) cv.drawBitmap(pic, null, RectF(0f, 0f, w, h), paint) else drawFrame(cv, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), paint)
             cv.restore()
@@ -173,6 +205,8 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         if (matte != null) c.saveLayer(null, null)
         if (fx.isEmpty()) place(c) else withFx(c, RectF(0f, 0f, w, h), fx, timeMs, 0f, null, null, draw = place)
         if (matte != null) applyMatte(c, matte, clip.mask!!, RectF(0f, 0f, w, h), timeMs)
+        // shortcut: the flash whitens the whole frame here but only the clip's picture in the export; same unless the clip leaves bars
+        if (cam != null && cam.flash > 0f) c.drawColor(android.graphics.Color.argb((cam.flash * 255).roundToInt(), 255, 255, 255))
         c.restoreToCount(save)
         pic?.recycle()
     }
@@ -618,7 +652,9 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
     /** The overlays of [p] at [ms] (no video layers: the compositor draws those) on transparency, as the export lays them on. */
     fun overlayBitmap(p: VideoProject, ms: Long): Bitmap {
         val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
-        drawDesign(Canvas(bmp), overlaysAt(p, ms).filter { it !is VideoLayer }, p.layers, ms, hidden = clipMattes(p))
+        val c = Canvas(bmp)
+        drawDesign(c, overlaysAt(p, ms).filter { it !is VideoLayer }, p.layers, ms, hidden = clipMattes(p))
+        drawCaption(c, p, ms)
         return bmp
     }
 
@@ -672,6 +708,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             }
             is TextLayer -> {
                 c.translate(l.x, l.y)
+                if (l.arc != 0f) { drawArcText(c, l); return }
                 val layout = textLayout(l)
                 l.background?.let { bg ->
                     val pad = l.fontSize * 0.25f
@@ -835,6 +872,36 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         c.restore()
     }
 
+    private fun gradientShader(w: Float, h: Float, angle: Float, from: Int, to: Int): LinearGradient {
+        val a = Math.toRadians(angle.toDouble())
+        val (dx, dy) = (cos(a) * w / 2).toFloat() to (sin(a) * h / 2).toFloat()
+        return LinearGradient(w / 2 - dx, h / 2 - dy, w / 2 + dx, h / 2 + dy, from, to, Shader.TileMode.CLAMP)
+    }
+
+    /**
+     * Text bent along an arc of [TextLayer.arc] degrees, centred in its box: positive bulges up (a rainbow), negative
+     * sags. Shown as one line; outline and gradient apply.
+     */
+    private fun drawArcText(c: Canvas, l: TextLayer) {
+        val paint = textLayout(l).paint.let { TextPaint(it) }
+        val text = (if (l.caps) l.text.uppercase() else l.text).replace('\n', ' ')
+        val w = paint.measureText(text).coerceAtLeast(1f)
+        val sweep = l.arc.coerceIn(-359f, 359f)
+        val r = w / Math.toRadians(kotlin.math.abs(sweep).toDouble()).toFloat()
+        val up = sweep > 0
+        // the middle of the text sits at the box's horizontal centre, its baseline a font size down from the top (up) or near the bottom (down)
+        val (cx, cy) = l.width / 2 to if (up) l.fontSize + r else l.height - l.fontSize * 0.3f - r
+        val path = Path().apply {
+            val oval = RectF(cx - r, cy - r, cx + r, cy + r)
+            if (up) addArc(oval, -90f - sweep / 2, sweep) else addArc(oval, 90f - sweep / 2, sweep)
+        }
+        if (l.outlineWidth > 0) {
+            val o = TextPaint(paint).apply { shader = null; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeWidth = l.outlineWidth * 2; color = colorToArgb(l.outlineColor) }
+            c.drawTextOnPath(text, path, 0f, 0f, o)
+        }
+        c.drawTextOnPath(text, path, 0f, 0f, paint)
+    }
+
     fun textLayout(l: TextLayer): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = l.fontSize
@@ -846,6 +913,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             isUnderlineText = l.underline
             if (l.shadow) setShadowLayer(l.fontSize * 0.08f, 0f, l.fontSize * 0.04f, 0x99000000.toInt())
         }
+        l.gradient?.let { g -> paint.shader = gradientShader(l.width, l.height, l.gradientAngle, colorToArgb(l.color), colorToArgb(g)) }
         val align = when (l.align) { "center" -> Layout.Alignment.ALIGN_CENTER; "end" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
         val text = if (l.caps) l.text.uppercase() else l.text
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).setLineSpacing(0f, l.lineSpacing).build()
