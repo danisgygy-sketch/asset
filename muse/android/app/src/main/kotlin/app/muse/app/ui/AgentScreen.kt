@@ -39,6 +39,8 @@ fun AgentScreen(back: () -> Unit) {
     val connections by agent.connections.collectAsState()
     val error by agent.error.collectAsState()
     var enabled by remember { mutableStateOf(agent.enabled) }
+    // the switch is saved, but Android may have stopped the service since: opening this screen starts it again
+    LaunchedEffect(Unit) { if (agent.enabled && !agent.running.value) agent.setEnabled(true) }
     var readOnly by remember { mutableStateOf(agent.readOnly) }
     var token by remember { mutableIntStateOf(0) } // bumps when the token is rotated, so the commands re-read it
     fun copy(label: String, text: String, secret: Boolean) {
@@ -67,6 +69,7 @@ fun AgentScreen(back: () -> Unit) {
                                     error != null -> error!!
                                     running && connections > 0 -> "$connections connected · port ${agent.server.port}"
                                     running -> "Waiting · port ${agent.server.port}"
+                                    enabled -> "Starting… if this stays, turn it off and on"
                                     else -> "Off"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
