@@ -37,7 +37,8 @@ import kotlin.math.roundToInt
 val BUILTIN_FAMILIES = mapOf("condensed" to "sans-serif-condensed", "light" to "sans-serif-light", "medium" to "sans-serif-medium",
     "black" to "sans-serif-black", "cursive" to "cursive", "casual" to "casual", "smallcaps" to "sans-serif-smallcaps")
 
-class Renderer(private val assets: AssetStore) {
+/** [bundled] reads the app's own files (fonts, textures); without it those fall back to the system font and code-made textures. */
+class Renderer(private val assets: AssetStore, private val bundled: android.content.res.AssetManager? = null) {
 
     // a quarter of the app's memory: one 4096² picture alone is 64 MB, so a fixed 64 MB held only one
     private val images = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 4).toInt().coerceAtLeast(64 * 1024 * 1024)) {
@@ -802,7 +803,9 @@ class Renderer(private val assets: AssetStore) {
     /** The imported font [assetId] when it loads, else the built-in [font]. */
     fun typeface(assetId: String?, font: String): Typeface = assetId?.let { id ->
         synchronized(fonts) { fonts.getOrPut(id) { assets.get(id)?.let { runCatching { Typeface.createFromFile(assets.file(it)) }.getOrNull() } } }
-    } ?: when (font) {
+    } ?: if (font in BUNDLED_FONTS) synchronized(fonts) {
+        fonts.getOrPut("bundled:$font") { bundled?.let { runCatching { Typeface.createFromAsset(it, "fonts/$font.ttf") }.getOrNull() } } ?: Typeface.SANS_SERIF
+    } else when (font) {
         "serif" -> Typeface.SERIF
         "mono" -> Typeface.MONOSPACE
         "sans" -> Typeface.SANS_SERIF

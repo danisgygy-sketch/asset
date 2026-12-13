@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import androidx.test.core.app.ApplicationProvider
 import java.nio.file.Files
 
 /** Pixel checks of the real android.graphics renderer (Robolectric native graphics). */
@@ -21,7 +22,7 @@ import java.nio.file.Files
 @Config(sdk = [35])
 class RendererTest {
     private val assets = AssetStore(Files.createTempDirectory("assets").toFile())
-    private val r = Renderer(assets)
+    private val r = Renderer(assets, ApplicationProvider.getApplicationContext<android.content.Context>().assets)
 
     private fun Bitmap.rgb(x: Int, y: Int) = getPixel(x, y) and 0xFFFFFF
 
@@ -314,6 +315,13 @@ class RendererTest {
         val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("c", v.id, 1000, 3000)), audio = listOf(AudioClip("a", m.id, 0, 0, 2000)))
         val items = composition(p, assets, r).sequences.flatMap { it.editedMediaItems }
         assertEquals(listOf(8_000_000L, 60_000_000L), items.map { it.durationUs })
+    }
+
+    @Test fun everyBundledFontLoadsFromTheAppsFiles() {
+        fun width(font: String) = android.graphics.Paint().apply { typeface = r.typeface(null, font); textSize = 40f }.measureText("Muse comics 123")
+        val plain = width("sans")
+        BUNDLED_FONTS.forEach { assertTrue("$it should not fall back to the system font", width(it) != plain) }
+        assertEquals("Black Han Sans", fontName("black-han-sans"))
     }
 
     @Test fun balloonsDrawFillOutlineTailAndEveryShape() {

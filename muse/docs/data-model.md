@@ -118,7 +118,7 @@ When the format changes:
 
 Built-in brushes (`BrushCatalog.kt`, about 230) carry a `category` (Sketch, Ink, Marker, Paint, Watercolor, Airbrush, Dry media, Lettering, Texture, Nature, Effects, Deco, Blend; saved presets have none and list as "Mine"). Built-in palettes come from the bundled `palettes.json` (format in `docs/specs/palette-json.md`; `builtin:<category>/<palette>` ids, read-only, "Copy to Mine" to edit). `palettes.json` in app storage keeps the user's palettes ("My Palette", id `my-palette`, is always listed first), the colour history and the active id.
 
-**Asset sources and licences.** Every built-in brush, stamp, texture, pattern and palette is made by Muse itself: brushes are `BrushSpec` settings, the `builtin:*` materials are drawn in code (`Renderer.builtinMask`) and the palettes come from the project's own palette generator. No third-party brush packs, images or palette files are bundled, so there is no licence to carry. Add any outside asset here with its source and licence.
+**Asset sources and licences.** Every built-in brush, stamp, texture, pattern and palette is made by Muse itself: brushes are `BrushSpec` settings, the `builtin:*` materials are drawn in code (`Renderer.builtinMask`) and the palettes come from the project's own palette generator. Third-party files (fonts, textures, stickers) are listed with their source and licence in `docs/assets.md`.
 
 ## Video composition, speed and folders (Batch 2)
 

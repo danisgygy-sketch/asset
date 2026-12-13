@@ -67,6 +67,7 @@ import app.muse.core.Stroke as MuseStroke
 import app.muse.core.Balloon
 import app.muse.core.BALLOON_SHAPES
 import app.muse.core.FONTS
+import app.muse.core.fontName
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import app.muse.core.BrushSpec
 import app.muse.core.BrushPreset
@@ -333,7 +334,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 BarTool(MuseIcons.TextFields, "Style", children = listOf(
                     BarTool(MuseIcons.Bold, "Bold", active = balloon.bold) { updateBalloon("bold" to !balloon.bold) },
                     BarTool(MuseIcons.Italic, "Italic", active = balloon.italic) { updateBalloon("italic" to !balloon.italic) },
-                    BarTool(MuseIcons.TextFields, balloon.font.replaceFirstChar { it.uppercase() }, description = "Font") { updateBalloon("font" to FONTS.next(balloon.font)) },
+                    BarTool(MuseIcons.TextFields, fontName(balloon.font), description = "Font") { updateBalloon("font" to FONTS.next(balloon.font)) },
                 )),
                 BarTool(MuseIcons.Palette, "Colours", children = listOf(
                     BarTool(MuseIcons.TextFields, "Letters", swatch = Color(colorToArgb(balloon.color)), panel = { ColorRow(balloon.color, { updateBalloon("color" to it) }) }),

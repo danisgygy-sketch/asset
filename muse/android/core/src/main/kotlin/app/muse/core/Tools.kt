@@ -296,7 +296,14 @@ private fun Args.points(k: String = "points"): List<Float> {
 internal fun textHeight(text: String, fontSize: Float, lineSpacing: Float = 1f) = max(1, text.lines().size) * fontSize * 1.3f * lineSpacing
 
 /** Built-in typefaces; an imported font (fontAsset) replaces them. */
-val FONTS = listOf("sans", "serif", "mono", "condensed", "light", "medium", "black", "cursive", "casual", "smallcaps")
+/** Fonts shipped with the app: files at app assets fonts/<id>.ttf, licences in docs/assets.md. Comic lettering first, then display, then Korean. */
+val BUNDLED_FONTS = listOf("bangers", "comic-neue", "patrick-hand", "permanent-marker", "luckiest-guy", "gochi-hand", "caveat", "bubblegum",
+    "architects-daughter", "bebas-neue", "anton", "oswald", "montserrat", "poppins", "playfair", "lobster", "pacifico", "dancing-script",
+    "righteous", "bungee", "abril-fatface", "creepster", "press-start", "special-elite", "lora", "archivo-black", "fredoka", "do-hyeon", "black-han-sans", "jua", "nanum-pen")
+val FONTS = listOf("sans", "serif", "mono", "condensed", "light", "medium", "black", "cursive", "casual", "smallcaps") + BUNDLED_FONTS
+
+/** A font id as people read it: "bebas-neue" → "Bebas Neue". */
+fun fontName(id: String) = id.split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 private val TEXT_KEYS = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow", "italic", "underline", "caps", "letterSpacing",
     "outlineColor", "outlineWidth", "background", "removeBackground", "backgroundRadius", "fontAsset", "removeFontAsset")
 private val textStyle = arrayOf(

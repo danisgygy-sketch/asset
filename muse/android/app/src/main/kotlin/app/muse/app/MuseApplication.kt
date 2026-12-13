@@ -35,7 +35,7 @@ class MuseApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val assets = AssetStore(File(filesDir, "assets"))
-        renderer = Renderer(assets)
+        renderer = Renderer(assets, applicationContext.assets)
         exporter = VideoExporter(this, assets, renderer) { id -> muse.project(id) }
         waveforms = Waveforms(assets)
         palettes = PaletteLibrary(File(filesDir, "palettes.json"))

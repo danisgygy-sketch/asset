@@ -388,7 +388,7 @@ internal fun FontSheet(t: TextLayer, onDismiss: () -> Unit, onPick: (String?, St
             }
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(fonts, key = { it.id }) { a -> FontRow(a.name, app.renderer.typeface(a.id, "sans"), t.fontAsset == a.id) { onPick(a.id, t.font) } }
-                items(FONTS) { f -> FontRow(f.replaceFirstChar { it.uppercase() }, app.renderer.typeface(null, f), t.fontAsset == null && t.font == f) { onPick(null, f) } }
+                items(FONTS) { f -> FontRow(fontName(f), app.renderer.typeface(null, f), t.fontAsset == null && t.font == f) { onPick(null, f) } }
             }
             if (fonts.isEmpty()) Text("Imported fonts stay with your projects and backups.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
