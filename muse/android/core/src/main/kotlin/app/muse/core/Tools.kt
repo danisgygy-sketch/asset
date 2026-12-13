@@ -177,6 +177,9 @@ private val specProps = arrayOf(
     "flow" to sNum("Paint per stamp, 0..1; low builds up softly.", 0.01, 1), "scatter" to sNum("Random offset per stamp, as a fraction of size.", 0, 5),
     "sizeJitter" to sNum("Random size change per stamp, 0..1.", 0, 1), "angleJitter" to sNum("Random turn per stamp, degrees.", 0, 360),
     "texture" to sStr("Texture or pattern material id masking the paint (materials_list)."), "textureScale" to sNum("Texture scale.", 0.1, 10),
+    "taperOpacity" to sBool("The taper fades the paint as well as thinning it."),
+    "hueJitter" to sNum("Random hue change per stamp, 0..1 (1 = up to ±60°).", 0, 1),
+    "satJitter" to sNum("Random saturation change per stamp, 0..1.", 0, 1), "valueJitter" to sNum("Random brightness change per stamp, 0..1.", 0, 1),
 )
 private val SPEC_KEYS = specProps.map { it.first }
 
@@ -193,6 +196,9 @@ private fun Muse.Ctx.spec(a: Args, base: BrushSpec?): BrushSpec? {
         flow = a.opt("flow") { float(it, 0.01f, 1f) } ?: b.flow, scatter = a.opt("scatter") { float(it, 0f, 5f) } ?: b.scatter,
         sizeJitter = a.opt("sizeJitter") { float(it, 0f, 1f) } ?: b.sizeJitter, angleJitter = a.opt("angleJitter") { float(it, 0f, 360f) } ?: b.angleJitter,
         texture = a.opt("texture") { str(it, 80).ifEmpty { null } } ?: b.texture, textureScale = a.opt("textureScale") { float(it, 0.1f, 10f) } ?: b.textureScale,
+        taperOpacity = a.opt("taperOpacity") { bool(it) } ?: b.taperOpacity,
+        hueJitter = a.opt("hueJitter") { float(it, 0f, 1f) } ?: b.hueJitter, satJitter = a.opt("satJitter") { float(it, 0f, 1f) } ?: b.satJitter,
+        valueJitter = a.opt("valueJitter") { float(it, 0f, 1f) } ?: b.valueJitter,
     ).also { muse.checkSpec(it) }
 }
 
@@ -1648,17 +1654,20 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_set_mask", p, after)
         buildJsonObject { put("masked", m != null); m?.let { put("shape", it.shape) } }
     },
-    Tool("studio_set_appearance", "Dress a text, shape or image layer: an outline around what it shows (letters, a cut-out's edge), a drop shadow, an outer glow, and a border frame around its box with rounded corners (which round the layer too, e.g. a photo). Sizes in px, 0 = off. Give only what changes; remove=true clears it all.", false,
+    Tool("studio_set_appearance", "Dress a text, shape or image layer, or a drawing layer (outline, shadow and glow around its paint): an outline around what it shows (letters, a cut-out's edge), a drop shadow, an outer glow, and a border frame around its box with rounded corners (which round the layer too, e.g. a photo). Sizes in px, 0 = off. Give only what changes; remove=true clears it all.", false,
         objectSchema(projectId, layerId, "outlineColor" to sColor("Outline colour."), "outlineWidth" to sNum("Outline width, px.", 0, 200),
             "shadowColor" to sColor("Shadow colour (its alpha is the shadow's strength)."), "shadowBlur" to sNum("Shadow softness, px.", 0, 200),
             "shadowX" to sNum("Shadow offset right, px.", -500, 500), "shadowY" to sNum("Shadow offset down, px.", -500, 500),
             "glowColor" to sColor("Glow colour."), "glowSize" to sNum("Glow spread, px.", 0, 200),
             "borderColor" to sColor("Border colour."), "borderWidth" to sNum("Border width, px.", 0, 200), "cornerRadius" to sNum("Rounded corners of the box, px.", 0, Limits.MAX_COORD),
             "remove" to sBool("Clear the appearance."), required = listOf("projectId", "layerId"))) { a ->
-        val p = layered(a)
-        val l = p.layer(a.str("layerId"))
+        val d = anyProject(a) as? DrawingProject
+        val p = if (d == null) layered(a) else null
+        val l = p?.layer(a.str("layerId"))
         if (l is VideoLayer) fail("Appearance works on text, shape and image layers.")
-        val b = l.appearance ?: Appearance()
+        val dl = d?.layer(a.str("layerId"))
+        if (dl != null && listOf("borderColor", "borderWidth", "cornerRadius").any { a.has(it) }) fail("A drawing layer has no box: border and corners are for design layers.")
+        val b = (l?.appearance ?: dl?.appearance) ?: Appearance()
         val n = if (a.opt("remove") { bool(it) } == true) null else b.copy(
             outlineColor = a.opt("outlineColor") { color(it) } ?: b.outlineColor, outlineWidth = a.opt("outlineWidth") { float(it, 0f, 200f) } ?: b.outlineWidth,
             shadowColor = a.opt("shadowColor") { color(it) } ?: b.shadowColor, shadowBlur = a.opt("shadowBlur") { float(it, 0f, 200f) } ?: b.shadowBlur,
@@ -1667,8 +1676,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             borderColor = a.opt("borderColor") { color(it) } ?: b.borderColor, borderWidth = a.opt("borderWidth") { float(it, 0f, 200f) } ?: b.borderWidth,
             cornerRadius = a.opt("cornerRadius") { float(it, 0f, Limits.MAX_COORD) } ?: b.cornerRadius,
         ).takeIf { it != Appearance() }
-        muse.commit(this, "studio_set_appearance", p, p.withLayer(l.withCommon(appearance = n)))
-        buildJsonObject { put("layerId", l.id); put("styled", n != null) }
+        if (d != null) muse.commit(this, "studio_set_appearance", d, d.withLayer(dl!!.copy(appearance = n)))
+        else muse.commit(this, "studio_set_appearance", p, p!!.withLayer(l!!.withCommon(appearance = n)))
+        buildJsonObject { put("layerId", a.str("layerId")); put("styled", n != null) }
     },
     Tool("studio_resize_canvas", "Resize a design's or video's canvas (artboard) to a preset or a size. mode scale (default) fits the content into the new size, scaled together and centred; keep leaves sizes alone and keeps the content centred. A named preset also brings its bleed and safe-area guides.", false,
         objectSchema(projectId, *presetOrSize.filter { it.first != "background" }.toTypedArray(), "mode" to sEnum("scale (default) or keep.", "scale", "keep"), required = listOf("projectId"))) { a ->
@@ -1724,26 +1734,33 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_set_key", p, after)
         buildJsonObject { put("keyed", k != null) }
     },
-    Tool("studio_set_effects", "Set the effect stack of a video clip (clipId) or a layer (layerId, design or video project): blur, glow, sharpen, glitch, vignette, applied top to bottom. The list replaces the stack, so its order is the order they apply; [] removes all.", false,
+    Tool("studio_set_effects", "Set the effect stack of a video clip (clipId: blur, glow, sharpen, glitch, vignette) or a layer (layerId, in a drawing, design or video project: those plus noise, pixelate, posterize, invert, chromatic, motion_blur), applied top to bottom. The list replaces the stack, so its order is the order they apply; [] removes all.", false,
         objectSchema(projectId, "clipId" to sStr("Main-track clip id (video projects)."), "layerId" to sStr("Layer id."),
             "effects" to buildJsonObject {
                 put("type", "array"); put("description", "Up to $MAX_FX effects in order.")
                 putJsonObject("items") {
                     put("type", "object")
-                    putJsonObject("properties") { put("type", sEnum("Effect.", *FX_TYPES.toTypedArray())); put("amount", sNum("Strength 0-1, default 0.5.", 0, 1)); put("enabled", sBool("Off keeps it in the stack without applying it.")) }
+                    putJsonObject("properties") { put("type", sEnum("Effect (clips take only the first five).", *LAYER_FX.toTypedArray())); put("amount", sNum("Strength 0-1, default 0.5.", 0, 1)); put("enabled", sBool("Off keeps it in the stack without applying it.")) }
                     putJsonArray("required") { add("type") }
                 }
             }, required = listOf("projectId", "effects"))) { a ->
-        val p = layered(a)
         if (a.has("clipId") == a.has("layerId")) fail("Give either 'clipId' or 'layerId'.")
+        // video clips are drawn by the export's GL shaders, which know only the first five
+        val allowed = if (a.has("clipId")) FX_TYPES else LAYER_FX
         val fx = a.array("effects").mapIndexed { i, e ->
             val o = e as? JsonObject ?: fail("effects[$i] must be an object.")
-            val type = (o["type"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in FX_TYPES } ?: fail("effects[$i].type must be one of ${FX_TYPES.joinToString()}.")
+            val type = (o["type"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in allowed } ?: fail("effects[$i].type must be one of ${allowed.joinToString()}.")
             val amount = o["amount"]?.let { (it as? JsonPrimitive)?.floatOrNull?.takeIf { v -> v in 0f..1f } ?: fail("effects[$i].amount must be 0-1.") } ?: 0.5f
             val on = o["enabled"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: fail("effects[$i].enabled must be true or false.") } ?: true
             Fx(type, amount, on)
         }
         if (fx.size > MAX_FX) fail("At most $MAX_FX effects.")
+        (anyProject(a) as? DrawingProject)?.let { d ->
+            val l = d.layer(a.str("layerId"))
+            muse.commit(this, "studio_set_effects", d, d.withLayer(l.copy(effects = fx)))
+            return@Tool buildJsonObject { put("effects", fx.size) }
+        }
+        val p = layered(a)
         val after: LayeredProject = a.opt("clipId") { id ->
             val v = p as? VideoProject ?: fail("'clipId' is for video projects.")
             val c = v.clip(str(id)) ?: fail("No video clip '${str(id)}'.")

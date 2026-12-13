@@ -5,6 +5,7 @@ import android.graphics.BlendMode
 import android.graphics.BlurMaskFilter
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
@@ -263,7 +264,9 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             }
         }
         val look = filter(colorMatrix(l.adjust))
-        if (l.strokes.none { it.brush == "fill" || it.brush in PIXEL_BRUSHES } && l.blur <= 0f && look == null && l.tone == null) { content(c); l.strokes.forEach { drawStroke(c, it, w, h) }; return }
+        val fx = l.effects.active()
+        val style = l.appearance?.takeIf { it.pixels }
+        if (l.strokes.none { it.brush == "fill" || it.brush in PIXEL_BRUSHES } && l.blur <= 0f && look == null && l.tone == null && fx.isEmpty() && style == null) { content(c); l.strokes.forEach { drawStroke(c, it, w, h) }; return }
         // fills read the pixels painted so far and filters work on pixels, so such a layer is painted on a bitmap of its own
         val s = minOf(1f, FILL_MAX / maxOf(w, h).toFloat())
         val bmp = Bitmap.createBitmap(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()), Bitmap.Config.ARGB_8888)
@@ -286,10 +289,13 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             if (st.alphaLock) locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
-        if (l.blur > 0f || l.tone != null) {
+        if (l.blur > 0f || l.tone != null || fx.isNotEmpty() || style != null) {
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             if (l.blur > 0f) blur(px, bmp.width, bmp.height, (l.blur * s).roundToInt())
             l.tone?.apply(px)
+            fx.forEach { applyFx(px, bmp.width, bmp.height, it) }
+            // outline, glow and shadow go round the finished paint, last
+            style?.let { applyAppearance(px, bmp.width, bmp.height, it, s) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
         c.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = look })
@@ -434,7 +440,9 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             val scatterAngle = rnd.nextFloat() * 2 * Math.PI.toFloat()
             val spread = b.scatter * s.size * rnd.nextFloat()
             val dir = if (b.followStroke && n > 1) Math.toDegrees(kotlin.math.atan2((pts[k * 3 + 1] - y0).toDouble(), (pts[k * 3] - x0).toDouble())).toFloat() else 0f
-            paint.alpha = (255 * b.flow * (1 - b.pressureOpacity * (1 - pressure))).roundToInt().coerceIn(0, 255)
+            paint.alpha = (255 * b.flow * (1 - b.pressureOpacity * (1 - pressure)) * (if (b.taperOpacity) taper.coerceIn(0f, 1f) else 1f)).roundToInt().coerceIn(0, 255)
+            // drawn only when asked, so brushes without it keep their exact random sequence (and look)
+            if (b.hueJitter > 0f || b.satJitter > 0f || b.valueJitter > 0f) paint.colorFilter = android.graphics.PorterDuffColorFilter(jittered(argb, b, rnd), PorterDuff.Mode.SRC_IN)
             val half = maxOf(0.25f, size / 2)
             c.save()
             c.translate(x + cos(scatterAngle) * spread, y + sin(scatterAngle) * spread)
@@ -878,7 +886,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         if (i == g0) base = l
 
         val old = activeLayer
-        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.mask?.enabled != true && old.mask == l.mask &&
+        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.effects.active().isEmpty() && l.appearance == null && l.mask?.enabled != true && old.mask == l.mask &&
             l.balloons.isEmpty() && old.balloons.isEmpty() && // balloons sit above the paint: a new stroke under them redraws the layer
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || (it.brush in PIXEL_BRUSHES && it.within != null) }
         if (appended) {
@@ -1038,11 +1046,21 @@ internal fun builtinMask(id: String): Bitmap? {
 
 private fun layerPaint(l: DrawingLayer) = Paint().apply { alpha = (l.opacity * 255).roundToInt(); if (l.blend != "normal") blend(l.blend) }
 
+/** [argb] (alpha forced opaque) with its hue, saturation and brightness moved at random by [b]'s colour jitter. */
+private fun jittered(argb: Int, b: BrushSpec, rnd: kotlin.random.Random): Int {
+    val hsv = FloatArray(3).also { Color.colorToHSV(argb, it) }
+    hsv[0] = (hsv[0] + (rnd.nextFloat() - 0.5f) * 120f * b.hueJitter + 360f) % 360f
+    hsv[1] = (hsv[1] + (rnd.nextFloat() - 0.5f) * b.satJitter).coerceIn(0f, 1f)
+    hsv[2] = (hsv[2] + (rnd.nextFloat() - 0.5f) * b.valueJitter).coerceIn(0f, 1f)
+    return Color.HSVToColor(hsv)
+}
+
 /** PorterDuff's MULTIPLY clears wherever the layer is transparent, so API 29+ uses the true blend modes. */
 private fun Paint.blend(name: String) {
-    if (Build.VERSION.SDK_INT >= 29) blendMode = mapOf("multiply" to BlendMode.MULTIPLY, "screen" to BlendMode.SCREEN, "overlay" to BlendMode.OVERLAY).getValue(name)
-    // shortcut: Android 8–9 draws multiply as darken (close, not exact); drop when minSdk reaches 29
-    else xfermode = PorterDuffXfermode(mapOf("multiply" to PorterDuff.Mode.DARKEN, "screen" to PorterDuff.Mode.SCREEN, "overlay" to PorterDuff.Mode.OVERLAY).getValue(name))
+    if (Build.VERSION.SDK_INT >= 29) blendMode = if (name == "add") BlendMode.PLUS else BlendMode.valueOf(name.uppercase())
+    // shortcut: Android 8–9 has only the PorterDuff modes: multiply draws as darken, the rest without PorterDuff fall back to normal; drop when minSdk reaches 29
+    else mapOf("multiply" to PorterDuff.Mode.DARKEN, "darken" to PorterDuff.Mode.DARKEN, "lighten" to PorterDuff.Mode.LIGHTEN, "screen" to PorterDuff.Mode.SCREEN,
+        "overlay" to PorterDuff.Mode.OVERLAY, "add" to PorterDuff.Mode.ADD)[name]?.let { xfermode = PorterDuffXfermode(it) }
 }
 
 /** [m] from [colorMatrix] as a paint filter; Android's matrix takes offsets in 0..255. */

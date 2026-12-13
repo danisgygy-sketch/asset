@@ -71,20 +71,25 @@ private fun DrawScope.drawShape(l: ShapeLayer, c: Color) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AppearanceSheet(projectId: String, l: DesignLayer, onDismiss: () -> Unit) {
+internal fun AppearanceSheet(projectId: String, l: DesignLayer, onDismiss: () -> Unit) = AppearanceSheet(projectId, l.id, l.appearance, l.width, l.height, true, onDismiss)
+
+/** The same for a drawing layer ([box] false): no border or corners, since its paint has no box. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppearanceSheet(projectId: String, layerId: String, appearance: Appearance?, width: Float, height: Float, box: Boolean, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val a = l.appearance ?: Appearance()
-    fun set(vararg x: Pair<String, Any?>) = ctx.run("studio_set_appearance", "projectId" to projectId, "layerId" to l.id, *x)
+    val a = appearance ?: Appearance()
+    fun set(vararg x: Pair<String, Any?>) = ctx.run("studio_set_appearance", "projectId" to projectId, "layerId" to layerId, *x)
     var tab by remember { mutableStateOf("outline") }
-    val big = maxOf(l.width, l.height)
+    val big = maxOf(width, height)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Style", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton({ set("remove" to true) }, enabled = l.appearance != null) { Text("Clear all") }
+                TextButton({ set("remove" to true) }, enabled = appearance != null) { Text("Clear all") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("outline" to "Outline", "shadow" to "Shadow", "glow" to "Glow", "border" to "Border & corners").forEach { (k, n) -> FilterChip(tab == k, { tab = k }, { Text(n) }) }
+                listOfNotNull("outline" to "Outline", "shadow" to "Shadow", "glow" to "Glow", ("border" to "Border & corners").takeIf { box }).forEach { (k, n) -> FilterChip(tab == k, { tab = k }, { Text(n) }) }
             }
             // presets first: one tap gives a usable look, the sliders fine-tune it
             when (tab) {
@@ -109,7 +114,7 @@ internal fun AppearanceSheet(projectId: String, l: DesignLayer, onDismiss: () ->
                 }
                 else -> {
                     FilterSlider("Border", a.borderWidth, 0f..60f, "${a.borderWidth.roundToInt()} px") { set("borderWidth" to it) }
-                    FilterSlider("Corners", a.cornerRadius, 0f..minOf(l.width, l.height) / 2, "${a.cornerRadius.roundToInt()} px") { set("cornerRadius" to it) }
+                    FilterSlider("Corners", a.cornerRadius, 0f..minOf(width, height) / 2, "${a.cornerRadius.roundToInt()} px") { set("cornerRadius" to it) }
                     ColorRow(a.borderColor, { set("borderColor" to it, "borderWidth" to (a.borderWidth.takeIf { w -> w > 0f } ?: 8f)) })
                 }
             }

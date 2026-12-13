@@ -104,3 +104,45 @@ Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts'
 - Still open: a selection is not shown as marching ants (a tint instead); move and transform work on the cut-out layer, not
   on the selection in place; selections made on very large drawings are at most 2048 px on their longest side.
 
+
+## B10: deeper Drawing Studio (target: three steps below Ibis Paint / Clip Studio)
+
+Goal (the user's words): the studio must be able to produce professional pictures. So each item is judged by whether a working illustrator would miss it, and the output must leave the app intact (layers, print resolution).
+
+Research (December 2026):
+- Ibis Paint: official lecture index (ibispaint.com/lecture). About 80 filters in 9 groups, 27 blend modes, rulers (straight, circle, ellipse, radial, mirror, kaleidoscope, array), Liquify pen, vector layers, adjustment layers.
+- Clip Studio: official function list (clipstudio.net/en/functional_list). 28 blend modes, correction and gradient-map layers, colour jitter and dual brush, liquify and mesh, special rulers (parallel, radial, concentric), focus and speed lines, plus 3D.
+
+"Three steps below" means:
+- **Keep:** the core of what an illustrator touches every day: blending, layer effects, a richer brush engine, liquify, more rulers, and comic line tools.
+- **Leave out:** 3D, AI colouring, mesh/puppet warp, realistic paint mixing, the 80-filter catalogue and .abr import.
+
+What Muse had before B10:
+- **Brushes:** 4 brush engines plus a stamped brush (tip, spacing, angle, roundness, taper, pressure, flow, scatter, jitter, texture), smudge and mixer.
+- **Fills:** reference fill, gap close, lasso fill, linear and radial gradient.
+- **Layers:**
+  - masks, clipping, alpha lock, folders, vector layers
+  - 4 blend modes
+  - brightness, contrast, saturation and hue
+  - blur
+  - curves, levels and gradient map
+- **Aids:** rulers (straight, circle, perspective), symmetry and kaleidoscope.
+- **Comics:** balloons and webtoon export.
+
+| # | Item | Ibis | CSP | Muse after B10 |
+|---|---|---|---|---|
+| B10.1 | Blend modes | 27 | 28 | 4 → 17: + darken, lighten, colour dodge/burn, add, soft/hard light, difference, exclusion, hue, saturation, colour, luminosity. Drawing and design layers. |
+| B10.2 | Layer effects (non-destructive) | filters + adjustment layers | correction layers + filters | Effect stack per drawing layer: blur, glow, sharpen, noise, pixelate, posterize, invert, chromatic aberration, motion blur, outline, drop shadow |
+| B10.3 | Brush engine | start/end opacity, angle | colour jitter, dual brush | + hue, saturation and brightness jitter per stamp; taper fades opacity as well as size; new presets that use them |
+| B10.4 | Liquify | Liquify pen | Liquify tool | Liquify brush: push, pinch, bloat, twirl |
+| B10.5 | Rulers | radial, ellipse, array | parallel, radial, concentric | + radial (focus), parallel and concentric rulers |
+| B10.6 | Focus / speed lines | Radial Line, Speed Line filters | Focus lines, Speed lines tools | A tool that draws them as editable strokes (centre, count, length, jitter) |
+| B10.7 | Professional output | PSD export, print sizes | PSD export, resolution (dpi) | Layered PSD export (each layer with its name, opacity, blend and visibility), dpi saved in PNG/JPEG, print presets (A4/A3/poster at 300 dpi) |
+
+⏭ Left out, with reasons:
+- 3D figures (CSP's whole 3D stack).
+- Mesh and puppet warp.
+- Realistic colour mixing.
+- AI colourise and background removal.
+- Photoshop .abr and .grd import (proprietary formats).
+- The long tail of style filters (bevel, emboss, stained glass, QR code...).

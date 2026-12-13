@@ -298,4 +298,18 @@ private val surfaces = listOf(
     p("Texture", "sponge-mottled", "Mottled sponge", 50f, 0.7f, spec = BrushSpec("soft", 0.08f, scatter = 0.2f, pressureSize = 0.3f, texture = "builtin:mottled")),
 )
 
-val BUILTIN_PRESETS: List<BrushPreset> = sketch + ink + marker + paint + watercolor + airbrush + dry + lettering + texture + nature + effects + deco + blend + surfaces
+// B10: brushes that need the colour jitter and fading taper of the engine
+private val lively = listOf(
+    p("Ink", "ink-fading", "Fading ink", 8f, spec = BrushSpec(spacing = 0.03f, taperStart = 0.15f, taperEnd = 0.35f, taperOpacity = true)),
+    p("Paint", "paint-variegated", "Variegated paint", 30f, 0.8f, spec = BrushSpec("builtin:bristle", 0.08f, followStroke = true, hueJitter = 0.15f, valueJitter = 0.25f, texture = CANVAS)),
+    p("Watercolor", "wc-variegated", "Variegated wash", 60f, 0.5f, spec = BrushSpec("builtin:blot", 0.08f, angleJitter = 180f, flow = 0.2f, hueJitter = 0.25f, satJitter = 0.3f, texture = PAPER, textureScale = 1.6f)),
+    p("Nature", "foliage-jitter", "Leafy foliage", 36f, spec = BrushSpec("builtin:leaf", 0.5f, angleJitter = 180f, scatter = 0.6f, sizeJitter = 0.5f, hueJitter = 0.3f, valueJitter = 0.4f)),
+    p("Nature", "grass-jitter", "Meadow grass", 40f, spec = BrushSpec("builtin:grass", 0.4f, angleJitter = 20f, scatter = 0.3f, sizeJitter = 0.4f, hueJitter = 0.2f, valueJitter = 0.35f)),
+    p("Nature", "flowers-jitter", "Wild flowers", 30f, spec = BrushSpec("builtin:flower", 1.2f, angleJitter = 180f, scatter = 0.8f, sizeJitter = 0.5f, hueJitter = 1f, satJitter = 0.2f)),
+    p("Texture", "fur-jitter", "Shaded fur", 18f, spec = BrushSpec("builtin:hatch", 0.15f, followStroke = true, sizeJitter = 0.3f, angleJitter = 15f, valueJitter = 0.35f, hueJitter = 0.05f, taperEnd = 0.3f, taperOpacity = true)),
+    p("Texture", "skin-speckle", "Skin speckle", 40f, 0.4f, spec = BrushSpec("builtin:splatter", 0.6f, scatter = 0.8f, sizeJitter = 0.7f, angleJitter = 180f, satJitter = 0.3f, valueJitter = 0.3f)),
+    p("Effects", "confetti-jitter", "Rainbow confetti", 24f, spec = BrushSpec("square", 1.5f, angleJitter = 180f, scatter = 1.5f, sizeJitter = 0.5f, roundness = 0.5f, hueJitter = 1f)),
+    p("Effects", "sparkle-jitter", "Rainbow sparkle", 26f, spec = BrushSpec("builtin:sparkle", 1.3f, angleJitter = 45f, scatter = 1f, sizeJitter = 0.6f, hueJitter = 1f, satJitter = 0.3f)),
+)
+
+val BUILTIN_PRESETS: List<BrushPreset> = sketch + ink + marker + paint + watercolor + airbrush + dry + lettering + texture + nature + effects + deco + blend + surfaces + lively

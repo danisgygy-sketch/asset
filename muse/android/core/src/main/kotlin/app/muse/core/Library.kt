@@ -160,4 +160,5 @@ fun BrushSpec.clamped() = copy(
     taperStart = taperStart.coerceIn(0f, 1f), taperEnd = taperEnd.coerceIn(0f, 1f), pressureSize = pressureSize.coerceIn(0f, 1f),
     pressureOpacity = pressureOpacity.coerceIn(0f, 1f), flow = flow.coerceIn(0.01f, 1f), scatter = scatter.coerceIn(0f, 5f),
     sizeJitter = sizeJitter.coerceIn(0f, 1f), angleJitter = angleJitter.coerceIn(0f, 360f), textureScale = textureScale.coerceIn(0.1f, 10f),
+    hueJitter = hueJitter.coerceIn(0f, 1f), satJitter = satJitter.coerceIn(0f, 1f), valueJitter = valueJitter.coerceIn(0f, 1f),
 )

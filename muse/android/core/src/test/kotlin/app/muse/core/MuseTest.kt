@@ -455,6 +455,8 @@ class MuseTest {
         assertTrue(doc().layers[1].strokes.map { it.id }.none { it in doc().layers[0].strokes.map { s -> s.id } })
         m.ok("drawing_update_layer", "projectId" to id, "layerId" to copy, "blend" to "multiply", "clip" to true)
         assertEquals("multiply" to true, doc().layers[1].let { it.blend to it.clip })
+        m.ok("drawing_update_layer", "projectId" to id, "layerId" to copy, "blend" to "color_dodge")
+        assertTrue(m.err("drawing_update_layer", "projectId" to id, "layerId" to copy, "blend" to "glow").contains("color_dodge"))
         assertTrue(m.err("drawing_merge_down", "projectId" to id, "layerId" to base).contains("no layer below"))
         m.ok("drawing_merge_down", "projectId" to id, "layerId" to copy)
         val merged = doc().layers.single()
@@ -957,6 +959,16 @@ class MuseTest {
         assertContains(m.err("studio_set_effects", "projectId" to pid, "effects" to fx()), "")
         m.ok("studio_set_effects", "projectId" to pid, "layerId" to l, "effects" to fx())
         assertTrue((m.project(pid) as DesignProject).layers.single().effects.isEmpty())
+        // drawing layers take the layer-only effects and an outline/shadow/glow, but no box border
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val (did, dl) = d.s("projectId") to d.s("layerId")
+        m.ok("studio_set_effects", "projectId" to did, "layerId" to dl, "effects" to fx(Triple("pixelate", 0.5f, true), Triple("chromatic", 0.3f, true)))
+        assertEquals(listOf("pixelate", "chromatic"), (m.project(did) as DrawingProject).layers.single().effects.map { it.type })
+        m.ok("studio_set_appearance", "projectId" to did, "layerId" to dl, "outlineWidth" to 4, "outlineColor" to "#FFFFFFFF")
+        assertEquals(4f, (m.project(did) as DrawingProject).layers.single().appearance!!.outlineWidth)
+        assertContains(m.err("studio_set_appearance", "projectId" to did, "layerId" to dl, "borderWidth" to 4), "no box")
+        // the video export's shaders know only the first five, so a clip refuses the rest
+        assertContains(m.err("studio_set_effects", "projectId" to pid, "clipId" to "c", "effects" to fx(Triple("pixelate", 0.5f, true))), "one of")
 
         // vignette darkens corners, not the centre; blur spreads a dot; glitch changes over time but is repeatable
         val w = 40; val h = 40

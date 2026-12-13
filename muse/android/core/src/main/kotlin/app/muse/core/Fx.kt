@@ -15,6 +15,8 @@ import kotlin.math.sin
 data class Fx(val type: String, val amount: Float = 0.5f, val enabled: Boolean = true)
 
 val FX_TYPES = listOf("blur", "glow", "sharpen", "glitch", "vignette")
+/** Layers are drawn by the renderer (not the video export's GL shaders), so they take a few more. */
+val LAYER_FX = FX_TYPES + listOf("noise", "pixelate", "posterize", "invert", "chromatic", "motion_blur")
 const val MAX_FX = 8
 /** A glitch jumps to a new look this often. */
 const val GLITCH_STEP_MS = 83L
@@ -95,6 +97,48 @@ fun applyFx(px: IntArray, w: Int, h: Int, fx: Fx, box: IntArray = intArrayOf(0, 
                     o = o or ((1 - (1 - base) * (1 - g)) * 255).roundToInt().coerceIn(0, 255).shl(s) // screen
                 }
                 out[y * bw + x] = o
+            }
+        }
+        "noise" -> for (k in src.indices) {
+            val c = src[k]; if (c ushr 24 == 0) continue
+            // a fixed grain per pixel, so a redraw does not shimmer
+            val n = ((((k * 1103515245 + 12345) ushr 16) and 255) - 128) * fx.amount * 0.6f
+            out[k] = (c and 0xFF000000.toInt()) or intArrayOf(16, 8, 0).fold(0) { o, s -> o or ((ch(c, s) + n).roundToInt().coerceIn(0, 255) shl s) }
+        }
+        "pixelate" -> {
+            val b = maxOf(2, (fx.amount * 0.05f * short).roundToInt())
+            for (by in 0 until bh step b) for (bx in 0 until bw step b) {
+                var a = 0L; var r = 0L; var g = 0L; var bl = 0L; var n = 0
+                for (y in by until min(by + b, bh)) for (x in bx until min(bx + b, bw)) { val c = src[y * bw + x]; val al = c ushr 24; a += al; r += ch(c, 16) * al; g += ch(c, 8) * al; bl += ch(c, 0) * al; n++ }
+                val avg = if (a == 0L) 0 else (((a / n).toInt() shl 24) or ((r / a).toInt() shl 16) or ((g / a).toInt() shl 8) or (bl / a).toInt())
+                for (y in by until min(by + b, bh)) for (x in bx until min(bx + b, bw)) out[y * bw + x] = avg
+            }
+        }
+        "posterize" -> {
+            val levels = 2 + ((1 - fx.amount) * 14).roundToInt()
+            for (k in src.indices) { val c = src[k]; out[k] = (c and 0xFF000000.toInt()) or intArrayOf(16, 8, 0).fold(0) { o, s -> o or (((ch(c, s) * (levels - 1) / 255f).roundToInt() * 255 / (levels - 1)) shl s) } }
+        }
+        "invert" -> for (k in src.indices) {
+            val c = src[k]
+            out[k] = (c and 0xFF000000.toInt()) or intArrayOf(16, 8, 0).fold(0) { o, s -> o or ((ch(c, s) + (255 - 2 * ch(c, s)) * fx.amount).roundToInt() shl s) }
+        }
+        "chromatic" -> {
+            // red pulled one way, blue the other: the colour fringe of a cheap lens
+            val d = maxOf(1, (fx.amount * 0.012f * short).roundToInt())
+            for (y in 0 until bh) for (x in 0 until bw) {
+                val r = at(x + d, y); val g = src[y * bw + x]; val b = at(x - d, y)
+                val a = maxOf(r ushr 24, g ushr 24, b ushr 24)
+                out[y * bw + x] = (a shl 24) or (r and 0xFF0000) or (g and 0xFF00) or (b and 0xFF)
+            }
+        }
+        "motion_blur" -> {
+            // a sideways smear, as of something moving fast
+            val len = maxOf(1, (fx.amount * 0.04f * short).roundToInt())
+            for (y in 0 until bh) for (x in 0 until bw) {
+                var a = 0; var r = 0; var g = 0; var b = 0
+                for (dx in -len..len) { val c = at(x + dx, y); val al = c ushr 24; a += al; r += ch(c, 16) * al; g += ch(c, 8) * al; b += ch(c, 0) * al }
+                val n = 2 * len + 1
+                out[y * bw + x] = if (a == 0) 0 else ((a / n) shl 24) or ((r / a) shl 16) or ((g / a) shl 8) or (b / a)
             }
         }
         "vignette" -> for (y in 0 until bh) for (x in 0 until bw) {

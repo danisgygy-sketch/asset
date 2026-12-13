@@ -195,7 +195,7 @@ private fun StudioScreenEditor(id: String, back: () -> Unit) {
                 )),
                 if (selected != null) BarTool(MuseIcons.Contrast, "Look", children = listOfNotNull(
                     BarTool(MuseIcons.Drop, "Opacity", panel = { FilterSlider("", selected.opacity, 0f..1f, "${(selected.opacity * 100).roundToInt()}%") { update("opacity" to it) } }),
-                    BarTool(MuseIcons.Contrast, selected.blend.replaceFirstChar { it.uppercase() }, active = selected.blend != "normal") { update("blend" to BLENDS.next(selected.blend)) },
+                    BarTool(MuseIcons.Contrast, label(selected.blend), active = selected.blend != "normal", panel = { BlendRow(selected.blend) { update("blend" to it) } }),
                     BarTool(MuseIcons.Star, "Effects", active = selected.effects.isNotEmpty()) { showFx = true },
                     BarTool(MuseIcons.Drop, "Style", active = selected.appearance != null) { showStyle = true },
                     BarTool(MuseIcons.Mask, "Mask", active = selected.mask != null) { showMask = true },
@@ -346,7 +346,7 @@ private fun StudioScreenEditor(id: String, back: () -> Unit) {
     if (showCanvas) CanvasSheet(project) { showCanvas = false }
     if (showMask && selected != null) MaskSheet(id, "layerId" to selected.id, selected.mask, mattesFor(project.layers, selected)) { showMask = false }
     if (showKey && selected != null) KeySheet(id, "layerId" to selected.id, selected.key) { showKey = false }
-    if (showFx && selected != null) EffectsSheet(selected.effects, { showFx = false }) { ctx.run("studio_set_effects", "projectId" to id, "layerId" to selected.id, "effects" to fxJson(it)) }
+    if (showFx && selected != null) EffectsSheet(selected.effects, { showFx = false }, LAYER_FX) { ctx.run("studio_set_effects", "projectId" to id, "layerId" to selected.id, "effects" to fxJson(it)) }
     if (showAdjust && selected is ImageLayer) AdjustSheet(selected.adjust, onDismiss = { showAdjust = false }) { update(*it) }
     if (showCrop && selected is ImageLayer) CropSheet(selected.crop, selected.id, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
     if (showFonts && selected is TextLayer) FontSheet(selected, onDismiss = { showFonts = false }) { asset, font ->

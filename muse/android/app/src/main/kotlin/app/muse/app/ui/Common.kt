@@ -60,6 +60,12 @@ fun jsonArgs(vararg p: Pair<String, Any?>) = buildJsonObject {
     }
 }
 
+/** Every blend mode as a chip, the current one picked. */
+@Composable
+fun BlendRow(current: String, pick: (String) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    app.muse.core.BLENDS.forEach { b -> Pill(b == current, label(b)) { if (b != current) pick(b) } }
+}
+
 /** [run] off the main thread, for tools that can take seconds (a big export): [done] gets the result on the main thread. */
 fun Context.runSlow(tool: String, vararg args: Pair<String, Any?>, done: (JsonElement) -> Unit) {
     val a = jsonArgs(*args)

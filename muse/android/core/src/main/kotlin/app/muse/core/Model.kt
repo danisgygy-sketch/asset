@@ -99,6 +99,10 @@ data class DrawingLayer(
     val tone: Tone? = null,
     /** Comic speech balloons and captions, drawn over the layer's paint and kept editable. */
     val balloons: List<Balloon> = emptyList(),
+    /** Non-destructive effects on the layer's pixels, top to bottom (types from [LAYER_FX]). */
+    val effects: List<Fx> = emptyList(),
+    /** Outline, drop shadow and glow around what the layer shows. */
+    val appearance: Appearance? = null,
 )
 
 /** The balloon shapes: speech, rectangle, rounded box, shout (spiky), thought (cloud), whisper (dashed), narration (caption box), none (bare text, e.g. SFX). */
@@ -212,6 +216,12 @@ data class BrushSpec(
     val angleJitter: Float = 0f,
     val texture: String? = null,
     val textureScale: Float = 1f,
+    /** The taper also fades the paint in and out (ink and watercolour ends), not only thins it. */
+    val taperOpacity: Boolean = false,
+    /** Colour jitter per stamp, 0..1: hue (up to ±60°), saturation and brightness (each up to ±50%). Foliage, fur, skin, texture. */
+    val hueJitter: Float = 0f,
+    val satJitter: Float = 0f,
+    val valueJitter: Float = 0f,
 )
 
 // ---------------------------------------------------------------- Creative Studio (design)

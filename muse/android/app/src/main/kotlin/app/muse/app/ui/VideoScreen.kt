@@ -476,7 +476,7 @@ private fun OverlayBar(p: VideoProject, l: DesignLayer, playhead: Long, onEditTe
     ), key = l.id, onClose = onDone)
     keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
     when (sheet) {
-        "effects" -> EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
+        "effects" -> EffectsSheet(l.effects, { sheet = null }, LAYER_FX) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
         "mask" -> MaskSheet(p.id, "layerId" to l.id, l.mask, mattesFor(p.layers, l)) { sheet = null }
         "key" -> KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
         "speed" -> if (l is VideoLayer) SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }

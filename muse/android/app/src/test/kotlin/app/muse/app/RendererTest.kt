@@ -608,6 +608,47 @@ class RendererTest {
         assertEquals(smudged.rgb(65, 50), cache.render(p(red, drag), "l").getPixel(65, 50) and 0xFFFFFF)
     }
 
+    @Test fun drawingLayerEffectsAndOutlineChangeThePaint() {
+        // a red-to-blue band on transparency, so every effect has edges and colours to work on
+        val band = listOf(Stroke("a", listOf(20f, 50f, 1f, 50f, 50f, 1f), "#FFFF0000", 30f), Stroke("b", listOf(50f, 50f, 1f, 80f, 50f, 1f), "#FF0000FF", 30f))
+        fun draw(l: DrawingLayer) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(l)), 100)
+        val plain = draw(DrawingLayer("l", "l", strokes = band))
+        fun differs(b: android.graphics.Bitmap) = (0 until 100 step 2).any { x -> (0 until 100 step 2).any { y -> b.getPixel(x, y) != plain.getPixel(x, y) } }
+        LAYER_FX.filter { it != "glitch" && it != "vignette" }.forEach { t -> assertTrue(t, differs(draw(DrawingLayer("l", "l", strokes = band, effects = listOf(Fx(t, 0.8f)))))) }
+        // invert turns the red half cyan; a black outline shows just outside the band
+        assertEquals(0x00FFFF, draw(DrawingLayer("l", "l", strokes = band, effects = listOf(Fx("invert", 1f)))).rgb(30, 50))
+        val outlined = draw(DrawingLayer("l", "l", strokes = band, appearance = Appearance(outlineColor = "#FF000000", outlineWidth = 6f)))
+        assertEquals(0x000000, outlined.rgb(50, 32))       // 3 px above the band's top edge (y 35)
+        assertEquals(0xFFFFFF, outlined.rgb(50, 10))       // far away: untouched
+    }
+
+    @Test fun colourJitterVariesStampsAndATaperCanFade() {
+        val line = (0..40).flatMap { i -> listOf(10f + i * 7.5f, 50f, 1f) }
+        fun draw(spec: BrushSpec) = r.bitmap(DrawingProject("d", "D", 320, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",
+            strokes = listOf(Stroke("s", line, "#FFFF0000", 20f, spec = spec))))), 320)
+        // hue jitter: the red line gets stamps of other hues; none without it
+        fun hues(b: android.graphics.Bitmap) = (20 until 300 step 3).map { x -> b.getPixel(x, 50) }.filter { Color.red(it) < 250 || Color.green(it) > 5 || Color.blue(it) > 5 }.size
+        assertEquals(0, hues(draw(BrushSpec(spacing = 0.3f))))
+        assertTrue(hues(draw(BrushSpec(spacing = 0.3f, hueJitter = 1f))) > 10)
+        // a fading taper: the line's end is paler than its middle, where a plain taper only thins it
+        val faded = draw(BrushSpec(spacing = 0.05f, taperEnd = 0.5f, taperOpacity = true))
+        assertTrue(Color.green(faded.getPixel(280, 50)) > Color.green(faded.getPixel(100, 50)) + 40)
+        assertEquals(0, Color.green(draw(BrushSpec(spacing = 0.05f, taperEnd = 0.5f)).getPixel(100, 50)))
+    }
+
+    @Test fun everyBlendModeMixesWithWhatIsUnder() {
+        // a grey (#808080) band blended over a red (#FF4000) backdrop: each mode's textbook result
+        fun over(blend: String) = r.bitmap(DrawingProject("d", "D", 20, 20, "#FFFF4000", listOf(DrawingLayer("l", "l", blend = blend,
+            strokes = listOf(Stroke("s", listOf(0f, 10f, 1f, 20f, 10f, 1f), "#FF808080", 20f))))), 20).rgb(10, 10)
+        fun near(blend: String, want: Int) = listOf(16, 8, 0).forEach { sh ->
+            assertEquals("$blend channel $sh", ((want shr sh) and 255).toDouble(), ((over(blend) shr sh) and 255).toDouble(), 4.0)
+        }
+        near("normal", 0x808080); near("multiply", 0x802000); near("screen", 0xFFA080)
+        near("darken", 0x804000); near("lighten", 0xFF8080); near("add", 0xFFC080)
+        near("difference", 0x7F4080); near("exclusion", 0x808080) // a+b-2ab is always 0.5 against mid-grey
+        BLENDS.forEach { over(it) } // every mode the tools accept, the renderer draws
+    }
+
     @Test fun everyBuiltInBrushAndMaterialDraws() {
         BUILTIN_MATERIALS.forEach { m -> assertNotNull(m.id, r.material(m.id, m.kind == "stamp")) }
         // the photographed surfaces load from the app's files at their own size

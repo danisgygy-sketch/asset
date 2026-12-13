@@ -55,7 +55,6 @@ import app.muse.app.DrawingCache
 import app.muse.app.Renderer
 import app.muse.app.museApp
 import app.muse.core.Adjust
-import app.muse.core.BLENDS
 import app.muse.core.lassoSplit
 import app.muse.core.Symmetry
 import app.muse.core.copies
@@ -82,6 +81,7 @@ import app.muse.core.BRUSH_CATEGORIES
 import app.muse.core.StylusConfig
 import app.muse.core.Tone
 import app.muse.core.Levels
+import app.muse.core.LAYER_FX
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.hypot
@@ -1010,18 +1010,23 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f),
                         onValueChangeFinished = { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "opacity" to op) })
                 }
+                Text("Blend", style = MaterialTheme.typography.labelMedium)
+                BlendRow(l.blend) { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "blend" to it) }
+                Spacer(Modifier.height(8.dp))
                 val below = project.layers.indexOf(l) > 0
                 var filters by remember { mutableStateOf(false) }
                 var toning by remember { mutableStateOf(false) }
                 if (toning) ToneSheet(project, l.id) { toning = false }
+                var effecting by remember { mutableStateOf(false) }
+                var styling by remember { mutableStateOf(false) }
+                if (effecting) EffectsSheet(l.effects, { effecting = false }, LAYER_FX) { ctx.run("studio_set_effects", "projectId" to id, "layerId" to l.id, "effects" to fxJson(it)) }
+                if (styling) AppearanceSheet(id, l.id, l.appearance, project.width.toFloat(), project.height.toFloat(), false) { styling = false }
                 var into by remember { mutableStateOf(false) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(l.locked, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "locked" to !l.locked) }, { Text("Lock") },
                         leadingIcon = { Icon(if (l.locked) MuseIcons.Lock else MuseIcons.LockOpen, null, Modifier.size(18.dp)) })
                     FilterChip(l.alphaLock, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "alphaLock" to !l.alphaLock) }, { Text("Alpha lock") },
                         leadingIcon = { Icon(MuseIcons.AlphaLock, null, Modifier.size(18.dp)) })
-                    AssistChip({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "blend" to BLENDS.next(l.blend)) },
-                        { Text("Blend: ${l.blend.replaceFirstChar { it.uppercase() }}") })
                     FilterChip(l.clip, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "clip" to !l.clip) }, { Text("Clip to layer below") }, enabled = below)
                     if (l.folder != null) AssistChip({ ctx.run("drawing_move_to_folder", "projectId" to id, "layerId" to l.id, "folderId" to null) }, { Text("Out of folder") })
                     else if (project.folders.isNotEmpty()) Box {
@@ -1036,6 +1041,8 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                         { Text("Merge down") }, enabled = below, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
                     FilterChip(filters, { filters = !filters }, { Text("Filters") }, leadingIcon = { Icon(MuseIcons.Tune, null, Modifier.size(18.dp)) })
                     FilterChip(l.tone != null, { toning = true }, { Text("Curves & levels") }, enabled = !project.isLocked(l))
+                    FilterChip(l.effects.isNotEmpty(), { effecting = true }, { Text("Effects") }, enabled = !project.isLocked(l), leadingIcon = { Icon(MuseIcons.Star, null, Modifier.size(18.dp)) })
+                    FilterChip(l.appearance != null, { styling = true }, { Text("Outline & shadow") }, enabled = !project.isLocked(l))
                     // a mask hides parts without erasing them; "Hide all" starts hidden, then paint shows what you want
                     fun mask(vararg a: Pair<String, Any?>) = ctx.run("drawing_set_layer_mask", "projectId" to id, "layerId" to l.id, *a)
                     if (l.mask == null) {

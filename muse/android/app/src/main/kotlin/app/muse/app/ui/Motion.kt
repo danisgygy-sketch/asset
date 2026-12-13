@@ -36,7 +36,7 @@ internal fun fxJson(fx: List<Fx>) = JsonArray(fx.map { f -> buildJsonObject { pu
 /** An effect stack: switch each on or off, set its strength, reorder, remove, add from the library. Each change is one undo step. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EffectsSheet(effects: List<Fx>, onDismiss: () -> Unit, onApply: (List<Fx>) -> Unit) {
+internal fun EffectsSheet(effects: List<Fx>, onDismiss: () -> Unit, types: List<String> = FX_TYPES, onApply: (List<Fx>) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Effects", style = MaterialTheme.typography.titleMedium)
@@ -55,7 +55,7 @@ internal fun EffectsSheet(effects: List<Fx>, onDismiss: () -> Unit, onApply: (Li
                 FilterSlider("Strength", f.amount, 0f..1f, "${(f.amount * 100).roundToInt()}%") { set(f.copy(amount = it)) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FX_TYPES.forEach { t -> AssistChip({ onApply(effects + Fx(t)) }, { Text(label(t)) }, enabled = effects.size < MAX_FX, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) }) }
+                types.forEach { t -> AssistChip({ onApply(effects + Fx(t)) }, { Text(label(t)) }, enabled = effects.size < MAX_FX, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) }) }
             }
         }
     }

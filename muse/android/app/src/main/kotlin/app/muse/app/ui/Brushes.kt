@@ -34,7 +34,8 @@ internal fun specArgs(s: BrushSpec?): Array<Pair<String, Any?>> = if (s == null)
     "tip" to s.tip, "spacing" to s.spacing, "angle" to s.angle, "followStroke" to s.followStroke, "roundness" to s.roundness,
     "taperStart" to s.taperStart, "taperEnd" to s.taperEnd, "pressureSize" to s.pressureSize, "pressureOpacity" to s.pressureOpacity,
     "flow" to s.flow, "scatter" to s.scatter, "sizeJitter" to s.sizeJitter, "angleJitter" to s.angleJitter,
-    "texture" to (s.texture ?: ""), "textureScale" to s.textureScale,
+    "texture" to (s.texture ?: ""), "textureScale" to s.textureScale, "taperOpacity" to s.taperOpacity,
+    "hueJitter" to s.hueJitter, "satJitter" to s.satJitter, "valueJitter" to s.valueJitter,
 )
 
 /** A sample S-stroke painted with the brush by the real renderer, pressure rising then falling. */
@@ -109,6 +110,10 @@ internal fun BrushEditorSheet(brush: String, spec: BrushSpec?, size: Float, colo
             Text("Taper and pressure", style = MaterialTheme.typography.titleSmall)
             FilterSlider("Taper start", s.taperStart, 0f..1f, "${(s.taperStart * 100).roundToInt()}%") { onChange(s.copy(taperStart = it)) }
             FilterSlider("Taper end", s.taperEnd, 0f..1f, "${(s.taperEnd * 100).roundToInt()}%") { onChange(s.copy(taperEnd = it)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Taper fades the paint too", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                Switch(s.taperOpacity, { onChange(s.copy(taperOpacity = it)) })
+            }
             FilterSlider("Pressure → size", s.pressureSize, 0f..1f, "${(s.pressureSize * 100).roundToInt()}%") { onChange(s.copy(pressureSize = it)) }
             FilterSlider("Pressure → opacity", s.pressureOpacity, 0f..1f, "${(s.pressureOpacity * 100).roundToInt()}%") { onChange(s.copy(pressureOpacity = it)) }
             FilterSlider("Flow", s.flow, 0.01f..1f, "${(s.flow * 100).roundToInt()}%") { onChange(s.copy(flow = it)) }
@@ -116,6 +121,10 @@ internal fun BrushEditorSheet(brush: String, spec: BrushSpec?, size: Float, colo
             FilterSlider("Scatter", s.scatter, 0f..3f, "${(s.scatter * 100).roundToInt()}%") { onChange(s.copy(scatter = it)) }
             FilterSlider("Size jitter", s.sizeJitter, 0f..1f, "${(s.sizeJitter * 100).roundToInt()}%") { onChange(s.copy(sizeJitter = it)) }
             FilterSlider("Angle jitter", s.angleJitter, 0f..360f, "${s.angleJitter.roundToInt()}°") { onChange(s.copy(angleJitter = it)) }
+            Text("Colour jitter", style = MaterialTheme.typography.titleSmall)
+            FilterSlider("Hue", s.hueJitter, 0f..1f, "±${(s.hueJitter * 60).roundToInt()}°") { onChange(s.copy(hueJitter = it)) }
+            FilterSlider("Saturation", s.satJitter, 0f..1f, "±${(s.satJitter * 50).roundToInt()}%") { onChange(s.copy(satJitter = it)) }
+            FilterSlider("Brightness", s.valueJitter, 0f..1f, "±${(s.valueJitter * 50).roundToInt()}%") { onChange(s.copy(valueJitter = it)) }
             Text("Texture", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(s.texture == null, { onChange(s.copy(texture = null)) }, { Text("None") })

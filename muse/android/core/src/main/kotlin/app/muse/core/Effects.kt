@@ -1,6 +1,8 @@
 package app.muse.core
 
-val BLENDS = listOf("normal", "multiply", "screen", "overlay")
+/** Layer blend modes, as painting apps name them; "add" is linear dodge. */
+val BLENDS = listOf("normal", "multiply", "screen", "overlay", "darken", "lighten", "color_dodge", "color_burn", "add",
+    "soft_light", "hard_light", "difference", "exclusion", "hue", "saturation", "color", "luminosity")
 /** cut and fade (a dip through black) join clips end to end; the others overlap the two clips by the clip's transitionMs. */
 val TRANSITIONS = listOf("cut", "fade", "dissolve", "wipe_left", "wipe_right", "wipe_up", "wipe_down",
     "push_left", "push_right", "slide_left", "slide_right", "slide_up", "zoom")
