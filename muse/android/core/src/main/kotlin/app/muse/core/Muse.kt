@@ -97,6 +97,7 @@ class Muse(
             val unknown = args.keys - t.allowedKeys
             if (unknown.isNotEmpty()) fail("Unknown argument(s) ${unknown.joinToString()}. Allowed: ${t.allowedKeys.joinToString()}.")
             for (r in t.requiredKeys) if (args[r] == null || args[r] is JsonNull) fail("Missing required argument '$r'.")
+            // shortcut: one lock for every tool, so the user's taps wait while an agent renders a big export; render outside it if that shows up
             synchronized(lock) { t.handler(ctx, Args(args)) }
         } catch (e: CommandException) {
             return error(actor, tool, ctx.projectId, e.message ?: "failed")

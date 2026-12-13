@@ -29,6 +29,9 @@ class MuseApplication : Application() {
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     fun setStylus(c: StylusConfig) { stylus.value = c; prefs.edit().putString("stylus", museJson.encodeToString(StylusConfig.serializer(), c)).apply() }
 
+    /** Work that must outlive a screen, such as an export the user started before leaving it. */
+    val scope = kotlinx.coroutines.MainScope()
+
     /** Bumped on every change, so Compose screens re-read the projects they show. */
     val changes = MutableStateFlow(0L)
 

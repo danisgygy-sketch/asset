@@ -550,7 +550,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         ).let { if (project.height > project.width * 2) it + ("webtoon parts" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE)) else it }.forEach { (label, extra) ->
                             DropdownMenuItem(text = { Text("Export $label") }, leadingIcon = { Icon(MuseIcons.Download, null) }, onClick = {
                                 menu = false
-                                ctx.run("projects_export", "projectId" to id, *extra)?.let { r -> ctx.toast(if (r.jsonObject.containsKey("parts")) "Saved ${r.str("parts")} parts" else "Saved to ${r.str("savedTo")}") }
+                                ctx.runSlow("projects_export", "projectId" to id, *extra) { r -> ctx.toast(if (r.jsonObject.containsKey("parts")) "Saved ${r.str("parts")} parts" else "Saved to ${r.str("savedTo")}") }
                             })
                         }
                         DropdownMenuItem(text = { Text("Time-lapse") }, leadingIcon = { Icon(MuseIcons.Movie, null) }, onClick = {

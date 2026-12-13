@@ -164,7 +164,7 @@ private fun VideoScreenEditor(id: String, back: () -> Unit) {
                         DropdownMenuItem(text = { Text("MP4 video") }, onClick = { exportMenu = false; ctx.run("projects_export", "projectId" to id, "format" to "mp4") })
                         DropdownMenuItem(text = { Text("This frame (PNG)") }, onClick = {
                             exportMenu = false
-                            ctx.run("projects_export", "projectId" to id, "timeMs" to playhead)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                            ctx.runSlow("projects_export", "projectId" to id, "timeMs" to playhead) { ctx.toast("Saved to ${it.str("savedTo")}") }
                         })
                         DropdownMenuItem(text = { Text("Queue") }, onClick = { exportMenu = false; showExports = true })
                     }

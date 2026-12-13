@@ -613,6 +613,10 @@ class RendererTest {
         // the photographed surfaces load from the app's files at their own size
         listOf("paper", "canvas", "linen", "rough", "cold-press", "crumpled", "kraft", "burlap", "mottled", "plaster", "stone", "wood", "leather", "marble")
             .forEach { assertEquals(it, 512, r.material("builtin:$it", false)!!.width) }
+        // ...and repeat at that size, while the user's own image textures keep the old repeat so saved drawings look the same
+        val wide = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        assertEquals(512f, tile("builtin:paper", wide))
+        assertEquals(MASK_SIZE, tile("a1b2c3", wide))
         val line = (0..20).flatMap { i -> listOf(20f + i * 18f, 60f + 25f * kotlin.math.sin(i / 3f), 0.8f) }
         BUILTIN_PRESETS.filter { it.brush !in PIXEL_BRUSHES }.forEach { p ->
             val b = r.bitmap(DrawingProject("d", "D", 400, 120, "#FFFFFFFF", layers = listOf(DrawingLayer("l", "L",

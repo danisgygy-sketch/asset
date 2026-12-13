@@ -24,6 +24,10 @@ sealed interface Project {
     val formatVersion: Int
 }
 
+/** A file from outside (a backup, a damaged save) may say anything: a 0 px or 1e9 px canvas cannot be drawn and would close the app. */
+internal fun Project.sizeProblem(): String? =
+    if (width in 1..Limits.MAX_CANVAS && height in 1..Limits.MAX_CANVAS) null else "canvas ${width}×$height is outside 1..${Limits.MAX_CANVAS} px"
+
 // ---------------------------------------------------------------- Drawing Studio
 
 @Serializable

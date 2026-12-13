@@ -220,7 +220,7 @@ private fun StudioScreenEditor(id: String, back: () -> Unit) {
                         listOf("png" to "PNG", "jpeg" to "JPEG").forEach { (f, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = {
                                 exportMenu = false
-                                ctx.run("projects_export", "projectId" to id, "format" to f)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                                ctx.runSlow("projects_export", "projectId" to id, "format" to f) { ctx.toast("Saved to ${it.str("savedTo")}") }
                             })
                         }
                     }

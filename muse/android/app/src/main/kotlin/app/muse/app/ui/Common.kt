@@ -38,6 +38,7 @@ import app.muse.app.museApp
 import app.muse.core.Project
 import app.muse.core.USER
 import app.muse.core.colorToArgb
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 /** A 48dp arrow instead of a "← Back" text button, so titles keep their room at large font sizes. */
@@ -56,6 +57,16 @@ fun jsonArgs(vararg p: Pair<String, Any?>) = buildJsonObject {
             is JsonElement -> put(k, v)
             else -> error("unsupported argument $k")
         }
+    }
+}
+
+/** [run] off the main thread, for tools that can take seconds (a big export): [done] gets the result on the main thread. */
+fun Context.runSlow(tool: String, vararg args: Pair<String, Any?>, done: (JsonElement) -> Unit) {
+    val a = jsonArgs(*args)
+    val app = museApp
+    app.scope.launch {
+        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.muse.call(tool, a, USER) }
+        if (r["ok"]?.jsonPrimitive?.boolean == true) done(r["result"]!!) else Toast.makeText(app, r["error"]?.jsonPrimitive?.content ?: "Failed", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -185,7 +196,7 @@ fun Thumb(p: Project, layerId: String? = null, size: Dp = 56.dp) {
     // rendered off the main thread (a layer with fills or a video's frame can take a while); the last one shows meanwhile
     val img by produceState(THUMBS[key]?.second, p, layerId) {
         THUMBS[key]?.takeIf { it.first === p }?.let { value = it.second; return@produceState } // projects are immutable: same instance, same picture
-        value = kotlinx.coroutines.withContext(thumbDispatcher) { r.bitmap(p, 160, layerId).asImageBitmap() }.also { THUMBS.put(key, p to it) }
+        value = kotlinx.coroutines.withContext(thumbDispatcher) { runCatching { r.bitmap(p, 160, layerId).asImageBitmap() }.getOrNull() }?.also { THUMBS.put(key, p to it) }
     }
     val box = Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
     img?.let { androidx.compose.foundation.Image(it, null, box) } ?: Box(box)

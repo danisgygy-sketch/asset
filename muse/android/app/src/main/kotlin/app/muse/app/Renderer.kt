@@ -279,7 +279,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
                 val o = st.fill ?: FillOpts()
                 val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
                 floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
-                st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, tile(m) * st.spec!!.textureScale * s) } }
+                st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, tile(t, m) * st.spec!!.textureScale * s) } }
             } else smudgeStroke(px, bmp.width, bmp.height, st, s)
             // inside a selection: only as much of the fill as the mask lets through
             st.within?.let { id -> val m = image(id); if (m == null) before!!.copyInto(px) else selected(px, before!!, bmp.width, bmp.height, m) }
@@ -446,9 +446,9 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             if (n == 1 || d >= length) break
             d = minOf(length, d + maxOf(minStep, b.spacing * maxOf(size, s.size * 0.05f)))
         }
-        b.texture?.let { material(it, false) }?.let { tex ->
+        b.texture?.let { id -> material(id, false)?.let { id to it } }?.let { (id, tex) ->
             val sh = android.graphics.BitmapShader(tex, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(tex) * b.textureScale / tex.width, tile(tex) * b.textureScale / tex.width) })
+            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(id, tex) * b.textureScale / tex.width, tile(id, tex) * b.textureScale / tex.width) })
             c.drawRect(bounds, Paint().apply { shader = sh; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
         }
         c.restoreToCount(save)
@@ -487,10 +487,10 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         if (s.brush == "lasso") {
             val path = Path().apply { moveTo(pts[0], pts[1]); for (i in 1 until n) lineTo(pts[i * 3], pts[i * 3 + 1]); close() }
             val paint = strokePaint(s.color, s.opacity, false).apply { style = Paint.Style.FILL }
-            s.spec?.texture?.let { material(it, false) }?.let { tex ->
+            s.spec?.texture?.let { id -> material(id, false)?.let { id to it } }?.let { (id, tex) ->
                 // a patterned lasso: the pattern, tinted, inside the shape
                 paint.shader = android.graphics.BitmapShader(tex, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-                    .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(tex) * s.spec!!.textureScale / tex.width, tile(tex) * s.spec!!.textureScale / tex.width) }) }
+                    .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(tile(id, tex) * s.spec!!.textureScale / tex.width, tile(id, tex) * s.spec!!.textureScale / tex.width) }) }
                 paint.colorFilter = android.graphics.PorterDuffColorFilter(paint.color or (0xFF shl 24), PorterDuff.Mode.SRC_IN)
             }
             c.drawPath(path, paint)
@@ -947,8 +947,11 @@ private const val FILL_MAX = 2048
 /** Tile size of built-in masks, in document px at texture scale 1. */
 internal const val MASK_SIZE = 128f
 
-/** How big one repeat of a texture is at scale 1: code-drawn ones are [MASK_SIZE]; photographed ones keep their own size, so their grain stays fine. */
-internal fun tile(tex: Bitmap) = maxOf(MASK_SIZE, tex.width.toFloat())
+/**
+ * How big one repeat of a texture is at scale 1: [MASK_SIZE], except the shipped photographed ones,
+ * which keep their own size so their grain stays fine. The user's own images stay at [MASK_SIZE] so old drawings look the same.
+ */
+internal fun tile(id: String, tex: Bitmap) = if (id.startsWith("builtin:") && tex.width > MASK_SIZE) tex.width.toFloat() else MASK_SIZE
 
 /** Where a fill changed [px] from [before], only as much of the fill as the [pattern] mask (tile [tile] px) lets through. */
 internal fun patterned(px: IntArray, before: IntArray, w: Int, pattern: Bitmap, tile: Float) {

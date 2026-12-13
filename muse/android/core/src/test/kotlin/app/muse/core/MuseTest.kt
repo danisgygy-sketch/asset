@@ -548,6 +548,13 @@ class MuseTest {
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "assets/index.json" to evilAsset, "assets/x.png" to "x")), "bad id")
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "projects/x.json" to "{broken")), "damaged")
         assertContains(refused(zipOf("muse-bundle.json" to """{"format":9}""")), "newer Muse")
+        // a 0 px canvas cannot be drawn: restoring it would close the app on every start
+        val zero = museJson.encodeToString(Project.serializer(), DrawingProject("z", "Zero", 0, 0, "#FFFFFFFF"))
+        assertContains(refused(zipOf("muse-bundle.json" to """{"format":1}""", "projects/z.json" to zero)), "outside 1..")
+        // ...and one already on disk is listed as unreadable instead of opened
+        File(dir2, "saved").apply { mkdirs(); File(this, "z.json").writeText(zero) }.let { d ->
+            assertEquals(emptyList(), ProjectStore(d).loadAll()); assertContains(ProjectStore(d).apply { loadAll() }.unreadable.single(), "outside")
+        }
         assertContains(refused(zipOf("projects/x.json" to "{}")), "muse-bundle.json")
         assertEquals(4, b.projectList().size)
         assertTrue(dir2.listFiles()!!.none { it.name.startsWith("import-") }) // scratch cleaned up

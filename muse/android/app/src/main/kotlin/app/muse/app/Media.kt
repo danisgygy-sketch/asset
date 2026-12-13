@@ -71,7 +71,12 @@ fun importAsset(context: Context, uri: Uri): Asset {
         }
         "image" -> {
             if (length > MAX_IMAGE_IMPORT) error("That image is larger than 30 MB.")
-            val bytes = cr.openInputStream(uri)!!.use { it.readBytes() }
+            // some providers report no size (-1), so the limit is also kept while reading
+            val bytes = cr.openInputStream(uri)!!.use { s ->
+                val o = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024)
+                while (true) { val n = s.read(buf); if (n < 0) break; o.write(buf, 0, n); if (o.size() > MAX_IMAGE_IMPORT) error("That image is larger than 30 MB.") }
+                o.toByteArray()
+            }
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
             if (o.outWidth <= 0) error("Muse could not read that image.")

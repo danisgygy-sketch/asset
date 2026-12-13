@@ -73,6 +73,7 @@ fun Muse.importBundle(input: InputStream, scratch: File): ImportResult {
         val index = File(tmp, "assets/index.json").takeIf { it.exists() }?.let {
             try { museJson.decodeFromString(ListSerializer(Asset.serializer()), it.readText()) } catch (e: Exception) { fail("The asset list in the backup is damaged.") }
         }.orEmpty()
+        projects.firstNotNullOfOrNull { p -> p.sizeProblem()?.let { "Project '${p.name.take(40)}' in the backup is damaged: $it." } }?.let { fail(it) }
         (projects.map { it.id } + index.map { it.id }).firstOrNull { !Bundle.ID.matches(it) }?.let { fail("Not a Muse backup: bad id '${it.take(40)}'.") }
         index.forEach { a -> if (!Bundle.allowed("assets/${a.fileName}") || !File(tmp, "assets/${a.fileName}").isFile) fail("The backup is missing the file of asset '${a.name.take(40)}'.") }
 

@@ -42,7 +42,8 @@ class ProjectStore(private val dir: File, background: Boolean = false) {
         return dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }.mapNotNull { f ->
             try {
                 val p = museJson.decodeFromString(Project.serializer(), f.readText())
-                if (p.formatVersion > FORMAT_VERSION) { unreadable += "${f.name} (made by a newer Muse)"; null } else p
+                val problem = if (p.formatVersion > FORMAT_VERSION) "made by a newer Muse" else p.sizeProblem()
+                if (problem != null) { unreadable += "${f.name} ($problem)"; null } else p
             } catch (e: Exception) {
                 unreadable += "${f.name} (${e.message?.take(80)})"
                 null
@@ -132,19 +133,20 @@ class AssetStore(private val dir: File) {
      * Copies in the shipped files the Library does not hold yet (ids are stable, so this runs once per file), with one
      * index write. A file that fails to open is skipped and tried again next time. Returns how many were added.
      */
-    @Synchronized
-    fun seed(items: List<BundledAsset>, now: Long, open: (String) -> java.io.InputStream): Int {
-        var added = 0
-        items.filter { it.id !in assets }.forEach { b ->
+    fun seed(items: List<BundledAsset>, now: Long, open: (String) -> java.io.InputStream): Int = synchronized(seeding) {
+        // the copying runs outside the store's lock: the first run copies ~500 files, and screens read the Library meanwhile
+        val copied = synchronized(this) { items.filter { it.id !in assets } }.mapNotNull { b ->
             val file = File(dir, b.id + "." + b.path.substringAfterLast('.'))
-            runCatching { writeAtomically(file) { out -> open(b.path).use { it.copyTo(out) } } }.onSuccess {
-                assets[b.id] = Asset(b.id, b.name, b.mimeType, file.name, b.width, b.height, file.length(), null, now, pack = b.pack)
-                added++
-            }
+            runCatching { writeAtomically(file) { out -> open(b.path).use { it.copyTo(out) } } }.getOrNull()
+                ?.let { Asset(b.id, b.name, b.mimeType, file.name, b.width, b.height, file.length(), null, now, pack = b.pack) }
         }
-        if (added > 0) writeAtomically(index, museJson.encodeToString(ListSerializer(Asset.serializer()), assets.values.toList()).toByteArray())
-        return added
+        return synchronized(this) {
+            val added = copied.filter { assets.putIfAbsent(it.id, it) == null }
+            if (added.isNotEmpty()) writeAtomically(index, museJson.encodeToString(ListSerializer(Asset.serializer()), assets.values.toList()).toByteArray())
+            added.size
+        }
     }
+    private val seeding = Any() // two seeds at once would write the same temp files
 
     /** Streams the file in (for large videos); [write] fills it. Nothing is indexed if [write] throws. */
     @Synchronized
