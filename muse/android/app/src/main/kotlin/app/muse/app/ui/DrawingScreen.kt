@@ -56,6 +56,8 @@ import app.muse.app.DrawingCache
 import app.muse.app.Renderer
 import app.muse.app.museApp
 import app.muse.core.Adjust
+import app.muse.core.Limits
+import app.muse.core.inside
 import app.muse.core.lassoSplit
 import app.muse.core.Symmetry
 import app.muse.core.copies
@@ -173,6 +175,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var pathStroke by remember { mutableStateOf<String?>(null) } // the line being reshaped with the path tool
     var pathPoint by remember { mutableStateOf<Int?>(null) }
     var balloonId by remember { mutableStateOf<String?>(null) } // the comic balloon picked with the Text tool
+    var panelId by remember { mutableStateOf<String?>(null) } // the comic panel picked with the Panels tool
+    var panelDrag by remember { mutableStateOf<Triple<Offset, Offset, Float>?>(null) } // a cut being dragged
+    var panelRows by remember { mutableFloatStateOf(3f) }
+    var panelCols by remember { mutableFloatStateOf(1f) }
+    var panelGutter by remember { mutableFloatStateOf(0.04f) }
+    var reading by remember { mutableStateOf(false) } // the webtoon reading preview
+    var seriesDialog by remember { mutableStateOf(false) }
     var balloonShape by remember { mutableStateOf("oval") } // the shape new balloons get
     var balloonDrag by remember { mutableStateOf<Triple<Offset, Offset, Float>?>(null) } // from, to and reach while a balloon is dragged
     var newBalloonAt by remember { mutableStateOf<Offset?>(null) }
@@ -223,7 +232,26 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             }
         }
     }
-    val balloonOverlay: (DrawScope.(Float) -> Unit)? = if (balloon == null) null else fun DrawScope.(line: Float) {
+    // Panels tool: tap a panel to pick it, drag a line across one to cut it in two
+    val comicPanel = project.layers.firstNotNullOfOrNull { l -> l.panels.firstOrNull { it.id == panelId } }
+    if (panelId != null && (special != "panels" || comicPanel == null)) panelId = null
+    fun panelDone(from: Offset, to: Offset, reach: Float) {
+        panelDrag = null
+        val hitAt = { at: Offset -> project.layers.asReversed().filter { it.visible }.flatMap { it.panels.asReversed() }.firstOrNull { inside(it.points, at.x, at.y) } }
+        if ((to - from).getDistance() < reach / 2) { panelId = hitAt(from)?.id; return }
+        val mid = (from + to) / 2f
+        val target = comicPanel?.takeIf { inside(it.points, mid.x, mid.y) } ?: hitAt(mid) ?: return
+        ctx.run("drawing_panels", "projectId" to id, "action" to "divide", "panelId" to target.id, "x1" to from.x, "y1" to from.y, "x2" to to.x, "y2" to to.y)
+    }
+    val panelOverlay: (DrawScope.(Float) -> Unit)? = if (special != "panels") null else fun DrawScope.(line: Float) {
+        comicPanel?.let { pn ->
+            val path = androidx.compose.ui.graphics.Path().apply { pn.points.chunked(2).forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x, y) else lineTo(x, y) }; close() }
+            drawPath(path, Color.White, style = Stroke(line * 3))
+            drawPath(path, RULER_COLOR, style = Stroke(line * 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(line * 4, line * 3))))
+        }
+        panelDrag?.let { (a, b, _) -> drawLine(Color.White, a, b, line * 3); drawLine(RULER_COLOR, a, b, line * 1.5f) }
+    }
+    val balloonOverlay: (DrawScope.(Float) -> Unit)? = if (balloon == null) panelOverlay else fun DrawScope.(line: Float) {
         val r = app.renderer.balloonBounds(balloon)
         val drag = balloonDrag
         val d = drag?.let { it.second - it.first } ?: Offset.Zero
@@ -318,6 +346,17 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     BarTool(MuseIcons.Delete, "Remove", pathPoint != null && count > 2) { editPath("action" to "delete_node", "index" to pathPoint)?.let { pathPoint = null } },
                 ), key = editing.id, onClose = { pathStroke = null; pathPoint = null })
             }
+            special == "panels" && comicPanel != null -> EditorBar(listOf(
+                BarTool(MuseIcons.Sliders, "Border", panel = {
+                    FilterSlider("Border", comicPanel.border, 0f..40f, "${comicPanel.border.roundToInt()} px") { ctx.run("drawing_panels", "projectId" to id, "action" to "update", "panelId" to comicPanel.id, "border" to it) }
+                }),
+                BarTool(MuseIcons.Palette, "Colour", swatch = Color(colorToArgb(comicPanel.color)), panel = { ColorRow(comicPanel.color, { ctx.run("drawing_panels", "projectId" to id, "action" to "update", "panelId" to comicPanel.id, "color" to it) }) }),
+                // the art on the current layer only shows inside this panel
+                BarTool(MuseIcons.FrameCorners, if (layer.inPanel == comicPanel.id) "Unclip layer" else "Clip layer here", active = layer.inPanel == comicPanel.id) {
+                    ctx.run("drawing_update_layer", "projectId" to id, "layerId" to layerId, "inPanel" to if (layer.inPanel == comicPanel.id) "" else comicPanel.id)
+                },
+                BarTool(MuseIcons.Delete, "Delete") { ctx.run("drawing_panels", "projectId" to id, "action" to "delete", "panelId" to comicPanel.id)?.let { panelId = null } },
+            ), key = comicPanel.id, onClose = { panelId = null })
             special == "text" && balloon != null -> EditorBar(listOf(
                 BarTool(MuseIcons.Edit, "Edit") { editBalloon = true },
                 BarTool(balloonIcon(balloon.shape), "Shape", children = BALLOON_SHAPES.map { sh ->
@@ -326,6 +365,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 BarTool(MuseIcons.Sliders, "Size", panel = {
                     FilterSlider("Letters", balloon.fontSize, 6f..200f, "${balloon.fontSize.roundToInt()}") { updateBalloon("fontSize" to it) }
                     FilterSlider("Width", balloon.width, 40f..project.width.toFloat().coerceAtLeast(41f), "${balloon.width.roundToInt()}") { updateBalloon("width" to it) }
+                    FilterSlider("Turn", balloon.rotation, -180f..180f, "${balloon.rotation.roundToInt()}°") { updateBalloon("rotation" to it) }
                 }),
                 BarTool(MuseIcons.ChatTeardrop, "Tail", active = balloon.tailX != null) {
                     if (balloon.tailX != null) updateBalloon("tail" to false)
@@ -428,6 +468,18 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         }
                     }
                 }) { pick(sp = "text") },
+                // comics: panel borders; lay out a page, then cut panels with a drag and clip art into them
+                BarTool(MuseIcons.FrameCorners, "Panels", active = special == "panels", panel = {
+                    Text("Drag across a panel to cut it; tap one to pick it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilterSlider("Rows", panelRows, 1f..12f, "${panelRows.roundToInt()}") { panelRows = it }
+                    FilterSlider("Columns", panelCols, 1f..6f, "${panelCols.roundToInt()}") { panelCols = it }
+                    FilterSlider("Gutter", panelGutter, 0f..0.15f, "${(panelGutter * 100).roundToInt()}%") { panelGutter = it }
+                    Button(onClick = {
+                        val short = min(project.width, project.height)
+                        ctx.run("drawing_panels", "projectId" to id, "action" to "layout", "rows" to panelRows.roundToInt(), "cols" to panelCols.roundToInt(), "gutter" to panelGutter * short,
+                            *(project.layers.lastOrNull { it.panels.isNotEmpty() && !project.isLocked(it) }?.let { arrayOf<Pair<String, Any?>>("layerId" to it.id) } ?: emptyArray()))
+                    }) { Text("Lay out panels") }
+                }) { pick(sp = "panels") },
                 BarTool(MuseIcons.Sliders, "Tools", active = special == "gradient" || special == "pick" || special == "path", children = listOfNotNull(
                     BarTool(MuseIcons.Gradient, "Gradient", active = special == "gradient", panel = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -451,11 +503,11 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
                     mask = remember(pixelSel) { pixelSel?.let { app.renderer.image(it)?.asImageBitmap() } },
-                    path = when (special) { "path" -> PathTool(editing?.nodes, ::pathDone); "text" -> PathTool(null, ::balloonDone) { balloonDrag = it }; else -> null },
+                    path = when (special) { "path" -> PathTool(editing?.nodes, ::pathDone); "text" -> PathTool(null, ::balloonDone) { balloonDrag = it }; "panels" -> PathTool(null, ::panelDone) { panelDrag = it }; else -> null },
                     overlay = balloonOverlay,
                     liveStrokes = { pts ->
                         when (special) {
-                            "lasso", "pick", "path", "wand", "text" -> emptyList()
+                            "lasso", "pick", "path", "wand", "text", "panels" -> emptyList()
                             // a drag with the fill tool is a lasso fill: show the shape filling in
                             "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
@@ -504,6 +556,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         }
                     }
                 }
+            if (reading) WebtoonPreview(project) { reading = false }
+            if (seriesDialog) SeriesDialog(project, onDismiss = { seriesDialog = false }) { series, ep ->
+                ctx.run("drawing_set_series", "projectId" to id, "series" to series, *(ep?.let { arrayOf<Pair<String, Any?>>("episode" to it) } ?: emptyArray()))?.let { seriesDialog = false }
+            }
             if (actionLines) ActionLinesSheet(project, layerId, color, ruler?.takeIf { it.radial }, onDismiss = { actionLines = false })
             if (showRefs) ReferenceWindow(project, onPick = { color = it; erase = false }, onClose = { showRefs = false }, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 56.dp, start = 8.dp))
             // floating round buttons, the canvas stays whole: leave, undo and redo on the left; view and extras on the right
@@ -549,6 +605,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("References") }, leadingIcon = { Icon(MuseIcons.Images, null) }, onClick = { menu = false; showRefs = !showRefs })
                         DropdownMenuItem(text = { Text(if (view.flipped) "Unflip view" else "Flip view") }, leadingIcon = { Icon(MuseIcons.FlipHorizontal, null) }, onClick = { menu = false; view = view.copy(flipped = !view.flipped) })
+                        if (project.height > project.width * 2) DropdownMenuItem(text = { Text("Reading preview") }, leadingIcon = { Icon(MuseIcons.BookOpen, null) }, onClick = { menu = false; reading = true })
+                        DropdownMenuItem(text = { Text(project.series?.let { "Series: $it${project.episode?.let { e -> " #$e" } ?: ""}" } ?: "Add to a series…") }, leadingIcon = { Icon(MuseIcons.Stack, null) }, onClick = { menu = false; seriesDialog = true })
                         HorizontalDivider()
                         listOf(
                             "PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
@@ -556,7 +614,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             "PSD (layers)" to arrayOf<Pair<String, Any?>>("format" to "psd"),
                             "PNG for print (300 dpi)" to arrayOf<Pair<String, Any?>>("format" to "png", "dpi" to 300),
                             "This layer" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
-                        ).let { if (project.height > project.width * 2) it + ("webtoon parts" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE)) else it }.forEach { (label, extra) ->
+                        ).let { if (project.height > project.width * 2) it + ("webtoon parts" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE)) +
+                            ("webtoon parts (JPEG)" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE, "format" to "jpeg")) else it }.forEach { (label, extra) ->
                             DropdownMenuItem(text = { Text("Export $label") }, leadingIcon = { Icon(MuseIcons.Download, null) }, onClick = {
                                 menu = false
                                 ctx.runSlow("projects_export", "projectId" to id, *extra) { r -> ctx.toast(if (r.jsonObject.containsKey("parts")) "Saved ${r.str("parts")} parts" else "Saved to ${r.str("savedTo")}") }
@@ -944,6 +1003,39 @@ private fun DrawingCanvas(
     }
 }
 
+/** The episode as readers scroll it: full screen, at the phone's width. */
+@Composable
+private fun WebtoonPreview(project: DrawingProject, onClose: () -> Unit) {
+    val app = LocalContext.current.museApp
+    // shortcut: renders the whole strip as one bitmap capped at 1080 px wide; tile it if very long episodes run out of memory
+    val strip = remember(project) { app.renderer.bitmap(project, (1080f * project.height / project.width).roundToInt().coerceAtMost(Limits.MAX_CANVAS)).asImageBitmap() }
+    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                androidx.compose.foundation.Image(strip, "Episode preview", Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth)
+            }
+            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) { RoundButton(MuseIcons.Close, "Close preview", onClick = onClose) }
+        }
+    }
+}
+
+@Composable
+private fun SeriesDialog(project: DrawingProject, onDismiss: () -> Unit, onSave: (String, Int?) -> Unit) {
+    var series by remember { mutableStateOf(project.series ?: "") }
+    var episode by remember { mutableStateOf(project.episode?.toString() ?: "") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Series") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(series, { series = it.take(100) }, label = { Text("Series name") }, singleLine = true)
+                OutlinedTextField(episode, { episode = it.filter(Char::isDigit).take(5) }, label = { Text("Episode") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                Text("Leave the name empty to take it out of the series.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(series.trim(), episode.toIntOrNull()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
 /** Manga focus / speed lines with a few knobs; they land as strokes on the layer, centred on a focus-line ruler if one is set. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1175,11 +1267,11 @@ class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Uni
 
 /** Comic balloon shapes as the app names them. */
 private val BALLOON_NAMES = mapOf("oval" to "Speech", "box" to "Box", "round" to "Round", "shout" to "Shout", "thought" to "Thought",
-    "whisper" to "Whisper", "narration" to "Caption", "none" to "SFX")
+    "whisper" to "Whisper", "wavy" to "Shaky", "narration" to "Caption", "none" to "SFX")
 
 private fun balloonIcon(shape: String) = when (shape) {
     "box" -> MuseIcons.Rectangle; "round" -> MuseIcons.ChatDots; "shout" -> MuseIcons.Lightning; "thought" -> MuseIcons.Cloud
-    "whisper" -> MuseIcons.ChatTeardrop; "narration" -> MuseIcons.Article; "none" -> MuseIcons.TextFields; else -> MuseIcons.ChatCircle
+    "whisper" -> MuseIcons.ChatTeardrop; "narration" -> MuseIcons.Article; "wavy" -> MuseIcons.Waveform; "none" -> MuseIcons.TextFields; else -> MuseIcons.ChatCircle
 }
 
 /** Webtoon export: parts this tall, a common upload size. */

@@ -83,6 +83,13 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
         return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it); bmp.recycle() }.toByteArray()
     }
 
+    override fun jpeg(p: Platform.Pixels): ByteArray {
+        // JPEG has no transparency: white under the paint
+        val bmp = android.graphics.Bitmap.createBitmap(p.width, p.height, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bmp).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(p.px, 0, p.width, 0f, 0f, p.width, p.height, true, null) }
+        return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it); bmp.recycle() }.toByteArray()
+    }
+
     override fun decode(bytes: ByteArray): Platform.Pixels {
         val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: fail("That picture could not be read.")
         return Platform.Pixels(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height).also { bmp.recycle() }

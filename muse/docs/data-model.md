@@ -188,6 +188,11 @@ All new fields have defaults, so older files load unchanged (no format bump).
 - `DrawingProject.guides: DrawingGuides{ruler, symmetry}`: the ruler and symmetry, saved with the drawing.
   `Ruler.radial` (lines through x1,y1: focus lines) and `Ruler.squash` (< 1 on a circle ruler makes it an ellipse whose long axis
   ends at x2,y2) default to false and 1, so older drawings load unchanged.
+- `DrawingLayer.panels: [Panel{id, points: [x, y, ...], border, color}]`: comic panel borders, kept editable on the layer.
+  `DrawingLayer.inPanel`: a panel id (on any layer); the layer's paint shows only inside it, its balloons are never cut.
+  Deleting a panel frees the layers clipped to it.
+- `Balloon.rotation` (degrees) and the `wavy` balloon shape. `DrawingProject.series` / `episode` group comic episodes on Home.
+- Layer effects `halftone` and `tone_lines` (screentone): the layer's shading becomes black dots or lines.
 - `Stroke.within`: a pixel selection, which is a hidden white PNG asset whose alpha is how much shows (longest side ≤ 2048,
   `sourceProjectId` = the drawing). The stroke, fill or gradient only paints inside it. `brush = "selection"` fills (or, with
   `erase`, clears) the whole selection. Selections are frozen when made, so later painting does not move them. They are not

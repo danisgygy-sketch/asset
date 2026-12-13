@@ -238,7 +238,14 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
 
     /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own; [p] is the document it belongs to. */
     internal fun drawLayerContent(c: Canvas, l: DrawingLayer, p: DrawingProject) {
+        // art clipped to its panel; borders and balloons go over it, uncut, as balloons often break out of a panel
+        val cut = l.inPanel?.let { id -> p.layers.firstNotNullOfOrNull { o -> o.panels.firstOrNull { it.id == id } } }
+        if (cut != null) { c.save(); c.clipPath(polygon(cut.points)) }
         drawUnmasked(c, l, p)
+        if (cut != null) c.restore()
+        l.panels.filter { it.border > 0f }.forEach { pn ->
+            c.drawPath(polygon(pn.points), Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = pn.border; color = colorToArgb(pn.color); strokeJoin = Paint.Join.MITER })
+        }
         l.balloons.forEach { drawBalloon(c, it) }
         val m = l.mask?.takeIf { it.enabled } ?: return
         // the mask's paint hides the layer (shows it, inverted): drawn apart, then cut out of what is already on [c]
@@ -704,8 +711,10 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
         }
     }
 
+    fun polygon(pts: List<Float>) = Path().apply { pts.chunked(2).forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x, y) else lineTo(x, y) }; close() }
+
     /** How far the text sits in from a balloon's edge, as a fraction of its size: curved shapes hold their text nearer the middle. */
-    private fun inset(shape: String) = when (shape) { "oval", "whisper" -> 0.15f; "thought" -> 0.18f; "shout" -> 0.21f; "none" -> 0f; else -> 0.06f }
+    private fun inset(shape: String) = when (shape) { "oval", "whisper", "wavy" -> 0.15f; "thought" -> 0.18f; "shout" -> 0.21f; "none" -> 0f; else -> 0.06f }
 
     /** A balloon's words, wrapped to the inside of its shape and centred. */
     fun balloonText(b: Balloon): StaticLayout {
@@ -752,6 +761,17 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
                     p.op(c, Path.Op.UNION)
                 }
             }
+            "wavy" -> {
+                // an oval whose edge ripples: a trembling voice
+                val n = 160
+                for (i in 0..n) {
+                    val a = 2 * Math.PI * i / n
+                    val k = 1 + 0.035f * sin(a * 18).toFloat()
+                    val (x, y) = cx + (rx * k * cos(a)).toFloat() to cy + (ry * k * sin(a)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+            }
             else -> p.addOval(r, Path.Direction.CW)
         }
         val tx = b.tailX; val ty = b.tailY
@@ -768,8 +788,17 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
     }
 
     /** Draws a comic balloon: fill, outline (dashed for whispers), tail and the centred words. */
-    fun drawBalloon(c: Canvas, b: Balloon) {
-        val r = balloonBounds(b)
+    fun drawBalloon(c: Canvas, turned: Balloon) {
+        val r = balloonBounds(turned)
+        // the canvas turns with the balloon, so its tail tip is turned back to keep pointing at the speaker
+        val tx0 = turned.tailX; val ty0 = turned.tailY
+        val b = if (turned.rotation == 0f || tx0 == null || ty0 == null) turned else {
+            val a = Math.toRadians(-turned.rotation.toDouble())
+            val (dx, dy) = tx0 - r.centerX() to ty0 - r.centerY()
+            turned.copy(tailX = r.centerX() + (dx * cos(a) - dy * sin(a)).toFloat(), tailY = r.centerY() + (dx * sin(a) + dy * cos(a)).toFloat())
+        }
+        c.save()
+        c.rotate(b.rotation, r.centerX(), r.centerY())
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorToArgb(b.fill) }
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = b.strokeWidth; color = colorToArgb(b.stroke); strokeJoin = Paint.Join.ROUND
@@ -802,6 +831,7 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             t.paint.apply { style = Paint.Style.FILL; color = colorToArgb(b.color) }
         }
         t.draw(c)
+        c.restore()
         c.restore()
     }
 
@@ -890,6 +920,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 
         val old = activeLayer
         val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.effects.active().isEmpty() && l.appearance == null && l.mask?.enabled != true && old.mask == l.mask &&
+            l.inPanel == null && l.panels.isEmpty() && old.panels.isEmpty() && // a panel cut, or borders above the paint, redraw the layer too
             l.balloons.isEmpty() && old.balloons.isEmpty() && // balloons sit above the paint: a new stroke under them redraws the layer
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || (it.brush in PIXEL_BRUSHES && it.within != null) }
         if (appended) {

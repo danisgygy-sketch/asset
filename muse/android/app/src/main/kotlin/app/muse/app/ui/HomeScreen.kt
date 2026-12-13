@@ -338,13 +338,17 @@ private val FILTERS = listOf("All", "Drawings", "Designs", "Videos")
 @Composable
 private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Composable (Project) -> Unit, open: (Project) -> Unit) {
     var filter by rememberSaveable { mutableStateOf("All") }
-    val shown = projects.filter {
+    // a comic series gets its own pill, its episodes in order
+    val series = projects.mapNotNull { (it as? DrawingProject)?.series }.distinct().sorted()
+    val picked = filter.removePrefix("Series: ").takeIf { filter.startsWith("Series: ") }
+    val shown = if (picked != null) projects.filter { (it as? DrawingProject)?.series == picked }.sortedBy { (it as DrawingProject).episode ?: Int.MAX_VALUE }
+    else projects.filter {
         when (filter) { "Drawings" -> it is DrawingProject; "Designs" -> it is DesignProject; "Videos" -> it is VideoProject; else -> true }
     }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FILTERS.forEach { f -> Pill(filter == f, f) { filter = f } }
+                (FILTERS + series.map { "Series: $it" }).forEach { f -> Pill(filter == f, f) { filter = f } }
             }
         }
         if (shown.isEmpty()) item { EmptyHint(MuseIcons.Folder, "plant", "No projects here yet.") }
@@ -355,7 +359,7 @@ private fun ProjectsTab(modifier: Modifier, projects: List<Project>, menu: @Comp
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${kindOf(p)} · ${detailsOf(p)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text((p as? DrawingProject)?.series?.let { "$it${p.episode?.let { e -> " · Ep $e" } ?: ""} · " }.orEmpty() + "${kindOf(p)} · ${detailsOf(p)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Edited ${ago(LocalContext.current.museApp.muse.modifiedAt(p.id))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     menu(p)

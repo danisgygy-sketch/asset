@@ -46,6 +46,9 @@ data class DrawingProject(
     val references: List<String> = emptyList(),
     /** The ruler and symmetry the artist left on, kept with the drawing. */
     val guides: DrawingGuides? = null,
+    /** Comics: the series this drawing is an episode or page of, and its number; Home groups by series. */
+    val series: String? = null,
+    val episode: Int? = null,
 ) : Project {
     fun folderOf(l: DrawingLayer) = l.folder?.let { f -> folders.firstOrNull { it.id == f } }
     /** Shown: the layer and its folder are visible. */
@@ -103,10 +106,18 @@ data class DrawingLayer(
     val effects: List<Fx> = emptyList(),
     /** Outline, drop shadow and glow around what the layer shows. */
     val appearance: Appearance? = null,
+    /** Comic panel borders kept on this layer, editable. */
+    val panels: List<Panel> = emptyList(),
+    /** Show the layer's paint only inside this panel (any layer's); null = everywhere. Balloons are never cut. */
+    val inPanel: String? = null,
 )
 
-/** The balloon shapes: speech, rectangle, rounded box, shout (spiky), thought (cloud), whisper (dashed), narration (caption box), none (bare text, e.g. SFX). */
-val BALLOON_SHAPES = listOf("oval", "box", "round", "shout", "thought", "whisper", "narration", "none")
+/** A comic panel: a closed outline ([points] x, y pairs, canvas px) drawn as a border [border] px wide. */
+@Serializable
+data class Panel(val id: String, val points: List<Float>, val border: Float = 6f, val color: String = "#FF111111")
+
+/** The balloon shapes: speech, rectangle, rounded box, shout (spiky), thought (cloud), whisper (dashed), wavy (a shaky voice), narration (caption box), none (bare text, e.g. SFX). */
+val BALLOON_SHAPES = listOf("oval", "box", "round", "shout", "thought", "whisper", "wavy", "narration", "none")
 
 /**
  * A comic balloon: [text] inside a [shape] centred on ([x], [y]), [width] wide. [height] 0 = just tall enough for the
@@ -131,6 +142,8 @@ data class Balloon(
     val fill: String = "#FFFFFFFF",
     val stroke: String = "#FF111111",
     val strokeWidth: Float = 4f,
+    /** Turn in degrees around its centre (sound effects are often slanted). */
+    val rotation: Float = 0f,
 )
 
 /**

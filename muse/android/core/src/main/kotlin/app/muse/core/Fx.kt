@@ -16,7 +16,7 @@ data class Fx(val type: String, val amount: Float = 0.5f, val enabled: Boolean =
 
 val FX_TYPES = listOf("blur", "glow", "sharpen", "glitch", "vignette")
 /** Layers are drawn by the renderer (not the video export's GL shaders), so they take a few more. */
-val LAYER_FX = FX_TYPES + listOf("noise", "pixelate", "posterize", "invert", "chromatic", "motion_blur")
+val LAYER_FX = FX_TYPES + listOf("noise", "pixelate", "posterize", "invert", "chromatic", "motion_blur", "halftone", "tone_lines")
 const val MAX_FX = 8
 /** A glitch jumps to a new look this often. */
 const val GLITCH_STEP_MS = 83L
@@ -139,6 +139,25 @@ fun applyFx(px: IntArray, w: Int, h: Int, fx: Fx, box: IntArray = intArrayOf(0, 
                 for (dx in -len..len) { val c = at(x + dx, y); val al = c ushr 24; a += al; r += ch(c, 16) * al; g += ch(c, 8) * al; b += ch(c, 0) * al }
                 val n = 2 * len + 1
                 out[y * bw + x] = if (a == 0) 0 else ((a / n) shl 24) or ((r / a) shl 16) or ((g / a) shl 8) or (b / a)
+            }
+        }
+        "halftone", "tone_lines" -> {
+            // screentone: the layer's shading becomes black dots (45° screen) or lines, as big as it is dark
+            val cell = maxOf(3f, (0.004f + fx.amount * 0.02f) * short)
+            fun dark(c: Int) = (1 - (0.3f * ch(c, 16) + 0.59f * ch(c, 8) + 0.11f * ch(c, 0)) / 255f) * (c ushr 24) / 255f
+            val r2 = 0.70710677f
+            for (y in 0 until bh) for (x in 0 until bw) {
+                val cover = if (fx.type == "halftone") {
+                    val (u, v) = (x + y) * r2 to (x - y) * r2
+                    val (cu, cv) = (kotlin.math.floor(u / cell) + 0.5f) * cell to (kotlin.math.floor(v / cell) + 0.5f) * cell
+                    val d = dark(at(((cu + cv) * r2).roundToInt(), ((cu - cv) * r2).roundToInt()))
+                    val rad = cell * kotlin.math.sqrt(d / Math.PI.toFloat())
+                    (rad - hypot(u - cu, v - cv) + 0.5f).coerceIn(0f, 1f)
+                } else {
+                    val d = dark(src[y * bw + x])
+                    (d * cell / 2 - kotlin.math.abs((y % cell) - cell / 2) + 0.5f).coerceIn(0f, 1f)
+                }
+                out[y * bw + x] = (cover * 255).roundToInt() shl 24
             }
         }
         "vignette" -> for (y in 0 until bh) for (x in 0 until bw) {

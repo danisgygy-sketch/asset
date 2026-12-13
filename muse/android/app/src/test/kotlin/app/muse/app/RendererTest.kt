@@ -622,6 +622,23 @@ class RendererTest {
         assertEquals(0xFFFFFF, outlined.rgb(50, 10))       // far away: untouched
     }
 
+    @Test fun panelsCutArtAndDrawBordersAndScreentoneMakesDots() {
+        // a red fill clipped into the left panel of two; borders drawn black on the panel layer
+        val panels = DrawingLayer("p", "Panels", panels = listOf(Panel("a", listOf(10f, 10f, 45f, 10f, 45f, 90f, 10f, 90f), 4f), Panel("b", listOf(55f, 10f, 90f, 10f, 90f, 90f, 55f, 90f), 4f)))
+        val art = DrawingLayer("l", "Art", strokes = listOf(Stroke("s", listOf(0f, 50f, 1f, 100f, 50f, 1f), "#FFFF0000", 30f)), inPanel = "a")
+        val b = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(art, panels)), 100)
+        assertEquals(0xFF0000, b.rgb(30, 50))   // inside panel a
+        assertEquals(0xFFFFFF, b.rgb(70, 50))   // panel b: cut away
+        assertEquals(0xFFFFFF, b.rgb(5, 50))    // the margin: cut away
+        assertEquals(0x111111, b.rgb(10, 30))   // a border, in the default ink
+        // a 50% grey layer as halftone: dots of black on white, covering about half
+        val grey = DrawingLayer("g", "g", strokes = listOf(Stroke("s", listOf(0f, 200f, 1f, 400f, 200f, 1f), "#FF808080", 400f)), effects = listOf(Fx("halftone", 1f)))
+        val t = r.bitmap(DrawingProject("d", "D", 400, 400, "#FFFFFFFF", listOf(grey)), 400)
+        val px = (100 until 300).flatMap { x -> (100 until 300).map { y -> t.rgb(x, y) and 0xFF } }
+        assertEquals(0.5f, px.sum() / 255f / px.size, 0.12f)                       // half the ink
+        assertTrue(px.count { it < 40 || it > 215 } > px.size * 0.6f)              // mostly solid dots and paper, few greys
+    }
+
     @Test fun colourJitterVariesStampsAndATaperCanFade() {
         val line = (0..40).flatMap { i -> listOf(10f + i * 7.5f, 50f, 1f) }
         fun draw(spec: BrushSpec) = r.bitmap(DrawingProject("d", "D", 320, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",

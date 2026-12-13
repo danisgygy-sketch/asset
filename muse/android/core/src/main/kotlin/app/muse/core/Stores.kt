@@ -188,6 +188,9 @@ interface Platform {
     /** [p] as PNG bytes. */
     fun png(p: Pixels): ByteArray = fail("Saving pictures is not available on this platform.")
 
+    /** [p] as JPEG bytes on white (high quality). */
+    fun jpeg(p: Pixels): ByteArray = fail("Saving pictures is not available on this platform.")
+
     /** A PNG or JPEG back to pixels. */
     fun decode(bytes: ByteArray): Pixels = fail("Reading pictures is not available on this platform.")
 }

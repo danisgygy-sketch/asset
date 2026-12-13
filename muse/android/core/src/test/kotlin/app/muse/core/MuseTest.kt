@@ -16,6 +16,7 @@ class FakePlatform : Platform {
     }
     override fun pixels(project: DrawingProject, layerId: String?, maxSize: Int) = picture(project, maxSize)
     // raw, not PNG: width, height, then the pixels
+    override fun jpeg(p: Platform.Pixels) = png(p)
     override fun png(p: Platform.Pixels): ByteArray = java.nio.ByteBuffer.allocate(8 + p.px.size * 4).putInt(p.width).putInt(p.height).apply { p.px.forEach { putInt(it) } }.array()
     override fun decode(bytes: ByteArray): Platform.Pixels = java.nio.ByteBuffer.wrap(bytes).let { b -> val w = b.int; val h = b.int; Platform.Pixels(IntArray(w * h) { b.int }, w, h) }
 }
@@ -465,6 +466,46 @@ class MuseTest {
         assertEquals(30, m.ok("drawing_action_lines", "projectId" to pid, "layerId" to lid, "count" to 30, "color" to "#FF2040").jsonObject["strokes"]!!.jsonPrimitive.int)
         assertEquals(30, (m.project(pid) as DrawingProject).layers.last().strokes.count { it.color == "#FFFF2040" })
         assertContains(m.err("drawing_action_lines", "projectId" to pid, "layerId" to lid, "kind" to "zoom"), "focus, speed")
+    }
+
+    @Test fun `comic panels lay out, divide along a line, clip a layer and go away cleanly`() {
+        val grid = panelGrid(100, 200, 2, 1, 10f, 10f)
+        assertEquals(listOf(10f, 10f, 90f, 10f, 90f, 95f, 10f, 95f), grid[0]); assertEquals(105f, grid[1][1])
+        val (top, bottom) = dividePanel(listOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f), 0f, 50f, 100f, 50f, 10f)!!
+        assertEquals(4500f, area(top), 1f); assertEquals(4500f, area(bottom), 1f)
+        assertTrue(inside(top, 50f, 70f) != inside(bottom, 50f, 70f))
+        assertNull(dividePanel(listOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f), 0f, 150f, 100f, 150f, 10f)) // misses
+        val (a, b) = dividePanel(listOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f), 0f, 30f, 100f, 70f, 0f)!! // slanted: two quads
+        assertEquals(10000f, area(a) + area(b), 1f)
+
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "Ep", "width" to 800, "height" to 2400).s("projectId")
+        val art = (m.project(pid) as DrawingProject).layers.last().id
+        val r = m.ok("drawing_panels", "projectId" to pid, "action" to "layout", "rows" to 3, "cols" to 1)
+        val lid = r.s("layerId"); val ids = r.jsonObject["panelIds"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(3, ids.size); assertEquals("Panels", (m.project(pid) as DrawingProject).layers.last().name)
+        val cut = m.ok("drawing_panels", "projectId" to pid, "action" to "divide", "panelId" to ids[0], "x1" to 400, "y1" to 0, "x2" to 400, "y2" to 2400)
+        assertEquals(4, cut.jsonObject["panelIds"]!!.jsonArray.size)
+        assertContains(m.err("drawing_panels", "projectId" to pid, "action" to "divide", "panelId" to ids[1], "x1" to 0, "y1" to 5, "x2" to 800, "y2" to 5), "does not cut")
+        m.ok("drawing_panels", "projectId" to pid, "action" to "update", "panelId" to ids[1], "border" to 0, "color" to "#FF2244")
+        assertEquals(0f, (m.project(pid) as DrawingProject).layers.last().panels.first { it.id == ids[1] }.border)
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to art, "inPanel" to ids[1])
+        assertEquals(ids[1], (m.project(pid) as DrawingProject).layers.first { it.id == art }.inPanel)
+        assertContains(m.err("drawing_update_layer", "projectId" to pid, "layerId" to art, "inPanel" to "nope"), "No panel")
+        m.ok("drawing_panels", "projectId" to pid, "action" to "delete", "panelId" to ids[1])
+        assertNull((m.project(pid) as DrawingProject).layers.first { it.id == art }.inPanel) // freed when its panel goes
+        // moving the panel layer moves the borders; a new layout replaces them
+        m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to lid, "dx" to 10)
+        assertEquals(42f, (m.project(pid) as DrawingProject).layers.first { it.id == lid }.panels.first().points[0], 0.01f)
+        m.ok("drawing_panels", "projectId" to pid, "action" to "layout", "layerId" to lid, "rows" to 1, "cols" to 2)
+        assertEquals(2, (m.project(pid) as DrawingProject).layers.first { it.id == lid }.panels.size)
+        // balloons turn; the shaky one is a shape; series and episode
+        val bal = m.ok("drawing_add_balloon", "projectId" to pid, "text" to "BOOM", "x" to 400, "y" to 300, "shape" to "wavy", "rotation" to -15).s("balloonId")
+        assertEquals(-15f, (m.project(pid) as DrawingProject).layers.flatMap { it.balloons }.first { it.id == bal }.rotation)
+        m.ok("drawing_set_series", "projectId" to pid, "series" to " Moon Road ", "episode" to 3)
+        (m.project(pid) as DrawingProject).let { assertEquals("Moon Road" to 3, it.series to it.episode) }
+        m.ok("drawing_set_series", "projectId" to pid, "series" to "")
+        (m.project(pid) as DrawingProject).let { assertNull(it.series); assertNull(it.episode) }
     }
 
     @Test fun `flood fill stops at lines and tucks under their soft edge`() {
@@ -1632,6 +1673,8 @@ class MuseTest {
         val out = m.ok("projects_export", "projectId" to pid, "sliceHeight" to 1500).jsonObject
         assertEquals(5, out["parts"]!!.jsonPrimitive.int)
         assertEquals("Pictures/Muse/Ep 1-05.png", out["savedTo"]!!.jsonArray.last().jsonPrimitive.content)
-        assertContains(m.err("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "jpeg"), "PNG")
+        // upload-ready JPEG parts
+        assertEquals("Pictures/Muse/Ep 1-01.jpg", m.ok("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "jpeg").jsonObject["savedTo"]!!.jsonArray[0].jsonPrimitive.content)
+        assertContains(m.err("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "psd"), "PSD")
     }
 }

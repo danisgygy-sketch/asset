@@ -147,3 +147,38 @@ What Muse had before B10:
 - Photoshop .abr and .grd import (proprietary formats).
 - The long tail of style filters (bevel, emboss, stained glass, QR code...).
 - PSD import, and PSD folders / masks / live effects (they come out flattened into each layer); CMYK.
+
+## B11: complete manhwa toolkit, and a professional Creative Studio
+
+Goal (the user's words): make the manhwa tools complete ("lengkap full"), and deepen Creative Studio so its videos, edits
+and posters are on a par with professional work.
+
+Research (December 2026): what Clip Studio EX, ibis Paint, MediBang and the webtoon platforms' own creator guides offer
+for comics, and what CapCut / VN / Canva Pro offer for video and posters. What Muse already had:
+- **Comics:** webtoon canvases, balloons in 8 shapes with tails, bare SFX text with an outline, action lines, slice
+  export, PSD.
+- **Video:** 13 transitions, bézier keyframes, masks, chroma key, speed ramps, picture-in-picture, audio lanes and ducking.
+- **Posters:** templates, print presets with bleed, gradients on shapes, text outline/background, appearance effects.
+
+| # | Item | Pros have | Muse after B11 |
+|---|---|---|---|
+| B11.1 | Comic panels | CSP frame borders and frame cutting, ibis frame divider | ✅ Panel borders on a layer (layout r×c with gutter and margin, webtoon stack), divide a panel along any line, each layer can be clipped to a panel |
+| B11.2 | Screentone | CSP tone layers, ibis screentone | ✅ Halftone dots and line tone as non-destructive layer effects (size = amount) |
+| B11.3 | SFX and balloon styling | CSP text tools, warped text | ✅ Balloons and SFX turn (rotation); wavy balloon for a shaky voice |
+| B11.4 | Webtoon reading preview | platform previews | ✅ Scroll the episode at phone width, as readers will |
+| B11.5 | Series and episodes | CSP story management | ✅ Drawings carry a series name and episode number; Home groups them |
+| B11.6 | Upload-ready webtoon export | platform limits (800 px wide, JPEG/PNG parts) | ✅ Slices as JPEG too |
+| B11.7 | Captions | CapCut / VN captions, SRT | A caption track with one style (font, size, colours, box, position); SRT import and export |
+| B11.8 | Animated titles | typewriter / word-by-word reveals | Text overlays reveal by letter or word |
+| B11.9 | Colour looks | filters and LUTs | 10 film looks (warm, cool, vintage, noir, teal & orange, ...) with strength, on clips and images, in preview and export |
+| B11.10 | Curved and gradient text | Canva curved text | Text on an arc, and gradient-filled text |
+| B11.11 | Print-ready poster | Canva PDF print | PDF export at the chosen dpi |
+| B11.12 | Export quality | resolution / fps / bitrate | Export at 720p, 1080p or 4K, with standard or high quality |
+| B11.13 | Freeze frame | CapCut freeze | Hold a clip's frame as a still for a chosen time |
+| B11.14 | One-tap text styles | Canva text effects | Neon, outline, shadow, retro, label and more as presets |
+
+⏭ Left out, with reasons:
+- AI auto-captions and AI colouring: they need a speech or vision model on the phone or a server.
+- 3D, and multi-page print manga books (one canvas is one page; the series groups pages or episodes).
+- Reverse playback: Media3 cannot decode backwards cheaply.
+- .cube LUT import: the looks are built in. Import is a follow-up if people ask.
