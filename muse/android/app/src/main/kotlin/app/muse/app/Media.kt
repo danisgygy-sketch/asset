@@ -174,6 +174,33 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
     }
 }
 
+/**
+ * An audio clip's loudness over time (fades, volume keys) on 16-bit PCM. The time comes from the frames passed since the
+ * last flush plus the flush's position, so a seek in the preview lands on the right gain.
+ * shortcut: assumes the position offset counts from the clip's own start; check on a device if fades drift after seeking.
+ */
+@OptIn(UnstableApi::class)
+private class GainEnvelope(private val clip: AudioClip) : androidx.media3.common.audio.BaseAudioProcessor() {
+    private var startUs = 0L
+    private var frames = 0L
+    override fun onConfigure(f: androidx.media3.common.audio.AudioProcessor.AudioFormat) =
+        if (f.encoding == C.ENCODING_PCM_16BIT) f else throw androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException(f)
+    override fun onFlush(m: androidx.media3.common.audio.AudioProcessor.StreamMetadata) { startUs = maxOf(0, m.positionOffsetUs); frames = 0 }
+    override fun queueInput(input: java.nio.ByteBuffer) {
+        val ch = inputAudioFormat.channelCount
+        val rate = inputAudioFormat.sampleRate
+        val out = replaceOutputBuffer(input.remaining())
+        input.order(java.nio.ByteOrder.nativeOrder())
+        while (input.remaining() >= 2 * ch) {
+            val g = clip.gainAt((startUs / 1000) + frames * 1000 / rate)
+            repeat(ch) { out.putShort((input.short * g).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()) }
+            frames++
+        }
+        input.position(input.limit())
+        out.flip()
+    }
+}
+
 private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcessor().apply {
     for (n in 1..2) putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(n, n).scaleBy(v))
 }
@@ -196,8 +223,8 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build() else clipped(uri, c.trimStartMs, c.trimEndMs)
         // crop, then fit or fill the frame, then the clip's own move/scale/turn, then its colour
         val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), if (c.placed) placement(c, p.width, p.height) else null,
-            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }) +
-            fxEffects(c.effects, p.width, p.height) + listOfNotNull(if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
+            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }, keyEffect(c.key)) +
+            fxEffects(c.effects, p.width, p.height) + listOfNotNull(maskEffect(c.mask), if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
         EditedMediaItem.Builder(item)
             // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
             .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
@@ -217,8 +244,8 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             .setDurationUs((a.durationMs ?: v.trimEndMs).coerceAtLeast(1) * 1000)
             .apply { if (v.speed != 1f || v.ramp != null) setSpeed(SpeedParameters(speedOf(v), v.keepPitch)) }
             .setEffects(Effects(listOfNotNull(volume(v.volume)), listOfNotNull(crop(v.crop),
-                Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit))) +
-                fxEffects(v.effects, maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()))))
+                Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit)), keyEffect(v.key)) +
+                fxEffects(v.effects, maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt())) + listOfNotNull(maskEffect(v.mask))))
             .build()
         EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
             .apply { if (start > 0) addGap(start * 1000) }
@@ -242,7 +269,7 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         val (a, uri) = source(ac.assetId)
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
-            .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
+            .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(if (ac.shaped) GainEnvelope(ac) else volume(ac.volume)), emptyList())).build())
             .build()
     }
     return Composition.Builder(sequences)

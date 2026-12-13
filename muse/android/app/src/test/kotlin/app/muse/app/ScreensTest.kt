@@ -87,8 +87,8 @@ class ScreensTest {
     @Test fun straightRulerKeepsAWobblyStrokeOnOneLine() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
-        rule.onNodeWithContentDescription("Ruler: off").performClick()
-        rule.onNodeWithContentDescription("Ruler: straight").assertExists()
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("Straight").performClick()
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.55f, height * 0.35f))
             moveTo(Offset(width * 0.7f, height * 0.38f)); moveTo(Offset(width * 0.85f, height * 0.33f))
@@ -111,10 +111,18 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Eyedropper").performClick()
         rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
         rule.onNodeWithContentDescription("Brush").assertIsOn() // picking a colour hands back the brush
-        repeat(3) { rule.onNodeWithContentDescription("Ruler", substring = true).performClick() }
-        rule.onNodeWithContentDescription("Ruler: mirror").assertExists()
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("Mirror left-right").performClick()
         rule.onRoot().performTouchInput { down(Offset(width * 0.55f, height * 0.35f)); moveTo(Offset(width * 0.7f, height * 0.38f)); up() }
         assertEquals(before + 3, strokes().size) // fill + stroke + its mirror
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("Radial ×6").performClick()
+        rule.onRoot().performTouchInput { down(Offset(width * 0.55f, height * 0.35f)); moveTo(Offset(width * 0.6f, height * 0.38f)); up() }
+        assertEquals(before + 9, strokes().size) // and six turned copies
+        // a drag with the fill tool is a lasso fill
+        rule.onNodeWithContentDescription("Fill").performClick()
+        rule.onRoot().performTouchInput { down(Offset(width * 0.4f, height * 0.3f)); moveTo(Offset(width * 0.7f, height * 0.3f)); moveTo(Offset(width * 0.7f, height * 0.5f)); moveTo(Offset(width * 0.4f, height * 0.5f)); up() }
+        assertEquals("lasso", strokes().last().brush)
     }
 
     @Test fun gradientLassoAndViewTools() {

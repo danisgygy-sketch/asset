@@ -1004,4 +1004,145 @@ class MuseTest {
         val split = insertNode(listOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 100f, 0f, 100f, 0f, 100f, 0f, 1f), 0)
         assertEquals(50f, split[NODE], 0.01f)
     }
+
+    @Test fun `flood fill reads reference lines, closes gaps and expands`() {
+        val w = 30; val h = 24; val ink = 0xFF000000.toInt(); val red = 0xFFFF0000.toInt()
+        // a box of ink from x 5..24, y 2..21, with a 2 px opening in its left side; the paint layer itself is empty
+        val ref = IntArray(w * h)
+        for (x in 5..24) { ref[2 * w + x] = ink; ref[21 * w + x] = ink }
+        for (y in 2..21) { if (y !in 11..12) ref[y * w + 5] = ink; ref[y * w + 24] = ink }
+        fun fill(gap: Int, expand: Int = 0) = IntArray(w * h).also { floodFill(it, w, h, 15, 11, red, ref = ref, gap = gap, expand = expand) }
+        assertEquals(red, fill(0)[0]) // leaks out through the opening
+        val closed = fill(2)
+        assertEquals(0, closed[0]); assertEquals(red, closed[11 * w + 15]); assertEquals(red, closed[3 * w + 6]) // reaches the corners again
+        assertEquals(0, closed[11 * w + 1]) // and not far out of the opening
+        assertEquals(0, closed[2 * w + 15]); assertEquals(red ushr 24, fill(2, expand = 1)[2 * w + 15] ushr 24) // expand tucks under the line
+    }
+
+    @Test fun `reference and lasso fills through the tool`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val id = d.s("projectId"); val ink = d.s("layerId")
+        val color = m.ok("drawing_add_layer", "projectId" to id, "name" to "Colour").s("layerId")
+        val vec = m.ok("drawing_add_layer", "projectId" to id, "name" to "V", "vector" to true).s("layerId")
+        m.ok("drawing_fill", "projectId" to id, "layerId" to color, "x" to 50, "y" to 50, "reference" to ink, "gap" to 4, "tolerance" to 64, "expand" to 2)
+        val f = (m.project(id) as DrawingProject).layers.first { it.id == color }.strokes.single()
+        assertEquals(FillOpts(ink, 4f, 64, 2f), f.fill)
+        m.ok("drawing_fill", "projectId" to id, "layerId" to color, "x" to 5, "y" to 5)
+        assertNull((m.project(id) as DrawingProject).layers.first { it.id == color }.strokes.last().fill) // defaults are not stored
+        assertContains(m.err("drawing_fill", "projectId" to id, "layerId" to color, "x" to 5, "y" to 5, "reference" to "nope"), "nope")
+        assertContains(m.err("drawing_fill", "projectId" to id, "layerId" to vec, "x" to 5, "y" to 5), "lasso")
+        assertContains(m.err("drawing_fill", "projectId" to id, "layerId" to color), "x and y")
+        assertContains(m.err("drawing_fill", "projectId" to id, "layerId" to vec, "lasso" to pts(1f, 1f, 5f, 5f)), "3 points")
+        m.ok("drawing_fill", "projectId" to id, "layerId" to vec, "lasso" to pts(10f, 10f, 90f, 10f, 50f, 90f), "color" to "#00FF00")
+        val tri = (m.project(id) as DrawingProject).layers.first { it.id == vec }.strokes.single()
+        assertEquals("lasso", tri.brush); assertNull(tri.nodes) // a filled shape, not a path
+    }
+
+    @Test fun `perspective snaps to the nearest guide and symmetry makes copies`() {
+        // one point: a stroke heading at the vanishing point runs straight to it; a flat one stays level
+        val toVp = snapPerspective(listOf(0f, 0f, 1f, 48f, 52f, 1f, 90f, 110f, 1f), 3, listOf(100f, 100f))
+        assertEquals(toVp[6], toVp[7], 0.01f)
+        val flat = snapPerspective(listOf(0f, 50f, 1f, 80f, 55f, 1f), 3, listOf(100f, 0f))
+        assertEquals(50f, flat[4], 0.01f)
+        // three points: no level guide any more, so a near-level stroke goes to the closest vanishing point
+        val three = snapPerspective(listOf(0f, 50f, 1f, 80f, 55f, 1f), 3, listOf(1000f, 60f, -1000f, 60f, 0f, 5000f))
+        assertTrue(three[4] > 50f)
+        assertEquals(3, perspectiveDirections(listOf(100f, 0f), 0f, 0f).size)
+        assertEquals(listOf(0f to 1f), perspectiveDirections(listOf(1f, 0f, 2f, 0f, 3f, 0f), 0f, 0f).drop(3).ifEmpty { listOf(0f to 1f) })
+
+        val p = listOf(60f, 50f, 1f)
+        assertEquals(listOf(40f, 50f), Symmetry("vertical", 50f, 50f).copies(p)[1].take(2))
+        assertEquals(4, Symmetry("quad", 50f, 50f).copies(listOf(60f, 40f, 1f)).size)
+        assertEquals(listOf(40f, 60f), Symmetry("quad", 50f, 50f).copies(listOf(60f, 40f, 1f))[3].take(2))
+        val radial = Symmetry("radial", 50f, 50f, count = 4).copies(p)
+        assertEquals(4, radial.size); assertEquals(50f, radial[1][0], 0.01f); assertEquals(60f, radial[1][1], 0.01f) // a quarter turn clockwise
+        assertEquals(12, Symmetry("radial", 50f, 50f, count = 6, mirror = true).copies(p).size)
+        assertEquals(6, Symmetry("radial", 0f, 0f, count = 6).spokes().size)
+
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val sym = buildJsonObject { put("type", "radial"); put("count", 8); put("mirror", true) }
+        m.ok("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(60f, 50f, 70f, 50f), "symmetry" to sym)
+        assertEquals(16, (m.project(d.s("projectId")) as DrawingProject).layers[0].strokes.size)
+        assertContains(m.err("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(1f, 1f), "symmetry" to sym, "mirror" to true), "not both")
+        m.ok("drawing_draw_stroke", "projectId" to d.s("projectId"), "layerId" to d.s("layerId"), "points" to pts(10f, 10f, 30f, 31f), "perspective" to pts(90f, 90f))
+        val st = (m.project(d.s("projectId")) as DrawingProject).layers[0].strokes.last().points
+        assertEquals(st[3], st[4], 0.01f) // on the line to (90, 90)
+    }
+
+    @Test fun `masks and keys - validation, mattes and the pixel math`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "Poster", "preset" to "1:1").s("projectId")
+        val shape = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect").s("layerId")
+        val text = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "HELLO").s("layerId")
+        m.ok("studio_set_mask", "projectId" to pid, "layerId" to shape, "shape" to "ellipse", "feather" to 0.1, "invert" to true)
+        var l = (m.project(pid) as DesignProject).layers.first { it.id == shape }
+        assertEquals(Mask("ellipse", feather = 0.1f, invert = true), l.mask)
+        assertContains(m.err("studio_set_mask", "projectId" to pid, "layerId" to shape, "shape" to "luma"), "source")
+        assertContains(m.err("studio_set_mask", "projectId" to pid, "layerId" to shape, "shape" to "luma", "source" to shape), "own matte")
+        m.ok("studio_set_mask", "projectId" to pid, "layerId" to shape, "shape" to "alpha", "source" to text)
+        l = (m.project(pid) as DesignProject).layers.first { it.id == shape }
+        assertEquals(text, l.mask!!.source); assertTrue(l.mask!!.invert) // other settings kept
+        assertContains(m.err("studio_set_mask", "projectId" to pid, "layerId" to text, "shape" to "luma", "source" to shape), "already uses")
+        m.ok("studio_set_mask", "projectId" to pid, "layerId" to shape, "shape" to "rect")
+        assertNull((m.project(pid) as DesignProject).layers.first { it.id == shape }.mask!!.source)
+        m.ok("studio_set_mask", "projectId" to pid, "layerId" to shape, "remove" to true)
+        assertNull((m.project(pid) as DesignProject).layers.first { it.id == shape }.mask)
+        assertContains(m.err("studio_set_key", "projectId" to pid, "layerId" to shape, "type" to "chroma"), "image")
+
+        val clipAsset = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val vid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        val c = m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clipAsset.id).s("clipId")
+        m.ok("studio_set_key", "projectId" to vid, "clipId" to c, "type" to "chroma", "color" to "#0000FF", "similarity" to 0.3)
+        assertEquals(Key(color = "#FF0000FF", similarity = 0.3f), (m.project(vid) as VideoProject).clips[0].key)
+        assertContains(m.err("studio_set_mask", "projectId" to vid, "clipId" to c, "shape" to "luma", "source" to "x"), "rect or ellipse")
+
+        // chroma: pure green goes, red stays, a greenish skin loses its green cast; luma: dark goes
+        val green = Key()
+        assertEquals(0, keyPixel(green, 0xFF00FF00.toInt()) ushr 24)
+        assertEquals(255, keyPixel(green, 0xFFFF0000.toInt()) ushr 24)
+        val cast = keyPixel(green.copy(spill = 1f), 0xFFC0E0A0.toInt())
+        assertTrue((cast shr 8 and 255) < 0xE0)
+        val luma = Key("luma", threshold = 0.5f, softness = 0.1f)
+        assertEquals(0, keyPixel(luma, 0xFF101010.toInt()) ushr 24); assertEquals(255, keyPixel(luma, 0xFFF0F0F0.toInt()) ushr 24)
+        assertEquals(0, keyPixel(luma.copy(invert = true), 0xFFF0F0F0.toInt()) ushr 24)
+        // masks: inside kept, outside gone, feather in between, invert swaps
+        val rect = Mask("rect", 0.25f, 0.25f, 0.5f, 0.5f)
+        assertEquals(1f, maskAlpha(rect, 50f, 50f, 100f, 100f)); assertEquals(0f, maskAlpha(rect, 5f, 5f, 100f, 100f))
+        val soft = maskAlpha(rect.copy(feather = 0.2f), 25f, 50f, 100f, 100f)
+        assertEquals(0.5f, soft, 0.05f)
+        assertEquals(0f, maskAlpha(rect.copy(invert = true), 50f, 50f, 100f, 100f))
+        assertEquals(0f, maskAlpha(Mask("ellipse", 0f, 0f, 1f, 1f), 3f, 3f, 100f, 100f)) // the corner is outside the ellipse
+        assertEquals(255, matteAlpha(Mask("luma"), -1)); assertEquals(0, matteAlpha(Mask("luma"), 0xFF000000.toInt())); assertEquals(255, matteAlpha(Mask("alpha", invert = true), 0))
+    }
+
+    @Test fun `audio fades, volume keys, crossfade and peaks`() {
+        val m = muse()
+        val song = m.assets.add("au", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 20000)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        val still = m.assets.add("im", "bg", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 15000)
+        val a = m.ok("studio_add_audio_track", "projectId" to pid, "assetId" to song.id, "trimEndMs" to 10000).s("clipId")
+        val b = m.ok("studio_add_audio_track", "projectId" to pid, "assetId" to song.id, "startMs" to 10000, "trimEndMs" to 5000).s("clipId")
+        m.ok("studio_set_audio", "projectId" to pid, "clipId" to a, "fadeInMs" to 1000, "fadeOutMs" to 2000)
+        assertContains(m.err("studio_set_audio", "projectId" to pid, "clipId" to a, "fadeInMs" to 9000), "longer")
+        assertContains(m.err("studio_set_audio", "projectId" to pid, "clipId" to a, "volumeKeys" to pts(0f, 3f)), "volume 0-2")
+        var c = (m.project(pid) as VideoProject).audio[0]
+        assertEquals(0f, c.gainAt(0)); assertEquals(0.5f, c.gainAt(500), 0.001f); assertEquals(1f, c.gainAt(5000)); assertEquals(0.5f, c.gainAt(9000), 0.001f)
+        m.ok("studio_set_audio", "projectId" to pid, "clipId" to a, "fadeInMs" to 0, "fadeOutMs" to 0, "volumeKeys" to pts(2000f, 1f, 4000f, 0.2f))
+        c = (m.project(pid) as VideoProject).audio[0]
+        assertEquals(1f, c.gainAt(0)); assertEquals(0.6f, c.gainAt(3000), 0.001f); assertEquals(0.2f, c.gainAt(9000), 0.001f); assertTrue(c.shaped)
+        m.ok("studio_crossfade_audio", "projectId" to pid, "fromClipId" to a, "toClipId" to b, "durationMs" to 1500)
+        val (x, y) = (m.project(pid) as VideoProject).audio
+        assertEquals(1500, x.fadeOutMs); assertEquals(1500, y.fadeInMs); assertEquals(8500, y.startMs)
+        assertContains(m.err("studio_crossfade_audio", "projectId" to pid, "fromClipId" to a, "toClipId" to b, "durationMs" to 4000), "half")
+        assertFalse(museJson.decodeFromString(AudioClip.serializer(), """{"id":"a","assetId":"s","startMs":0,"trimStartMs":0,"trimEndMs":10}""").shaped)
+
+        // peaks: one per 1/50 s, the loudest of each, all channels
+        val pb = PeakBuilder(1000, 2)
+        pb.add(ShortArray(40) { if (it == 5) 16384 else 100 }); pb.add(ShortArray(40) { -32767 })
+        val peaks = pb.result()
+        assertEquals(2, peaks.size); assertEquals(0.5f, peaks[0], 0.001f); assertEquals(1f, peaks[1], 0.001f)
+    }
 }

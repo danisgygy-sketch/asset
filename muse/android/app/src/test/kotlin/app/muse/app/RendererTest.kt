@@ -442,4 +442,60 @@ class RendererTest {
         // plain cuts stay on one track
         assertEquals(1, composition(p.copy(clips = p.clips.map { it.copy(transition = "cut") }), assets, r).sequences.size)
     }
+
+    @Test fun referenceFillColoursUnderLineartAndLassoFillsAShape() {
+        // a ring of ink on "Lines", colour on an empty layer under it reading the lines
+        val ring = Stroke("r", (0..64).flatMap { k -> val a = k / 64.0 * Math.PI * 2; listOf(50f + 30f * kotlin.math.cos(a).toFloat(), 50f + 30f * kotlin.math.sin(a).toFloat(), 1f) }, "#FF000000", 4f)
+        val fill = Stroke("f", listOf(50f, 50f, 1f), "#FFFF0000", 1f, brush = "fill", fill = FillOpts("lines"))
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("c", "Colour", strokes = listOf(fill)), DrawingLayer("lines", "Lines", strokes = listOf(ring))))
+        val b = r.bitmap(p, 100)
+        assertEquals(0xFF0000, b.rgb(50, 50)); assertEquals(0xFFFFFF, b.rgb(5, 5)) // inside coloured, outside untouched
+        // without the reference, the empty layer's fill floods everything
+        assertEquals(0xFF0000, r.bitmap(p.copy(layers = listOf(DrawingLayer("c", "Colour", strokes = listOf(fill.copy(fill = null))), p.layers[1])), 100).rgb(5, 5))
+        // "all" reads every layer, the same here; the drawing cache agrees
+        val all = p.copy(layers = listOf(p.layers[0].copy(strokes = listOf(fill.copy(fill = FillOpts("all")))), p.layers[1]))
+        assertEquals(0xFF0000, r.bitmap(all, 100).rgb(50, 50)); assertEquals(0xFFFFFF, r.bitmap(all, 100).rgb(5, 5))
+        assertEquals(0xFF0000, DrawingCache(r, 100).render(p, "c").getPixel(50, 50) and 0xFFFFFF)
+        val lasso = DrawingProject("l", "L", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("v", "V", vector = true,
+            strokes = listOf(Stroke("t", listOf(10f, 10f, 1f, 90f, 10f, 1f, 10f, 90f, 1f), "#FF00FF00", 1f, brush = "lasso")))))
+        val lb = r.bitmap(lasso, 100)
+        assertEquals(0x00FF00, lb.rgb(20, 20)); assertEquals(0xFFFFFF, lb.rgb(80, 80))
+    }
+
+    @Test fun masksMattesAndKeys() {
+        val box = ShapeLayer("s", "s", 0f, 0f, 100f, 100f, fill = "#FF0000FF", mask = Mask("rect", 0.25f, 0.25f, 0.5f, 0.5f))
+        val p = DesignProject("p", "P", 100, 100, "#FFFFFFFF", listOf(box))
+        val b = r.bitmap(p, 100)
+        assertEquals(0x0000FF, b.rgb(50, 50)); assertEquals(0xFFFFFF, b.rgb(10, 10))
+        val inv = r.bitmap(p.copy(layers = listOf(box.copy(mask = box.mask!!.copy(invert = true)))), 100)
+        assertEquals(0xFFFFFF, inv.rgb(50, 50)); assertEquals(0x0000FF, inv.rgb(10, 10))
+        // a track matte: the blue square shows only through the small black-on-transparent square, which itself is hidden
+        val hole = ShapeLayer("h", "hole", 60f, 60f, 20f, 20f, fill = "#FF000000")
+        val matted = p.copy(layers = listOf(box.copy(mask = Mask("alpha", source = "h")), hole))
+        val mb = r.bitmap(matted, 100)
+        assertEquals(0x0000FF, mb.rgb(70, 70)); assertEquals(0xFFFFFF, mb.rgb(30, 30))
+        // luma: a black matte lets nothing through
+        assertEquals(0xFFFFFF, r.bitmap(p.copy(layers = listOf(box.copy(mask = Mask("luma", source = "h")), hole)), 100).rgb(70, 70))
+        // a green-screen image keyed out shows the background; the red part stays
+        val src = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN); for (x in 20 until 40) for (y in 0 until 20) setPixel(x, y, Color.RED) }
+        val gs = assets.add("gs", "gs", java.io.ByteArrayOutputStream().also { src.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), "image/png", 40, 20, null, 0)
+        val keyed = r.bitmap(DesignProject("k", "K", 100, 50, "#FF000000", listOf(ImageLayer("i", "i", 0f, 0f, 100f, 50f, gs.id, key = Key()))), 100)
+        assertEquals(0x000000, keyed.rgb(20, 25)); assertEquals(0xFF0000, keyed.rgb(80, 25))
+        // a main-track clip with an ellipse mask: the frame's corner is cut
+        val red = solid("mk", Color.RED, 100, 100)
+        val v = VideoProject("v", "V", 100, 100, "#FF000000", clips = listOf(VideoClip("c", red.id, 0, 1000, mask = Mask("ellipse", 0f, 0f, 1f, 1f))))
+        val vb = r.bitmap(v, 100, timeMs = 100)
+        assertEquals(0x000000, vb.rgb(3, 3)); assertEquals(0xFF0000, vb.rgb(50, 50))
+    }
+
+    @Test fun shapedAudioGetsItsOwnGainProcessor() {
+        val v = assets.add("v3", "v", byteArrayOf(0), "video/mp4", 16, 16, null, 0, durationMs = 4000)
+        val song = assets.add("s3", "s", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 4000)
+        val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("a", v.id, 0, 4000)),
+            audio = listOf(AudioClip("m", song.id, 0, 0, 4000, fadeInMs = 500), AudioClip("n", song.id, 0, 0, 4000)))
+        val c = composition(p, assets, r)
+        val music = c.sequences.takeLast(2).map { it.editedMediaItems.last().effects.audioProcessors }
+        assertEquals(1, music[0].size); assertEquals("GainEnvelope", music[0][0].javaClass.simpleName)
+        assertEquals(0, music[1].size) // plain volume 1: nothing to do
+    }
 }

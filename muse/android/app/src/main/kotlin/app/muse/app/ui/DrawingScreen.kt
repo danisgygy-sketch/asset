@@ -57,7 +57,9 @@ import app.muse.app.museApp
 import app.muse.core.Adjust
 import app.muse.core.BLENDS
 import app.muse.core.lassoSplit
-import app.muse.core.mirrored
+import app.muse.core.Symmetry
+import app.muse.core.copies
+import app.muse.core.spokes
 import app.muse.core.DrawingProject
 import app.muse.core.LayerFolder
 import app.muse.core.Ruler
@@ -112,7 +114,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         ?.let { f -> ctx.run("drawing_transform_folder", "projectId" to id, "folderId" to f, *a) }
         ?: ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, *a)
     var ruler by remember { mutableStateOf<Ruler?>(null) }
-    var mirror by remember { mutableStateOf(false) }
+    var symmetry by remember { mutableStateOf<Symmetry?>(null) }
+    var rulerMenu by remember { mutableStateOf(false) }
     var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient" or "lasso": not a brush stroke
     var radial by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<List<Float>?>(null) } // the lasso outline, x, y pairs in document units
@@ -121,6 +124,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var dash by remember { mutableStateOf("solid") }
+    var fillRef by remember { mutableStateOf<String?>(null) } // which lines a bucket fill reads: null = this layer, "all", or a layer id
+    var fillGap by remember { mutableIntStateOf(0) }
+    var fillTolerance by remember { mutableIntStateOf(32) }
+    var fillExpand by remember { mutableIntStateOf(1) }
     var wholeErase by remember { mutableStateOf(false) } // vector eraser: remove every line it touches, not just the touched parts
     var pathStroke by remember { mutableStateOf<String?>(null) } // the line being reshaped with the path tool
     var pathPoint by remember { mutableStateOf<Int?>(null) }
@@ -258,12 +265,32 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             FilterChip(!radial, { radial = false }, { Text("Linear") })
                             FilterChip(radial, { radial = true }, { Text("Radial") })
                         }
-                        special == "fill" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        special == "fill" -> Column {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(if (layer.vector) "Draw around to fill" else "Tap to fill · draw around to lasso-fill", style = MaterialTheme.typography.labelMedium)
+                            if (!layer.vector) {
+                                Box {
+                                    var open by remember { mutableStateOf(false) }
+                                    val refName = when (fillRef) { null -> "this layer"; "all" -> "all layers"; else -> project.layers.firstOrNull { it.id == fillRef }?.name ?: "this layer" }
+                                    AssistChip({ open = true }, { Text("Lines: $refName") }, leadingIcon = { Icon(MuseIcons.Layers, null, Modifier.size(18.dp)) })
+                                    DropdownMenu(open, { open = false }) {
+                                        DropdownMenuItem(text = { Text("This layer") }, onClick = { fillRef = null; open = false })
+                                        DropdownMenuItem(text = { Text("All layers") }, onClick = { fillRef = "all"; open = false })
+                                        project.layers.filter { it.id != layerId }.reversed().forEach { o -> DropdownMenuItem(text = { Text(o.name) }, onClick = { fillRef = o.id; open = false }) }
+                                    }
+                                }
+                                AssistChip({ fillGap = FILL_GAPS.next(fillGap) }, { Text(if (fillGap == 0) "Close gaps: off" else "Close gaps: $fillGap px") })
+                                AssistChip({ fillTolerance = FILL_TOLERANCES.next(fillTolerance) }, { Text("Tolerance: $fillTolerance") })
+                                AssistChip({ fillExpand = FILL_EXPANDS.next(fillExpand) }, { Text("Expand: $fillExpand px") })
+                            }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(pattern == null, { pattern = null }, { Text("Solid") })
                             remember(libraryVersion) { app.muse.library.materials().filter { it.kind == "pattern" || it.kind == "texture" } }.forEach { m ->
                                 Box(Modifier.clip(RoundedCornerShape(10.dp)).then(if (pattern == m.id) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier).padding(3.dp)
                                     .clickable { pattern = m.id }.semantics { contentDescription = "Pattern ${m.name}" }) { MaterialSwatch(m.id, false) }
                             }
+                        }
                         }
                         panel == "brush" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AssistChip({ showBrushLibrary = true }, { Text("Library") }, leadingIcon = { Icon(MuseIcons.Swatches, null, Modifier.size(18.dp)) })
@@ -305,29 +332,45 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
                     ToolButton(MuseIcons.Lasso, "Lasso", special == "lasso") { tool(false, false, null); special = "lasso" }
                     ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
-                    ToolButton(when { mirror -> MuseIcons.FlipHorizontal; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
-                        when { mirror -> "Ruler: mirror"; ruler == null -> "Ruler: off"; ruler!!.circle -> "Ruler: circle"; else -> "Ruler: straight" }, ruler != null || mirror) {
+                    Box {
+                        ToolButton(when { ruler?.perspective == true -> MuseIcons.Perspective; symmetry != null -> MuseIcons.Symmetry; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
+                            "Rulers and symmetry", ruler != null || symmetry != null) { rulerMenu = true }
                         val (w, h) = project.width.toFloat() to project.height.toFloat()
-                        // off → straight → circle → mirror (symmetry) → off
-                        if (mirror) mirror = false
-                        else ruler = when {
-                            ruler == null -> Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2)
-                            !ruler!!.circle -> Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2)
-                            else -> null.also { mirror = true }
+                        DropdownMenu(rulerMenu, { rulerMenu = false }) {
+                            @Composable fun item(text: String, on: Boolean, pick: () -> Unit) = DropdownMenuItem(text = { Text(text) }, onClick = { pick(); rulerMenu = false },
+                                trailingIcon = { if (on) Icon(MuseIcons.Check, null) })
+                            Text("Ruler", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                            item("No ruler", ruler == null) { ruler = null }
+                            item("Straight", ruler?.let { !it.circle && !it.perspective } == true) { ruler = Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2) }
+                            item("Circle", ruler?.circle == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2) }
+                            // vanishing points start on a horizon at 40% height, the third below the picture
+                            item("Perspective: 1 point", ruler?.vanish?.size == 2) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w / 2, h * 0.4f)) }
+                            item("Perspective: 2 points", ruler?.vanish?.size == 4) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.4f, w * 0.95f, h * 0.4f)) }
+                            item("Perspective: 3 points", ruler?.vanish?.size == 6) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.35f, w * 0.95f, h * 0.35f, w / 2, h * 1.3f)) }
+                            HorizontalDivider()
+                            Text("Symmetry", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                            item("No symmetry", symmetry == null) { symmetry = null }
+                            listOf("vertical" to "Mirror left-right", "horizontal" to "Mirror top-bottom", "quad" to "Four ways").forEach { (t, name) ->
+                                item(name, symmetry?.type == t) { symmetry = Symmetry(t, symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2)) }
+                            }
+                            listOf(4, 6, 8, 12, 16).forEach { n -> item("Radial ×$n", symmetry?.let { it.type == "radial" && it.count == n && !it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n) } }
+                            listOf(6, 8, 12).forEach { n -> item("Kaleidoscope ×$n", symmetry?.let { it.type == "radial" && it.count == n && it.mirror } == true) { symmetry = Symmetry("radial", symmetry?.cx ?: (w / 2), symmetry?.cy ?: (h / 2), n, mirror = true) } }
                         }
                     }
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                DrawingCanvas(project, bitmap, split, cache, ruler, mirror, { ruler = it }, view, { view = it }, Modifier.fillMaxSize(),
+                DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
                     path = if (special == "path") PathTool(editing?.nodes, ::pathDone) else null,
                     liveStrokes = { pts ->
                         when (special) {
-                            "lasso", "pick", "fill", "path" -> emptyList()
+                            "lasso", "pick", "path" -> emptyList()
+                            // a drag with the fill tool is a lasso fill: show the shape filling in
+                            "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
                             else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash).let { s ->
-                                if (mirror) listOf(s, s.copy(points = mirrored(s.points, project.width / 2f))) else listOf(s)
+                                symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
                             }
                         }
                     },
@@ -340,7 +383,15 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         "lasso" -> if (pts.size >= 9) selection = pts.chunked(3).flatMap { it.take(2) }
                         "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
                             "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear")
-                        "fill" -> ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *(pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()))
+                        "fill" -> {
+                            val pat = pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()
+                            val far = pts.chunked(3).any { hypot(it[0] - pts[0], it[1] - pts[1]) > 12f * project.width / 1000f }
+                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat,
+                                "lasso" to JsonArray(pts.chunked(3).map { JsonArray(it.take(2).map(::JsonPrimitive)) }))
+                            else if (layer.vector) ctx.toast("Draw around the area: vector layers fill by lasso")
+                            else ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat,
+                                "reference" to (fillRef?.takeIf { r -> r == "all" || project.layers.any { it.id == r } } ?: "layer"), "gap" to fillGap, "tolerance" to fillTolerance, "expand" to fillExpand)
+                        }
                         "pick" -> {
                             val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
                             color = "#%08X".format(px); special = null
@@ -351,7 +402,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
                             if (erase && layer.vector && wholeErase) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole")
                             else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror, "dash" to dash, *specArgs(if (erase) null else spec))
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec))
                         }
                     }
                 }
@@ -378,6 +429,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
 }
 
 private val STEADY = listOf(0, 2, 4, 8)
+private val FILL_GAPS = listOf(0, 4, 8, 16, 32)
+private val FILL_TOLERANCES = listOf(32, 64, 128, 8, 16)
+private val FILL_EXPANDS = listOf(1, 2, 4, 0)
 private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
 
 @Composable
@@ -455,7 +509,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
  */
 @Composable
 private fun DrawingCanvas(
-    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, mirror: Boolean, onRuler: (Ruler) -> Unit,
+    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, symmetry: Symmetry?, onRuler: (Ruler) -> Unit, onSymmetry: (Symmetry) -> Unit,
     view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, path: PathTool? = null,
     liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
@@ -463,6 +517,8 @@ private fun DrawingCanvas(
     val currentSplit by rememberUpdatedState(split)
     val currentRuler by rememberUpdatedState(ruler)
     val rulerMoved by rememberUpdatedState(onRuler)
+    val currentSymmetry by rememberUpdatedState(symmetry)
+    val symmetryMoved by rememberUpdatedState(onSymmetry)
     val moveDone by rememberUpdatedState(onMoved)
     val currentView by rememberUpdatedState(view)
     val viewChanged by rememberUpdatedState(onView)
@@ -498,10 +554,9 @@ private fun DrawingCanvas(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val start = toDoc(down.position)
                     val reach = 32.dp.toPx() / docScale
-                    // 0: first handle (a straight ruler's end, a round ruler's centre), 1: second handle
-                    val grab = if (lassoing) null else currentRuler?.let { r ->
-                        listOf(r.x1 to r.y1, r.x2 to r.y2).indexOfFirst { (x, y) -> hypot(start.x - x, start.y - y) <= reach }.takeIf { it >= 0 }
-                    }
+                    // the ruler's handles (ends, centre and edge, or vanishing points), then the symmetry centre
+                    val handles = currentRuler?.handles.orEmpty() + listOfNotNull(currentSymmetry?.let { it.cx to it.cy })
+                    val grab = if (lassoing) null else handles.indexOfFirst { (x, y) -> hypot(start.x - x, start.y - y) <= reach }.takeIf { it >= 0 }
                     val pts = ArrayList<Float>()
                     fun add(position: Offset, pressure: Float, type: PointerType) {
                         val d = toDoc(position)
@@ -543,7 +598,14 @@ private fun DrawingCanvas(
                         } else if (!transforming) {
                             val c = pressed[0]
                             val r = currentRuler
-                            if (grab != null && r != null) {
+                            val rh = r?.handles?.size ?: 0
+                            if (grab != null && grab >= rh) {
+                                val d = toDocStep(c.position - last); last = c.position
+                                currentSymmetry?.let { symmetryMoved(it.copy(cx = it.cx + d.x, cy = it.cy + d.y)) }
+                            } else if (grab != null && r != null && r.perspective) {
+                                val d = toDocStep(c.position - last); last = c.position
+                                rulerMoved(r.copy(vanish = r.vanish.mapIndexed { k, v -> if (k / 2 == grab) v + if (k % 2 == 0) d.x else d.y else v }))
+                            } else if (grab != null && r != null) {
                                 val d = toDocStep(c.position - last); last = c.position
                                 rulerMoved(when {
                                     grab == 1 -> r.copy(x2 = r.x2 + d.x, y2 = r.y2 + d.y)
@@ -607,19 +669,32 @@ private fun DrawingCanvas(
                     drawRect(RULER_COLOR, p - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(line))
                 }
             }
-            if (mirror) drawLine(RULER_COLOR, Offset(project.width / 2f, 0f), Offset(project.width / 2f, project.height.toFloat()), line, alpha = 0.8f)
-            ruler?.let { r ->
-                val handle = 10.dp.toPx() / scale
+            val handle = 10.dp.toPx() / scale
+            val far = (project.width + project.height).toFloat() * 4f
+            fun knob(h: Offset) { drawCircle(Color.White, handle, h, alpha = 0.9f); drawCircle(RULER_COLOR, handle, h, style = Stroke(line)) }
+            symmetry?.let { sy ->
+                val c = Offset(sy.cx, sy.cy)
+                sy.spokes().forEach { a -> val r = Math.toRadians(a); drawLine(RULER_COLOR, c, c + Offset(kotlin.math.cos(r).toFloat(), kotlin.math.sin(r).toFloat()) * far, line, alpha = 0.8f) }
+                knob(c)
+            }
+            ruler?.takeIf { it.perspective }?.let { r ->
+                val vps = r.handles.map { (x, y) -> Offset(x, y) }
+                // the horizon through the first two points (level through a single one), then lines fanning out from each point
+                val dir = if (vps.size >= 2) (vps[1] - vps[0]).let { it / it.getDistance().coerceAtLeast(0.001f) } else Offset(1f, 0f)
+                drawLine(RULER_COLOR, vps[0] - dir * far, vps[0] + dir * far, line * 1.5f, alpha = 0.9f)
+                vps.forEach { v ->
+                    for (k in 0 until 24) { val a = Math.PI * 2 * k / 24; drawLine(RULER_COLOR, v, v + Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat()) * far, line / 2, alpha = 0.35f) }
+                    knob(v)
+                }
+            }
+            ruler?.takeIf { !it.perspective }?.let { r ->
                 val a = Offset(r.x1, r.y1); val b = Offset(r.x2, r.y2)
                 if (r.circle) drawCircle(RULER_COLOR, (b - a).getDistance(), a, alpha = 0.8f, style = Stroke(line))
                 else {
                     val dir = (b - a) / (b - a).getDistance().coerceAtLeast(0.001f) * (project.width + project.height).toFloat() * 4f
                     drawLine(RULER_COLOR, a - dir, b + dir, line, alpha = 0.8f)
                 }
-                listOf(a, b).forEach { h ->
-                    drawCircle(Color.White, handle, h, alpha = 0.9f)
-                    drawCircle(RULER_COLOR, handle, h, style = Stroke(line))
-                }
+                listOf(a, b).forEach { knob(it) }
             }
         }
     }
@@ -799,3 +874,8 @@ internal fun FilterSlider(label: String, value: Float, range: ClosedFloatingPoin
 
 /** The path tool's state for the canvas: the chosen line's points, and what to do when a touch ends (from, to, reach in document units). */
 class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Unit)
+
+/** The stroke tool's symmetry argument, or nothing. */
+private fun symmetryArgs(s: Symmetry?): Array<Pair<String, Any?>> = if (s == null) emptyArray() else arrayOf("symmetry" to kotlinx.serialization.json.buildJsonObject {
+    put("type", JsonPrimitive(s.type)); put("cx", JsonPrimitive(s.cx)); put("cy", JsonPrimitive(s.cy)); put("count", JsonPrimitive(s.count)); put("mirror", JsonPrimitive(s.mirror))
+})

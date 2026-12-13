@@ -168,3 +168,94 @@ private fun CurveEditor(easing: String, curve: List<Float>?, onCurve: (List<Floa
     }
     if (!editing) Text("Drag on the graph to shape your own curve.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
+
+/**
+ * A clip's or layer's mask: none, a rectangle or ellipse placed with sliders, or (layers only) another layer as a luma or
+ * alpha track matte; feather and invert for all. [target] names the clip or layer in the tool's terms ("clipId" to id).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MaskSheet(projectId: String, target: Pair<String, String>, mask: Mask?, mattes: List<DesignLayer>?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    fun set(vararg a: Pair<String, Any?>) = ctx.run("studio_set_mask", "projectId" to projectId, target, *a)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Mask", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(mask == null, { set("remove" to true) }, { Text("None") })
+                FilterChip(mask?.shape == "rect", { set("shape" to "rect") }, { Text("Rectangle") })
+                FilterChip(mask?.shape == "ellipse", { set("shape" to "ellipse") }, { Text("Ellipse") })
+                // a matte needs another layer to read; picking the kind picks the nearest layer, changed below
+                if (!mattes.isNullOrEmpty()) listOf("luma" to "Luma matte", "alpha" to "Alpha matte").forEach { (k, name) ->
+                    FilterChip(mask?.shape == k, { set("shape" to k, "source" to (mask?.source ?: mattes.first().id)) }, { Text(name) })
+                }
+            }
+            if (mask == null) {
+                Text(if (mattes.isNullOrEmpty()) "Show only part of it, with a soft edge if you like." else "A shape shows part of it; a matte shows it through another layer's text or picture.",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                return@Column
+            }
+            if (mask.source != null) {
+                Text("Matte layer (hidden, it shapes this one)", style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    mattes.orEmpty().forEach { l -> FilterChip(mask.source == l.id, { set("source" to l.id) }, { Text(l.name) }) }
+                }
+            } else {
+                FilterSlider("Left", mask.x, 0f..1f, "${(mask.x * 100).roundToInt()}%") { set("x" to it) }
+                FilterSlider("Top", mask.y, 0f..1f, "${(mask.y * 100).roundToInt()}%") { set("y" to it) }
+                FilterSlider("Width", mask.width, 0.01f..1f, "${(mask.width * 100).roundToInt()}%") { set("width" to it) }
+                FilterSlider("Height", mask.height, 0.01f..1f, "${(mask.height * 100).roundToInt()}%") { set("height" to it) }
+            }
+            FilterSlider("Feather", mask.feather, 0f..0.5f, "${(mask.feather * 200).roundToInt()}%") { set("feather" to it) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Invert (show the outside)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Switch(mask.invert, { set("invert" to it) })
+            }
+        }
+    }
+}
+
+private val KEY_COLORS = listOf("#FF00FF00" to "Green", "#FF0000FF" to "Blue", "#FFFFFFFF" to "White", "#FF000000" to "Black")
+
+/** Background removal for a clip, image or video layer: off, a chroma key (screen colour + similarity, softness, spill) or a luma key. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun KeySheet(projectId: String, target: Pair<String, String>, key: Key?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    fun set(vararg a: Pair<String, Any?>) = ctx.run("studio_set_key", "projectId" to projectId, target, *a)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Remove background", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(key == null, { set("remove" to true) }, { Text("Off") })
+                FilterChip(key?.type == "chroma", { set("type" to "chroma") }, { Text("Chroma key") })
+                FilterChip(key?.type == "luma", { set("type" to "luma") }, { Text("Luma key") })
+            }
+            when (key?.type) {
+                "chroma" -> {
+                    Text("Screen colour", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KEY_COLORS.forEach { (c, name) -> FilterChip(key.color.equals(c, true), { set("color" to c) }, { Text(name) }) }
+                    }
+                    ColorRow(key.color, { set("color" to it) })
+                    FilterSlider("Similarity", key.similarity, 0f..1f, "${(key.similarity * 100).roundToInt()}%") { set("similarity" to it) }
+                    FilterSlider("Softness", key.softness, 0f..1f, "${(key.softness * 100).roundToInt()}%") { set("softness" to it) }
+                    FilterSlider("Spill", key.spill, 0f..1f, "${(key.spill * 100).roundToInt()}%") { set("spill" to it) }
+                }
+                "luma" -> {
+                    FilterSlider("Threshold", key.threshold, 0f..1f, "${(key.threshold * 100).roundToInt()}%") { set("threshold" to it) }
+                    FilterSlider("Softness", key.softness, 0f..1f, "${(key.softness * 100).roundToInt()}%") { set("softness" to it) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Remove bright parts instead", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                        Switch(key.invert, { set("invert" to it) })
+                    }
+                }
+                else -> Text("Chroma key takes out a screen colour (green screen); luma key takes out dark or bright parts.",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Layers that can be [l]'s track matte: text, shape and image layers other than itself without a matte of their own. */
+internal fun mattesFor(layers: List<DesignLayer>, l: DesignLayer) = layers.filter { it.id != l.id && it !is VideoLayer && it.mask?.source == null }.reversed()

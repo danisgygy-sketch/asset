@@ -19,6 +19,7 @@ class MuseApplication : Application() {
     lateinit var renderer: Renderer; private set
     lateinit var agent: AgentController; private set
     lateinit var exporter: VideoExporter; private set
+    lateinit var waveforms: Waveforms; private set
 
     /** Bumped on every change, so Compose screens re-read the projects they show. */
     val changes = MutableStateFlow(0L)
@@ -28,6 +29,7 @@ class MuseApplication : Application() {
         val assets = AssetStore(File(filesDir, "assets"))
         renderer = Renderer(assets)
         exporter = VideoExporter(this, assets, renderer)
+        waveforms = Waveforms(assets)
         muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)

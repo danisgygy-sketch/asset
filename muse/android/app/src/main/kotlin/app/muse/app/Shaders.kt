@@ -98,6 +98,79 @@ void main() {
 }
 """
 
+// the same formulas as core's keyPixel (straight colours, 0-1)
+private const val KEY = HEAD + """
+uniform float uLuma;
+uniform vec3 uKey;
+uniform vec4 uParams; // similarity, softness, spill, threshold
+uniform float uInvert;
+void main() {
+  vec4 c = at(vUv);
+  float y = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  vec2 cc = vec2((c.b - y) * 0.564, (c.r - y) * 0.713);
+  float keep;
+  if (uLuma > 0.5) {
+    keep = smoothstep(uParams.w - uParams.y / 2.0, uParams.w + uParams.y / 2.0 + 0.0001, y);
+    if (uInvert > 0.5) keep = 1.0 - keep;
+  } else {
+    float ky = dot(uKey, vec3(0.299, 0.587, 0.114));
+    vec2 kc = vec2((uKey.b - ky) * 0.564, (uKey.r - ky) * 0.713);
+    float th = uParams.x * 0.5;
+    keep = smoothstep(th, th + uParams.y * 0.5 + 0.0001, length(cc - kc));
+    float len = length(kc);
+    if (len > 0.0001) { vec2 u = kc / len; float p = dot(cc, u); if (p > 0.0) cc -= u * p * uParams.z; }
+  }
+  float r = y + cc.y / 0.713;
+  float b = y + cc.x / 0.564;
+  float g = (y - 0.299 * r - 0.114 * b) / 0.587;
+  gl_FragColor = vec4(clamp(vec3(r, g, b), 0.0, 1.0), c.a * keep);
+}
+"""
+
+// the same formulas as core's maskAlpha: a rectangle or ellipse in the frame, feathered, maybe inverted
+private const val MASK = HEAD + """
+uniform vec4 uBox; // x, y, width, height as fractions of the frame
+uniform float uEllipse;
+uniform float uFeather;
+uniform float uInvert;
+void main() {
+  vec4 c = at(vUv);
+  vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
+  vec2 h = max(vec2(0.5), uBox.zw * uSize / 2.0);
+  vec2 d2 = p - (uBox.xy * uSize + h);
+  float d;
+  if (uEllipse > 0.5) d = (length(d2 / h) - 1.0) * min(h.x, h.y);
+  else { vec2 q = abs(d2) - h; d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+  float f = uFeather * min(uSize.x, uSize.y);
+  float keep = f < 1.0 ? clamp(0.5 - d, 0.0, 1.0) : 1.0 - smoothstep(-f / 2.0, f / 2.0, d);
+  if (uInvert > 0.5) keep = 1.0 - keep;
+  gl_FragColor = vec4(c.rgb, c.a * keep);
+}
+"""
+
+/** A clip's or video layer's background key as a shader, or null. */
+@UnstableApi
+internal fun keyEffect(k: Key?): GlEffect? = k?.let {
+    val argb = colorToArgb(it.color)
+    ShaderEffect(KEY, 1f) { p, _ ->
+        p.set("uLuma", if (it.type == "luma") 1f else 0f)
+        p.set("uKey", (argb shr 16 and 255) / 255f, (argb shr 8 and 255) / 255f, (argb and 255) / 255f)
+        p.set("uParams", it.similarity, it.softness, it.spill, it.threshold)
+        p.set("uInvert", if (it.invert) 1f else 0f)
+    }
+}
+
+/** A shape mask over the whole frame it is given, or null (track mattes are drawn by the renderer, not here). */
+@UnstableApi
+internal fun maskEffect(m: Mask?): GlEffect? = m?.takeIf { it.source == null && (it.shape == "rect" || it.shape == "ellipse") }?.let {
+    ShaderEffect(MASK, 1f) { p, _ ->
+        p.set("uBox", it.x, it.y, it.width, it.height)
+        p.set("uEllipse", if (it.shape == "ellipse") 1f else 0f)
+        p.set("uFeather", it.feather)
+        p.set("uInvert", if (it.invert) 1f else 0f)
+    }
+}
+
 /** A one-pass fragment shader effect; [uniforms] sets its inputs for each frame from its time (timeline µs). */
 @UnstableApi
 private class ShaderEffect(private val fragment: String, private val amount: Float, private val uniforms: (GlProgram, Long) -> Unit) : GlEffect {

@@ -36,6 +36,9 @@ import app.muse.app.composition
 import app.muse.app.museApp
 import app.muse.core.*
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -103,7 +106,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                     when {
                         clip != null -> ClipPanel(project, clip, playhead) { selected = null }
                         layer != null -> OverlayPanel(project, layer, playhead, onEditText = { editText = it }) { selected = null }
-                        audio != null -> AudioPanel(project, audio) { selected = null }
+                        audio != null -> AudioPanel(project, audio, playhead) { selected = null }
                         else -> {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 ToolItem(MuseIcons.Movie, "Clip") { picker = AssetKind.CLIP }
@@ -253,7 +256,10 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
                 }
                 TrackRow {
                     p.audio.forEach { a ->
-                        Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (app.muse.assets.get(a.assetId)?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id) { onSelect(Track.AUDIO to a.id) }
+                        val asset = app.muse.assets.get(a.assetId)
+                        val peaks by produceState<FloatArray?>(null, a.assetId) { value = asset?.let { withContext(Dispatchers.IO) { app.waveforms.peaks(it) } } }
+                        Bar(a.startMs.dp(), a.lengthMs.dp(), "♪ " + (asset?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id,
+                            overlay = { drawWaveform(a, peaks) }) { onSelect(Track.AUDIO to a.id) }
                     }
                 }
             }
@@ -268,7 +274,7 @@ private fun TrackRow(height: Dp = 32.dp, content: @Composable BoxScope.() -> Uni
     Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), content = content)
 
 @Composable
-private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, thumb: ImageBitmap? = null, onClick: () -> Unit) {
+private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, thumb: ImageBitmap? = null, overlay: (DrawScope.() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         Modifier.offset(x = x).width(maxOf(w, 8.dp)).fillMaxHeight().padding(1.dp).clip(RoundedCornerShape(5.dp))
             .background(color)
@@ -279,6 +285,7 @@ private fun Bar(x: Dp, w: Dp, label: String, color: Color, selected: Boolean, th
         if (thumb != null) Row(Modifier.matchParentSize().padding(start = 0.dp)) {
             repeat((w / 40.dp).toInt() + 1) { Image(thumb, null, Modifier.fillMaxHeight().width(40.dp), contentScale = ContentScale.Crop) }
         }
+        overlay?.let { Canvas(Modifier.matchParentSize(), onDraw = it) }
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = if (thumb != null) Modifier.background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp) else Modifier)
     }
@@ -311,6 +318,8 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
         ToolItem(MuseIcons.Transition, if (c.transition == "cut") "Transition" else label(c.transition), index > 0) { sheet = "transition" }
         ToolItem(MuseIcons.Tune, if (c.adjust == null) "Adjust" else "Adjust (on)") { adjusting = true }
         ToolItem(MuseIcons.MagicWand, if (c.effects.isEmpty()) "Effects" else "Effects (${c.effects.size})") { sheet = "effects" }
+        ToolItem(MuseIcons.Mask, if (c.mask == null) "Mask" else "Mask (on)") { sheet = "mask" }
+        ToolItem(MuseIcons.Key, if (c.key == null) "Remove BG" else "Remove BG (on)") { sheet = "key" }
         ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id); onDone() }
     }
     if (adjusting) AdjustSheet(c.adjust, onDismiss = { adjusting = false }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
@@ -319,6 +328,8 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
         "crop" -> CropSheet(c.crop, c.id, onDismiss = { sheet = null }) { v -> ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, "crop" to JsonArray(v.map(::JsonPrimitive))) }
         "speed" -> SpeedSheet(p.id, "clipId" to c.id, c) { sheet = null }
         "transition" -> TransitionSheet(p, c) { sheet = null }
+        "mask" -> MaskSheet(p.id, "clipId" to c.id, c.mask, null) { sheet = null }
+        "key" -> KeySheet(p.id, "clipId" to c.id, c.key) { sheet = null }
         "effects" -> EffectsSheet(c.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "clipId" to c.id, "effects" to fxJson(it)) }
     }
     if (asset?.type == "video") {
@@ -364,6 +375,8 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEdit
             ToolItem(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
         }
         ToolItem(MuseIcons.MagicWand, if (l.effects.isEmpty()) "Effects" else "Effects (${l.effects.size})") { sheet = "effects" }
+        ToolItem(MuseIcons.Mask, if (l.mask == null) "Mask" else "Mask (on)") { sheet = "mask" }
+        if (l is ImageLayer || l is VideoLayer) ToolItem(MuseIcons.Key, if (l.key == null) "Remove BG" else "Remove BG (on)") { sheet = "key" }
         ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }
     }
     val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
@@ -382,6 +395,8 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEdit
     }
     keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
     if (sheet == "effects") EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
+    if (sheet == "mask") MaskSheet(p.id, "layerId" to l.id, l.mask, if (l is VideoLayer) null else mattesFor(p.layers, l)) { sheet = null }
+    if (sheet == "key") KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Animate", style = MaterialTheme.typography.labelMedium)
         listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").forEach { (id, label) ->
@@ -417,12 +432,34 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEdit
     if (l is TextLayer) ColorRow(l.color, { update("color" to it) })
 }
 
+/**
+ * An audio clip's waveform, its height following the clip's gain over time (so fades and volume keys show), with the gain
+ * itself as a line (the top of the bar is 2×).
+ */
+private fun DrawScope.drawWaveform(a: AudioClip, peaks: FloatArray?) {
+    val w = size.width; val h = size.height
+    val wave = Color(0x99FFFFFF)
+    if (peaks != null && peaks.isNotEmpty()) for (x in 0 until w.toInt() step 2) {
+        val ms = (x / w * a.lengthMs).toLong()
+        val i = ((a.trimStartMs + ms) * PEAKS_PER_SECOND / 1000).toInt().coerceIn(0, peaks.size - 1)
+        val amp = (peaks[i] * a.gainAt(ms)).coerceAtMost(1f) * h / 2
+        drawLine(wave, Offset(x.toFloat(), h / 2 - amp), Offset(x.toFloat(), h / 2 + amp), 1.5f)
+    }
+    if (a.shaped) {
+        val line = androidx.compose.ui.graphics.Path()
+        for (x in 0..w.toInt() step 3) { val y = h * (1 - a.gainAt((x / w * a.lengthMs).toLong()) / 2); if (x == 0) line.moveTo(0f, y) else line.lineTo(x.toFloat(), y) }
+        drawPath(line, Color(0xFFFFEB3B), style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AudioPanel(p: VideoProject, a: AudioClip, onDone: () -> Unit) {
+private fun AudioPanel(p: VideoProject, a: AudioClip, playhead: Long, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val asset = ctx.museApp.muse.assets.get(a.assetId)
     fun update(vararg x: Pair<String, Any?>) = ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to a.id, *x)
+    fun shape(vararg x: Pair<String, Any?>) = ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to a.id, *x)
+    fun keys(k: List<VolumeKey>) = shape("volumeKeys" to JsonArray(k.map { JsonArray(listOf(JsonPrimitive(it.atMs), JsonPrimitive(it.volume))) }))
     PanelHeader("${asset?.name ?: "Audio"} · ${formatMs(a.lengthMs)}", onDone)
     var start by remember(a) { mutableFloatStateOf(a.startMs.toFloat()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -436,9 +473,27 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, onDone: () -> Unit) {
     })
     var vol by remember(a) { mutableFloatStateOf(a.volume) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-        Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("volume" to vol) })
+        Text(if (a.volumeKeys.isEmpty()) "Volume ${(vol * 100).roundToInt()}%" else "Key volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
+        Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { if (a.volumeKeys.isEmpty()) update("volume" to vol) })
         IconButton({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id); onDone() }) { Icon(MuseIcons.Delete, "Delete") }
+    }
+    val maxFade = (a.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
+    FilterSlider("Fade in", a.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeInMs)) { shape("fadeInMs" to it.roundToLong()) }
+    FilterSlider("Fade out", a.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(a.fadeOutMs)) { shape("fadeOutMs" to it.roundToLong()) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val at = (playhead - a.startMs).coerceIn(0, a.lengthMs)
+        // a key at the playhead, at the volume on the slider: two or more make a volume line (ducking under a voice, a swell)
+        AssistChip({ keys((a.volumeKeys.filter { it.atMs != at } + VolumeKey(at, vol)).sortedBy { it.atMs }) }, { Text("Volume key at ${formatMs(at)}") },
+            leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(16.dp)) })
+        a.volumeKeys.forEach { k ->
+            InputChip(false, { keys(a.volumeKeys - k) }, { Text("${formatMs(k.atMs)} · ${(k.volume * 100).roundToInt()}%") },
+                trailingIcon = { Icon(MuseIcons.Close, "Remove key at ${formatMs(k.atMs)}", Modifier.size(16.dp)) })
+        }
+        p.audio.filter { it.id != a.id && it.startMs > a.startMs }.minByOrNull { it.startMs }?.let { next ->
+            val d = minOf(1000L, minOf(a.lengthMs, next.lengthMs) / 2)
+            if (d > 0) AssistChip({ ctx.run("studio_crossfade_audio", "projectId" to p.id, "fromClipId" to a.id, "toClipId" to next.id, "durationMs" to d) },
+                { Text("Crossfade into next") }, leadingIcon = { Icon(MuseIcons.Waveform, null, Modifier.size(16.dp)) })
+        }
     }
 }
 

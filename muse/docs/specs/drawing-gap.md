@@ -82,3 +82,12 @@ Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts'
   "Whole lines" removes every line touched (`drawing_vector_erase`).
 - Still open: fills and gradients on vector layers; joining two lines into one; the path tool edits one line at a time;
   the live eraser preview shows the eraser mark until the cut lands; the whole-lines eraser ignores mirror.
+
+## Batch 4: colouring and drawing guides
+
+- Bucket fill reads lines from this layer, all layers, or a chosen reference layer (lines and colour on separate layers);
+  gap closing (4–32 px), tolerance and expand under soft edges are set from the fill bar. Dragging with the fill tool is a lasso fill.
+- Perspective rulers: 1, 2 and 3 points with a horizon and draggable vanishing points; strokes snap to the guide nearest their direction.
+- Symmetry: mirror left-right, top-bottom, four ways, radial ×4–16 and kaleidoscope (radial plus mirror), with a draggable centre.
+- Still open: reference fills do not see colour laid by other reference fills; perspective grids are not saved with the drawing;
+  the vector eraser in whole-lines mode ignores symmetry and lasso fills.

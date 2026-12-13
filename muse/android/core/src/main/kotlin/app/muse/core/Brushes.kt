@@ -3,7 +3,7 @@ package app.muse.core
 val BRUSHES = listOf("round", "pencil", "marker", "airbrush")
 
 /** Stroke kinds that are not painted along their points (see [Stroke.brush]). */
-val AREA_BRUSHES = setOf("fill", "gradient", "radial")
+val AREA_BRUSHES = setOf("fill", "gradient", "radial", "lasso")
 
 /**
  * Steadies a hand-drawn line: each point's x and y become the average of up to [window] neighbours on each side.
@@ -20,8 +20,46 @@ fun smooth(points: List<Float>, stride: Int, window: Int): List<Float> {
     return out
 }
 
-/** A ruler the stroke snaps to: a straight edge through (x1,y1)-(x2,y2), or a circle centred on (x1,y1) passing (x2,y2). */
-data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Float, val y2: Float)
+/**
+ * A ruler the stroke snaps to: a straight edge through (x1,y1)-(x2,y2), a circle centred on (x1,y1) passing (x2,y2), or,
+ * with [vanish] set (1 to 3 vanishing points, x, y pairs), a perspective grid (see [snapPerspective]).
+ */
+data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val vanish: List<Float> = emptyList()) {
+    val perspective get() = vanish.isNotEmpty()
+    /** The points a finger can drag: the vanishing points, or the two ends / centre and edge. */
+    val handles get() = if (perspective) vanish.chunked(2).map { it[0] to it[1] } else listOf(x1 to y1, x2 to y2)
+}
+
+/**
+ * The directions a perspective stroke may take from its start: toward each vanishing point, plus the frame's vertical
+ * (one and two point) and horizontal (one point) lines, as perspective drawing uses them. Unit x, y pairs.
+ */
+fun perspectiveDirections(vanish: List<Float>, sx: Float, sy: Float): List<Pair<Float, Float>> {
+    val n = vanish.size / 2
+    val toVp = (0 until n).mapNotNull { k ->
+        val (dx, dy) = vanish[k * 2] - sx to vanish[k * 2 + 1] - sy
+        val len = kotlin.math.hypot(dx, dy)
+        if (len < 1e-3f) null else dx / len to dy / len
+    }
+    return toVp + when (n) { 1 -> listOf(1f to 0f, 0f to 1f); 2 -> listOf(0f to 1f); else -> emptyList() }
+}
+
+/**
+ * Snaps a stroke to the perspective guide through its first point that is closest to the way it was drawn (first to last
+ * point): a line to one of the vanishing points in [vanish], or a vertical / horizontal one. [stride] values per point.
+ */
+fun snapPerspective(points: List<Float>, stride: Int, vanish: List<Float>): List<Float> {
+    if (points.size < stride * 2 || vanish.size < 2) return points
+    val (sx, sy) = points[0] to points[1]
+    val (ex, ey) = points[points.size - stride] - sx to points[points.size - stride + 1] - sy
+    val (nx, ny) = perspectiveDirections(vanish, sx, sy).maxByOrNull { (ux, uy) -> kotlin.math.abs(ux * ex + uy * ey) } ?: return points
+    val out = points.toMutableList()
+    for (i in points.indices step stride) {
+        val t = (points[i] - sx) * nx + (points[i + 1] - sy) * ny
+        out[i] = sx + t * nx; out[i + 1] = sy + t * ny
+    }
+    return out
+}
 
 /**
  * Moves every point of [points] ([stride] values per point, x and y first) onto the ruler's guide through the first point:
@@ -29,6 +67,7 @@ data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Floa
  */
 fun snap(points: List<Float>, stride: Int, r: Ruler): List<Float> {
     if (points.size < stride) return points
+    if (r.perspective) return snapPerspective(points, stride, r.vanish)
     val (sx, sy) = points[0] to points[1]
     val out = points.toMutableList()
     if (r.circle) {
@@ -51,30 +90,66 @@ fun snap(points: List<Float>, stride: Int, r: Ruler): List<Float> {
 }
 
 /**
- * Bucket fill: paints [fill] over the region of [px] (ARGB, row-major) connected to (x, y) whose colours are within
- * [tolerance] of the seed's on every channel, then grows it by one pixel, under the existing paint, so anti-aliased line edges leave no gap.
+ * Bucket fill: paints [fill] over the region of [px] (ARGB, row-major) connected to (x, y) whose colours in [ref] (the layer
+ * itself, or the layers it reads its lines from) are within [tolerance] of the seed's on every channel.
+ * [gap] closes openings in the lines up to that many px wide: the region is found with the lines thickened by [gap], then grown
+ * back by as much. It then reaches [expand] px further, under the lines' anti-aliased edges, painted over what is there.
  */
-fun floodFill(px: IntArray, w: Int, h: Int, x: Int, y: Int, fill: Int, tolerance: Int = 32) {
+fun floodFill(px: IntArray, w: Int, h: Int, x: Int, y: Int, fill: Int, tolerance: Int = 32, ref: IntArray = px, gap: Int = 0, expand: Int = 1) {
     if (x !in 0 until w || y !in 0 until h) return
-    val seed = px[y * w + x]
+    val seed = ref[y * w + x]
     fun near(c: Int) = (0..24 step 8).all { sh -> kotlin.math.abs((c ushr sh and 0xFF) - (seed ushr sh and 0xFF)) <= tolerance }
-    val hit = BooleanArray(w * h)
-    val stack = ArrayDeque<Int>().apply { add(y * w + x) }
-    hit[y * w + x] = true
-    while (stack.isNotEmpty()) {
-        val i = stack.removeLast()
-        val (cx, cy) = i % w to i / w
-        for ((nx, ny) in arrayOf(cx - 1 to cy, cx + 1 to cy, cx to cy - 1, cx to cy + 1)) {
-            if (nx !in 0 until w || ny !in 0 until h) continue
-            val j = ny * w + nx
-            if (!hit[j] && near(px[j])) { hit[j] = true; stack.add(j) }
+    val open = BooleanArray(w * h) { near(ref[it]) }
+    var pass = open
+    if (gap > 0) {
+        val d = distanceToWalls(open, w, h)
+        pass = BooleanArray(w * h) { open[it] && d[it] > gap }
+        if (!pass[y * w + x]) pass = open // seeded inside a narrow spot: fill it without gap closing
+    }
+    val hit = grow(BooleanArray(w * h).also { it[y * w + x] = true }, w, h, Int.MAX_VALUE) { pass[it] }
+    if (pass !== open) grow(hit, w, h, gap + 1, diagonal = true) { open[it] } // back out to the real lines (corners too), not past them
+    val ring = if (expand > 0) grow(hit.copyOf(), w, h, expand) { true } else hit
+    for (i in hit.indices) if (hit[i]) px[i] = fill else if (ring[i]) px[i] = over(px[i], fill)
+}
+
+/** Grows the true cells of [m] into 4-neighbours (8 with [diagonal]) that [ok] allows, at most [steps] times (in place; returns [m]). */
+private fun grow(m: BooleanArray, w: Int, h: Int, steps: Int, diagonal: Boolean = false, ok: (Int) -> Boolean): BooleanArray {
+    var front = m.indices.filter { m[it] }
+    var k = 0
+    while (front.isNotEmpty() && k++ < steps) {
+        val next = ArrayList<Int>()
+        for (i in front) {
+            val (cx, cy) = i % w to i / w
+            if (cx > 0 && !m[i - 1] && ok(i - 1)) { m[i - 1] = true; next += i - 1 }
+            if (cx < w - 1 && !m[i + 1] && ok(i + 1)) { m[i + 1] = true; next += i + 1 }
+            if (cy > 0 && !m[i - w] && ok(i - w)) { m[i - w] = true; next += i - w }
+            if (cy < h - 1 && !m[i + w] && ok(i + w)) { m[i + w] = true; next += i + w }
+            if (diagonal) for (j in intArrayOf(i - w - 1, i - w + 1, i + w - 1, i + w + 1)) {
+                if (j < 0 || j >= m.size || kotlin.math.abs(j % w - cx) != 1 || m[j] || !ok(j)) continue
+                m[j] = true; next += j
+            }
         }
+        front = next
     }
-    for (i in hit.indices) {
-        val (cx, cy) = i % w to i / w
-        if (hit[i]) px[i] = fill
-        else if ((cx > 0 && hit[i - 1]) || (cx < w - 1 && hit[i + 1]) || (cy > 0 && hit[i - w]) || (cy < h - 1 && hit[i + w])) px[i] = over(px[i], fill)
+    return m
+}
+
+/** Approximate distance (px, 3-4 chamfer) from each open cell to the nearest closed one; the image edge is not a wall. */
+internal fun distanceToWalls(open: BooleanArray, w: Int, h: Int): FloatArray {
+    val big = (w + h).toFloat() * 2
+    val d = FloatArray(w * h) { if (open[it]) big else 0f }
+    fun relax(i: Int, j: Int, c: Float) { if (d[j] + c < d[i]) d[i] = d[j] + c }
+    for (y in 0 until h) for (x in 0 until w) {
+        val i = y * w + x
+        if (x > 0) relax(i, i - 1, 1f)
+        if (y > 0) { relax(i, i - w, 1f); if (x > 0) relax(i, i - w - 1, 1.4f); if (x < w - 1) relax(i, i - w + 1, 1.4f) }
     }
+    for (y in h - 1 downTo 0) for (x in w - 1 downTo 0) {
+        val i = y * w + x
+        if (x < w - 1) relax(i, i + 1, 1f)
+        if (y < h - 1) { relax(i, i + w, 1f); if (x < w - 1) relax(i, i + w + 1, 1.4f); if (x > 0) relax(i, i + w - 1, 1.4f) }
+    }
+    return d
 }
 
 /** Source-over of two non-premultiplied ARGB colours. */
@@ -89,6 +164,46 @@ fun over(top: Int, bottom: Int): Int {
 
 /** [points] (stride 3) mirrored left-right about the vertical line x = [axis]. */
 fun mirrored(points: List<Float>, axis: Float) = points.mapIndexed { i, v -> if (i % 3 == 0) 2 * axis - v else v }
+
+/**
+ * Symmetry painting around ([cx], [cy]): vertical (left-right mirror), horizontal (top-bottom), quad (both), or radial —
+ * [count] copies turned evenly round the centre, each also mirrored when [mirror] is set (a kaleidoscope).
+ */
+@kotlinx.serialization.Serializable
+data class Symmetry(val type: String = "vertical", val cx: Float, val cy: Float, val count: Int = 6, val mirror: Boolean = false)
+
+val SYMMETRIES = listOf("vertical", "horizontal", "quad", "radial")
+const val MAX_SYMMETRY = 32
+
+/** Every copy of [points] ([stride] values per point, x, y first) the symmetry paints, the original first. */
+fun Symmetry.copies(points: List<Float>, stride: Int = 3): List<List<Float>> {
+    fun map(f: (Float, Float) -> Pair<Float, Float>) = points.toMutableList().also { o ->
+        for (i in points.indices step stride) f(points[i], points[i + 1]).let { (x, y) -> o[i] = x; o[i + 1] = y }
+    }
+    val flipX = { x: Float, y: Float -> 2 * cx - x to y }
+    val flipY = { x: Float, y: Float -> x to 2 * cy - y }
+    fun turn(deg: Double, x: Float, y: Float): Pair<Float, Float> {
+        val r = Math.toRadians(deg); val (c, s) = kotlin.math.cos(r).toFloat() to kotlin.math.sin(r).toFloat()
+        return cx + (x - cx) * c - (y - cy) * s to cy + (x - cx) * s + (y - cy) * c
+    }
+    return when (type) {
+        "horizontal" -> listOf(points, map(flipY))
+        "quad" -> listOf(points, map(flipX), map(flipY), map { x, y -> 2 * cx - x to 2 * cy - y })
+        "radial" -> (0 until count.coerceIn(2, MAX_SYMMETRY)).flatMap { k ->
+            val a = 360.0 * k / count.coerceIn(2, MAX_SYMMETRY)
+            listOfNotNull(if (k == 0) points else map { x, y -> turn(a, x, y) }, if (mirror) map { x, y -> flipX(x, y).let { (fx, fy) -> turn(a, fx, fy) } } else null)
+        }
+        else -> listOf(points, map(flipX))
+    }
+}
+
+/** The guide spokes to draw from the centre, as angles in degrees (0 = right, clockwise, y down). */
+fun Symmetry.spokes(): List<Double> = when (type) {
+    "horizontal" -> listOf(0.0, 180.0)
+    "quad" -> listOf(0.0, 90.0, 180.0, 270.0)
+    "radial" -> count.coerceIn(2, MAX_SYMMETRY).let { n -> (0 until n).map { 360.0 * it / n - 90 } }
+    else -> listOf(90.0, 270.0)
+}
 
 /** Blurs [px] (ARGB, row-major) in place: two box passes each way, close to a gaussian of [radius]. Edges stay soft into transparency. */
 fun blur(px: IntArray, w: Int, h: Int, radius: Int) {

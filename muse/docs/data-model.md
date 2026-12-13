@@ -146,3 +146,21 @@ All new fields have defaults, so older files load unchanged (no format bump).
 - `DrawingLayer.vector`: its strokes keep `nodes` — a Bézier path, 7 floats per point (x, y, in x, in y, out x, out y, pressure).
   `points` stay the canonical drawn form, sampled from `nodes` after every edit. `Stroke.dash`: `solid` | `dashed` | `dotted`.
   The vector eraser cuts lines into separate, still-editable lines (or removes whole lines); fills and gradients are refused on vector layers.
+
+## Colouring, compositing, audio shaping and drawing guides (Batch 4)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `Stroke.fill: FillOpts{ref, gap, tolerance, expand}` on bucket fills (null = defaults). `ref`: null = the fill's own layer,
+  "all" = every visible layer, or a layer id (lines on one layer, colour on another). The area is recomputed when drawn, so it
+  follows later edits to the lines. `gap` closes openings up to that many px. A `lasso` stroke (brush) fills the polygon
+  through its points; it also works on vector layers.
+- `mask: Mask{shape rect|ellipse|luma|alpha, x, y, width, height (fractions of the box), feather, invert, source}` on every design
+  layer and on `VideoClip` (clip masks are in frame coordinates). luma / alpha are track mattes: layer `source` (text, shape or image)
+  is hidden and shows this one where it is bright / opaque; preview and overlay export only (not main-track clips or video layers).
+- `key: Key{type chroma|luma, color, similarity, softness, spill, threshold, invert}` on clips, image and video layers; applied
+  before effects. CPU (`Compositing.kt`) and GLSL (`Shaders.kt`) share the formulas.
+- `AudioClip.fadeInMs`, `fadeOutMs`, `volumeKeys: [VolumeKey{atMs, volume}]` (replace `volume` when set). Export applies them with a
+  gain-envelope audio processor. Waveforms are decoded once per asset to `<file>.peaks` (50 peaks/s, little-endian floats).
+- Drawing guides are view state, not saved: perspective rulers (1–3 vanishing points) and symmetry (vertical, horizontal, quad,
+  radial with 2–32 copies, optionally mirrored). `drawing_draw_stroke` takes `perspective` and `symmetry` for agents.

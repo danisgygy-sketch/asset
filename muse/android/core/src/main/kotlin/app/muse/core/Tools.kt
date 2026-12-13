@@ -214,6 +214,16 @@ private fun shapePoints(shape: String, x: Float, y: Float, w: Float, h: Float): 
     return pts.flatMap { (px, py) -> listOf(px, py, 1f) }
 }
 
+/** The stroke's symmetry: the 'symmetry' object, or 'mirror' (left-right about the centre); null for none. */
+private fun Args.symmetry(p: DrawingProject): Symmetry? {
+    if (has("symmetry") && has("mirror")) fail("Give 'symmetry' or 'mirror', not both.")
+    if (!has("symmetry")) return if (opt("mirror") { bool(it) } == true) Symmetry("vertical", p.width / 2f, p.height / 2f) else null
+    val o = Args(obj("symmetry"))
+    val m = Limits.MAX_COORD
+    return Symmetry(o.opt("type") { choice(it, SYMMETRIES) } ?: "vertical", o.opt("cx") { float(it, -m, m) } ?: (p.width / 2f), o.opt("cy") { float(it, -m, m) } ?: (p.height / 2f),
+        o.opt("count") { int(it, 2, MAX_SYMMETRY) } ?: 6, o.opt("mirror") { bool(it) } ?: false)
+}
+
 private fun Args.points(k: String = "points"): List<Float> {
     val arr = array(k)
     if (arr.isEmpty()) fail("'$k' must not be empty.")
@@ -594,17 +604,34 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_selection", p, next)
         buildJsonObject { put("selected", picked.size); if (action == "new_layer" || action == "copy") put("layerId", next.layers[p.layers.indexOf(l) + 1].id) }
     },
-    Tool("drawing_fill", "Bucket fill: fill the area around (x, y) on a drawing layer with a colour. The area is bounded by what is already painted on that layer.", false,
+    Tool("drawing_fill", "Fill an area of a drawing layer with a colour. Bucket: give x, y; the area is bounded by lines on this layer, on every visible layer (reference all) or on a reference layer (lines on one layer, colour on another). Lasso: give lasso, a polygon, to fill exactly that shape (works on vector layers too).", false,
         objectSchema(projectId, layerId, "x" to coord("Seed x."), "y" to coord("Seed y."), "color" to sColor("Fill colour, default black."), opacity,
             "pattern" to sStr("Fill with a pattern or texture material (materials_list) in the colour instead of a flat colour."), "patternScale" to sNum("Pattern scale.", 0.1, 10),
-            required = listOf("projectId", "layerId", "x", "y"))) { a ->
+            "reference" to sStr("Which lines bound a bucket fill: layer (default, this layer), all (every visible layer), or a layer id."),
+            "gap" to sNum("Close openings in the lines up to this many px wide, default 0.", 0, 64),
+            "tolerance" to sInt("How different a colour may be from the tapped one and still fill (0-255), default 32.", 0, 255),
+            "expand" to sNum("How far (px) the fill reaches under the lines' soft edges, default 1.", 0, 16),
+            "lasso" to buildJsonObject { put("type", "array"); put("description", "Fill this polygon instead: [[x, y], ...], at least 3 points."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
+            required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
-        val l = p.editable(a.str("layerId")).notVector("a bucket fill")
+        val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
-        val x = a.float("x", 0f, p.width.toFloat())
-        val y = a.float("y", 0f, p.height.toFloat())
+        val color = a.opt("color") { color(it) } ?: "#FF000000"
+        val op = a.opt("opacity") { float(it, 0f, 1f) } ?: 1f
         val pattern = a.opt("pattern") { str(it, 80) }?.let { BrushSpec(texture = it, textureScale = a.opt("patternScale") { float(it, 0.1f, 10f) } ?: 1f).also { s -> muse.checkSpec(s) } }
-        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill", at = muse.clock(), spec = pattern).on(l)
+        val s = if (a.has("lasso")) {
+            if (a.has("x") || a.has("y")) fail("Give either x, y (bucket) or lasso, not both.")
+            val pts = a.points("lasso")
+            if (pts.size < 9) fail("'lasso' needs at least 3 points.")
+            Stroke(muse.newId(), pts, color, 1f, op, brush = "lasso", at = muse.clock(), spec = pattern).on(l)
+        } else {
+            l.notVector("a bucket fill (use lasso on vector layers)")
+            if (!a.has("x") || !a.has("y")) fail("Give x and y (where to fill), or lasso.")
+            val ref = a.opt("reference") { str(it, 80) }?.let { r -> if (r == "layer") null else r.also { if (r != "all") p.layer(r) } }
+            val opts = FillOpts(ref, a.opt("gap") { float(it, 0f, 64f) } ?: 0f, a.opt("tolerance") { int(it, 0, 255) } ?: 32, a.opt("expand") { float(it, 0f, 16f) } ?: 1f)
+            Stroke(muse.newId(), listOf(a.float("x", 0f, p.width.toFloat()), a.float("y", 0f, p.height.toFloat()), 1f), color, 1f, op, brush = "fill", at = muse.clock(), spec = pattern,
+                fill = opts.takeIf { it != FillOpts() }).on(l)
+        }
         muse.commit(this, "drawing_fill", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -620,6 +647,10 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "erase" to sBool("Erase instead of paint. Default false."),
             "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
+            "symmetry" to buildJsonObject {
+                put("type", "object"); put("description", "Symmetry painting (instead of mirror): type vertical | horizontal | quad | radial, centre cx, cy (default the canvas centre), count (radial copies, 2-$MAX_SYMMETRY), mirror (radial: also mirror each copy, a kaleidoscope).")
+            },
+            "perspective" to buildJsonObject { put("type", "array"); put("description", "Perspective ruler: 1-3 vanishing points [[x, y], ...]; the stroke snaps to the guide (toward a point, or vertical / horizontal) nearest the way it runs."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
             "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
             "dash" to sEnum("Line type, default solid.", *DASHES.toTypedArray()),
             *specProps,
@@ -628,19 +659,24 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
-        val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
+        val s0 = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
             a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid").on(l)
-        val mirror = a.opt("mirror") { bool(it) } == true
+        val sym = a.symmetry(p)
+        val s = a.opt("perspective") { k ->
+            val vp = points(k).chunked(3).flatMap { it.take(2) }
+            if (vp.size !in 2..6) fail("'perspective' takes 1 to 3 vanishing points.")
+            s0.copy(points = snapPerspective(s0.points, 3, vp))
+        } ?: s0
         if (l.vector && s.erase) {
             // on a vector layer the eraser cuts lines instead of painting transparency
-            val cuts = listOf(s.points) + if (mirror) listOf(mirrored(s.points, p.width / 2f)) else emptyList()
+            val cuts = sym?.copies(s.points) ?: listOf(s.points)
             val kept = cuts.fold(l.strokes) { st, c -> vectorErase(st, c.chunked(3).flatMap { it.take(2) }, s.size / 2, false, muse.newId) }
             muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = kept)))
             return@Tool buildJsonObject { put("erased", l.strokes.size - kept.count { k -> l.strokes.any { it.id == k.id } }); put("strokes", kept.size) }
         }
         val drawn = if (l.vector) s.asVector() else s
-        val added = if (mirror) listOf(drawn, drawn.copy(id = muse.newId(), points = mirrored(drawn.points, p.width / 2f), nodes = null).let { if (l.vector) it.asVector() else it }) else listOf(drawn)
+        val added = listOf(drawn) + (sym?.copies(drawn.points)?.drop(1)?.map { pts -> drawn.copy(id = muse.newId(), points = pts, nodes = null).let { if (l.vector) it.asVector() else it } } ?: emptyList())
         if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
         buildJsonObject { put("strokeId", s.id); put("points", drawn.points.size / 3); drawn.nodes?.let { put("nodes", it.size / NODE) } }
@@ -1248,6 +1284,56 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_delete_keyframe", p, p.copy(keyframes = if (next.isEmpty()) p.keyframes - l.id else p.keyframes + (l.id to next)))
         buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
     },
+    Tool("studio_set_mask", "Mask a clip or layer. rect / ellipse: show only that shape (x, y, width, height as fractions of the layer's box; of the frame for a main-track clip). luma / alpha: track matte — layer 'source' (a text, shape or image layer in the same project, then hidden) shows this layer where it is bright / opaque (text, shape and image layers only). feather softens the edge, invert shows the outside. remove=true takes the mask off.", false,
+        objectSchema(projectId, "clipId" to sStr("A main-track clip (video projects)."), layerId, "shape" to sEnum("Mask kind.", *MASK_SHAPES.toTypedArray()),
+            "x" to sNum("Left, fraction of the box.", -1, 2), "y" to sNum("Top, fraction of the box.", -1, 2), "width" to sNum("Width, fraction of the box.", 0.01, 3), "height" to sNum("Height, fraction of the box.", 0.01, 3),
+            "feather" to sNum("Soft edge, fraction of the box's shorter side (0-0.5).", 0, 0.5), "invert" to sBool("Show the outside instead."),
+            "source" to sStr("luma / alpha: the matte layer's id."), "remove" to sBool("Take the mask off."), required = listOf("projectId"))) { a ->
+        val p = layered(a)
+        if (a.has("clipId") == a.has("layerId")) fail("Give either 'clipId' or 'layerId'.")
+        val clip = a.opt("clipId") { k -> (p as? VideoProject ?: fail("'clipId' is for video projects.")).clip(str(k)) ?: fail("No video clip '${str(k)}'.") }
+        val layer = if (clip == null) p.layer(a.str("layerId")) else null
+        val old = clip?.mask ?: layer?.mask
+        val m = if (a.opt("remove") { bool(it) } == true) null else {
+            val base = old ?: Mask()
+            val shape = a.opt("shape") { choice(it, MASK_SHAPES) } ?: base.shape
+            val n = base.copy(shape = shape, x = a.opt("x") { float(it, -1f, 2f) } ?: base.x, y = a.opt("y") { float(it, -1f, 2f) } ?: base.y,
+                width = a.opt("width") { float(it, 0.01f, 3f) } ?: base.width, height = a.opt("height") { float(it, 0.01f, 3f) } ?: base.height,
+                feather = a.opt("feather") { float(it, 0f, 0.5f) } ?: base.feather, invert = a.opt("invert") { bool(it) } ?: base.invert,
+                source = if (shape == "rect" || shape == "ellipse") null else a.opt("source") { str(it, 80) } ?: base.source)
+            if (n.source != null || shape == "luma" || shape == "alpha") {
+                if (clip != null || layer is VideoLayer) fail("Track mattes (luma / alpha) work on text, shape and image layers; use rect or ellipse here.")
+                val src = p.layer(n.source ?: fail("A luma or alpha mask needs 'source', the matte layer."))
+                if (src.id == layer!!.id) fail("A layer cannot be its own matte.")
+                if (src is VideoLayer) fail("A video layer cannot be a matte; use a text, shape or image layer.")
+                if (src.mask?.source != null) fail("'${src.name}' already uses a matte of its own.")
+            }
+            n
+        }
+        val after: LayeredProject = if (clip != null) (p as VideoProject).let { v -> v.copy(clips = v.clips.map { if (it.id == clip.id) clip.copy(mask = m) else it }) }
+            else p.withLayer(layer!!.withCommon(mask = m))
+        muse.commit(this, "studio_set_mask", p, after)
+        buildJsonObject { put("masked", m != null); m?.let { put("shape", it.shape) } }
+    },
+    Tool("studio_set_key", "Remove a background from a clip, image layer or video layer. chroma: take out a colour (green screen: color #00FF00) — similarity 0-1 is how close a colour must be, softness the fade at the edge, spill 0-1 removes the colour's cast from the subject. luma: take out what is darker than threshold (invert: brighter). remove=true turns it off.", false,
+        objectSchema(projectId, "clipId" to sStr("A main-track clip (video projects)."), layerId, "type" to sEnum("Key kind.", *KEY_TYPES.toTypedArray()),
+            "color" to sColor("chroma: the background colour, default green."), "similarity" to sNum("chroma: how close to the colour, 0-1.", 0, 1),
+            "softness" to sNum("Edge fade, 0-1.", 0, 1), "spill" to sNum("chroma: colour cast removal, 0-1.", 0, 1),
+            "threshold" to sNum("luma: brightness cut, 0-1.", 0, 1), "invert" to sBool("luma: take out the bright part instead."), "remove" to sBool("Turn the key off."), required = listOf("projectId"))) { a ->
+        val p = layered(a)
+        if (a.has("clipId") == a.has("layerId")) fail("Give either 'clipId' or 'layerId'.")
+        val clip = a.opt("clipId") { k -> (p as? VideoProject ?: fail("'clipId' is for video projects.")).clip(str(k)) ?: fail("No video clip '${str(k)}'.") }
+        val layer = if (clip == null) p.layer(a.str("layerId")).also { if (it !is ImageLayer && it !is VideoLayer) fail("Keys work on clips, image layers and video layers.") } else null
+        val k = if (a.opt("remove") { bool(it) } == true) null else (clip?.key ?: layer?.key ?: Key()).let { b ->
+            b.copy(type = a.opt("type") { choice(it, KEY_TYPES) } ?: b.type, color = a.opt("color") { color(it) } ?: b.color,
+                similarity = a.opt("similarity") { float(it, 0f, 1f) } ?: b.similarity, softness = a.opt("softness") { float(it, 0f, 1f) } ?: b.softness,
+                spill = a.opt("spill") { float(it, 0f, 1f) } ?: b.spill, threshold = a.opt("threshold") { float(it, 0f, 1f) } ?: b.threshold, invert = a.opt("invert") { bool(it) } ?: b.invert)
+        }
+        val after: LayeredProject = if (clip != null) (p as VideoProject).let { v -> v.copy(clips = v.clips.map { if (it.id == clip.id) clip.copy(key = k) else it }) }
+            else p.withLayer(layer!!.withCommon(key = k))
+        muse.commit(this, "studio_set_key", p, after)
+        buildJsonObject { put("keyed", k != null) }
+    },
     Tool("studio_set_effects", "Set the effect stack of a video clip (clipId) or a layer (layerId, design or video project): blur, glow, sharpen, glitch, vignette, applied top to bottom. The list replaces the stack, so its order is the order they apply; [] removes all.", false,
         objectSchema(projectId, "clipId" to sStr("Main-track clip id (video projects)."), "layerId" to sStr("Layer id."),
             "effects" to buildJsonObject {
@@ -1401,6 +1487,38 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val c = AudioClip(muse.newId(), asset.id, start, s, e, a.opt("volume") { float(it, 0f, 2f) } ?: 1f)
         muse.commit(this, "studio_add_audio_track", p, p.copy(audio = p.audio + c))
         buildJsonObject { put("clipId", c.id); put("startMs", start); put("lengthMs", c.lengthMs) }
+    },
+    Tool("studio_set_audio", "Shape an audio clip's loudness over time: fade in and out (ms), and/or volume keys — [[ms into the clip, volume 0-2], ...] with straight lines between (they replace the flat volume; [] removes them).", false,
+        objectSchema(projectId, "clipId" to sStr("The audio clip."), "fadeInMs" to ms("Fade in from silence, ms."), "fadeOutMs" to ms("Fade out to silence, ms."),
+            "volumeKeys" to buildJsonObject { put("type", "array"); put("description", "[[atMs, volume], ...], at most 32."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
+            required = listOf("projectId", "clipId"))) { a ->
+        val p = video(a)
+        val c = p.audioClip(a.str("clipId")) ?: fail("No audio clip '${a.str("clipId")}'.")
+        val fin = a.opt("fadeInMs") { ms(it) } ?: c.fadeInMs
+        val fout = a.opt("fadeOutMs") { ms(it) } ?: c.fadeOutMs
+        if (fin + fout > c.lengthMs) fail("The fades (${fin + fout} ms) are longer than the clip (${c.lengthMs} ms).")
+        val keys = a.opt("volumeKeys") { k -> array(k).map { e ->
+            val v = (e as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull ?: fail("Each volume key is [atMs, volume].") } ?: fail("Each volume key is [atMs, volume].")
+            if (v.size != 2 || v[0] !in 0f..c.lengthMs.toFloat() || v[1] !in 0f..2f) fail("Each volume key is [atMs within the clip, volume 0-2].")
+            VolumeKey(v[0].toLong(), v[1])
+        }.sortedBy { it.atMs }.distinctBy { it.atMs }.also { if (it.size > 32) fail("At most 32 volume keys.") } } ?: c.volumeKeys
+        val n = c.copy(fadeInMs = fin, fadeOutMs = fout, volumeKeys = keys)
+        muse.commit(this, "studio_set_audio", p, p.copy(audio = p.audio.map { if (it.id == c.id) n else it }))
+        buildJsonObject { put("fadeInMs", fin); put("fadeOutMs", fout); put("volumeKeys", keys.size) }
+    },
+    Tool("studio_crossfade_audio", "Crossfade two audio clips: the second moves to start durationMs before the first ends, the first fades out and the second fades in over that time.", false,
+        objectSchema(projectId, "fromClipId" to sStr("The audio clip that ends."), "toClipId" to sStr("The audio clip that follows."), "durationMs" to ms("Crossfade length, default 1000."),
+            required = listOf("projectId", "fromClipId", "toClipId"))) { a ->
+        val p = video(a)
+        val from = p.audioClip(a.str("fromClipId")) ?: fail("No audio clip '${a.str("fromClipId")}'.")
+        val to = p.audioClip(a.str("toClipId")) ?: fail("No audio clip '${a.str("toClipId")}'.")
+        if (from.id == to.id) fail("Crossfade two different clips.")
+        val d = a.opt("durationMs") { ms(it) } ?: 1000L
+        if (d < 1 || d > minOf(from.lengthMs, to.lengthMs) / 2) fail("'durationMs' must be 1 to ${minOf(from.lengthMs, to.lengthMs) / 2} ms (half the shorter clip).")
+        val start = from.startMs + from.lengthMs - d
+        val next = p.audio.map { when (it.id) { from.id -> it.copy(fadeOutMs = d); to.id -> it.copy(startMs = start, fadeInMs = d); else -> it } }
+        muse.commit(this, "studio_crossfade_audio", p, p.copy(audio = next))
+        buildJsonObject { put("toStartMs", start) }
     },
     Tool("studio_trim_clip", "Trim a video or audio clip, change its volume, or (audio) move it on the timeline. Give only what changes.", false,
         objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), "trimStartMs" to ms("New start in the source."), "trimEndMs" to ms("New end in the source."),

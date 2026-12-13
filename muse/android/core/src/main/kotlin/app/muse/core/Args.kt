@@ -36,6 +36,7 @@ class Args(private val raw: JsonObject) {
     fun choice(k: String, options: List<String>): String = str(k).also { if (it !in options) fail("'$k' must be one of ${options.joinToString()}.") }
 
     fun array(k: String): JsonArray = raw[k] as? JsonArray ?: fail("'$k' must be an array.")
+    fun obj(k: String): JsonObject = raw[k] as? JsonObject ?: fail("'$k' must be an object.")
 
     fun <T> opt(k: String, read: Args.(String) -> T): T? = if (has(k)) read(k) else null
 }

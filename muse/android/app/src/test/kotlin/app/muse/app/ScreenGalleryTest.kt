@@ -14,6 +14,8 @@ import app.muse.app.ui.*
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import app.muse.core.Fx
 import app.muse.core.Keyframe
+import app.muse.core.Mask
+import app.muse.core.Key
 import org.junit.Rule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -81,8 +83,8 @@ class ScreenGalleryTest {
         shot("05-drawing-layers")
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Brush").performClick() // the active brush: opens its options
-        rule.onNodeWithContentDescription("Ruler: off").performClick()
-        rule.onNodeWithContentDescription("Ruler: straight").performClick()
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("Straight").performClick()
         shot("18-drawing-brush-ruler")
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Custom color").performClick()
@@ -176,5 +178,31 @@ class ScreenGalleryTest {
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
         shot("35-add-vector-layer")
+
+        // batch 4: colouring options, masks, keys, audio shaping, perspective and symmetry
+        f.call("drawing_add_layer", "projectId" to drawing, "name" to "Colour")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Fill").performClick()
+        shot("36-fill-options")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        shot("37-rulers-menu")
+        rule.onNodeWithText("Perspective: 2 points").performClick()
+        shot("38-perspective-2pt")
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("No ruler").performClick()
+        rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
+        rule.onNodeWithText("Kaleidoscope ×8").performScrollTo().performClick()
+        shot("39-kaleidoscope")
+        show { MaskSheet(video, "layerId" to text.id, Mask("ellipse", feather = 0.15f), listOf(text)) {} }
+        shot("40-mask-sheet")
+        show { KeySheet(video, "clipId" to vp.clips[0].id, Key()) {} }
+        shot("41-key-sheet")
+        val song = app.muse.assets.add("song", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 4000)
+        val au = f.call("studio_add_audio_track", "projectId" to video, "assetId" to song.id).str("clipId")
+        f.call("studio_set_audio", "projectId" to video, "clipId" to au, "fadeInMs" to 800, "fadeOutMs" to 1200)
+        show { VideoScreen(video, back = {}) }
+        tap("♪ song.mp3")
+        shot("42-audio-panel")
     }
 }
