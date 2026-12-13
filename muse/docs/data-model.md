@@ -129,3 +129,20 @@ All new fields have defaults, so older files load unchanged (no format bump).
 - `DrawingProject.folders: [LayerFolder{id, name, visible, opacity, locked, collapsed}]`; `DrawingLayer` adds `folder`, `locked`, `alphaLock`.
   A folder's layers sit together in the stack; a folder with no layers is dropped. A folder's visibility and opacity multiply into its layers when drawn.
 - `Stroke.alphaLock`: painted only where the layer already had paint (set from the layer's alpha lock when the stroke is made; erasing ignores it).
+
+## Transitions, keyframe curves, effect stacks and vector layers (Batch 3)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `VideoClip.transition`: `cut`, `fade` (dip to black, no overlap), or an overlap kind — `dissolve`, `wipe_*`, `push_*`, `slide_*`, `zoom`.
+  `transitionMs` (100–5000, default 500) is clamped to half the shorter of the two clips. Overlaps shorten the timeline:
+  `clipStarts()` subtracts them and `durationMs` is last start + last length. Export puts even clips on the top track and odd
+  clips underneath (both Media3 sequences with gaps; the compositor hides a track while it has no clip) and runs one transition
+  shader per clip; the preview renderer draws the same `transitionLooks` (`Effects.kt`).
+- `Keyframe.curve`: `[x1, y1, x2, y2]` for easing `bezier` (CSS-style cubic Bézier; y may overshoot). Easings: linear, ease_in/out/in_out,
+  their cubic forms, back_in/out, bounce, elastic, hold, bezier. A key set at an existing `atMs` updates it.
+- `effects: [Fx{type, amount 0–1, enabled}]` on every design layer (text, shape, image, video overlay) and on `VideoClip`; at most 8,
+  applied top to bottom. Types: blur, glow, sharpen, glitch (changes every 83 ms), vignette. CPU (`Fx.kt`) and GLSL (`Shaders.kt`) use the same formulas.
+- `DrawingLayer.vector`: its strokes keep `nodes` — a Bézier path, 7 floats per point (x, y, in x, in y, out x, out y, pressure).
+  `points` stay the canonical drawn form, sampled from `nodes` after every edit. `Stroke.dash`: `solid` | `dashed` | `dotted`.
+  The vector eraser cuts lines into separate, still-editable lines (or removes whole lines); fills and gradients are refused on vector layers.

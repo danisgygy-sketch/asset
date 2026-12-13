@@ -102,7 +102,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                     val audio = sel?.takeIf { it.first == Track.AUDIO }?.let { s -> project.audio.firstOrNull { it.id == s.second } }
                     when {
                         clip != null -> ClipPanel(project, clip, playhead) { selected = null }
-                        layer != null -> OverlayPanel(project, layer, onEditText = { editText = it }) { selected = null }
+                        layer != null -> OverlayPanel(project, layer, playhead, onEditText = { editText = it }) { selected = null }
                         audio != null -> AudioPanel(project, audio) { selected = null }
                         else -> {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -308,18 +308,18 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
         ToolItem(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) }
         ToolItem(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) }
         ToolItem(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }
+        ToolItem(MuseIcons.Transition, if (c.transition == "cut") "Transition" else label(c.transition), index > 0) { sheet = "transition" }
         ToolItem(MuseIcons.Tune, if (c.adjust == null) "Adjust" else "Adjust (on)") { adjusting = true }
+        ToolItem(MuseIcons.MagicWand, if (c.effects.isEmpty()) "Effects" else "Effects (${c.effects.size})") { sheet = "effects" }
         ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to c.id); onDone() }
-    }
-    Row {
-        FilterChip(c.transition == "fade", { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, "transition" to if (c.transition == "fade") "cut" else "fade") },
-            { Text("Fade in from previous") }, enabled = index > 0)
     }
     if (adjusting) AdjustSheet(c.adjust, onDismiss = { adjusting = false }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
     when (sheet) {
         "transform" -> TransformSheet(p, c) { sheet = null }
         "crop" -> CropSheet(c.crop, c.id, onDismiss = { sheet = null }) { v -> ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, "crop" to JsonArray(v.map(::JsonPrimitive))) }
         "speed" -> SpeedSheet(p.id, "clipId" to c.id, c) { sheet = null }
+        "transition" -> TransitionSheet(p, c) { sheet = null }
+        "effects" -> EffectsSheet(c.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "clipId" to c.id, "effects" to fxJson(it)) }
     }
     if (asset?.type == "video") {
         val len = (asset.durationMs ?: c.trimEndMs).toFloat()
@@ -344,7 +344,7 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer) -> Unit, onDone: () -> Unit) {
+private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEditText: (TextLayer) -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     fun update(vararg a: Pair<String, Any?>) = ctx.run("studio_update_layer", "projectId" to p.id, "layerId" to l.id, *a)
     PanelHeader(if (l is TextLayer) "Text overlay" else if (l is VideoLayer) "${l.name} · ${formatMs(l.lengthMs)}" else l.name, onDone)
@@ -363,8 +363,25 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer
         listOf(Triple("Top", 0.08f, MuseIcons.AlignTop), Triple("Middle", 0.5f, MuseIcons.AlignMiddle), Triple("Bottom", 0.85f, MuseIcons.AlignBottom)).forEach { (label, f, icon) ->
             ToolItem(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
         }
+        ToolItem(MuseIcons.MagicWand, if (l.effects.isEmpty()) "Effects" else "Effects (${l.effects.size})") { sheet = "effects" }
         ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to p.id, "layerId" to l.id); onDone() }
     }
+    val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
+    val keys = p.keyframes[l.id].orEmpty()
+    var editing by remember(l.id) { mutableStateOf<Long?>(null) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Keys", style = MaterialTheme.typography.labelMedium)
+        keys.forEach { k -> AssistChip({ editing = k.atMs }, { Text(formatMs(k.atMs)) }, leadingIcon = { Icon(MuseIcons.Diamond, null, Modifier.size(16.dp)) }) }
+        val rel = (playhead - t.startMs).coerceIn(0, t.endMs - t.startMs)
+        AssistChip({
+            // a new key holds what is shown now, so adding one never makes the overlay jump
+            val now = keyAt(keys, rel) ?: Keyframe(rel)
+            ctx.run("studio_set_keyframe", "projectId" to p.id, "layerId" to l.id, "atMs" to rel, "dx" to now.dx, "dy" to now.dy, "scale" to now.scale, "rotation" to now.rotation, "opacity" to now.opacity)
+            editing = rel
+        }, { Text("Add key at ${formatMs(rel)}") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(16.dp)) })
+    }
+    keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
+    if (sheet == "effects") EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Animate", style = MaterialTheme.typography.labelMedium)
         listOf("fade_in" to "Fade in", "slide_up" to "Slide up", "pop" to "Pop", "fade_out" to "Fade out").forEach { (id, label) ->
@@ -372,7 +389,6 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer
         }
         AssistChip({ ctx.run("studio_clear_keyframes", "projectId" to p.id, "layerId" to l.id) }, { Text("None") }, enabled = p.keyframes[l.id] != null)
     }
-    val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
     if (l is VideoLayer) {
         when (sheet) {
             "speed" -> SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }

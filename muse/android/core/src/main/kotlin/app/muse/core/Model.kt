@@ -79,6 +79,8 @@ data class DrawingLayer(
     val locked: Boolean = false,
     /** Alpha lock: new paint only lands where the layer already has paint. */
     val alphaLock: Boolean = false,
+    /** A vector layer holds lines only, kept as editable paths: recolour, resize, reshape and erase parts of them later. */
+    val vector: Boolean = false,
 )
 
 @Serializable
@@ -108,6 +110,13 @@ data class Stroke(
     val spec: BrushSpec? = null,
     /** Painted with alpha lock on: it only covers what the layer had under it. */
     val alphaLock: Boolean = false,
+    /**
+     * On a vector layer: the line as an editable cubic Bézier path, 7 numbers per node (x, y, in-handle x, y,
+     * out-handle x, y, pressure). [points] is then sampled from it, so everything that draws points draws the path.
+     */
+    val nodes: List<Float>? = null,
+    /** Line type: solid, dashed or dotted. */
+    val dash: String = "solid",
 )
 
 /**
@@ -172,6 +181,8 @@ sealed interface DesignLayer {
     val blend: String
     /** Layers with the same group id are selected, moved and resized together; null = not grouped. */
     val group: String?
+    /** Effect stack, applied in order to the layer inside its box. */
+    val effects: List<Fx>
 }
 
 @Serializable
@@ -199,6 +210,7 @@ data class TextLayer(
     override val opacity: Float = 1f,
     override val blend: String = "normal",
     override val group: String? = null,
+    override val effects: List<Fx> = emptyList(),
     val italic: Boolean = false,
     val underline: Boolean = false,
     /** Show the text in capitals (the text itself is kept as typed). */
@@ -238,6 +250,7 @@ data class ShapeLayer(
     override val opacity: Float = 1f,
     override val blend: String = "normal",
     override val group: String? = null,
+    override val effects: List<Fx> = emptyList(),
 ) : DesignLayer
 
 @Serializable
@@ -259,6 +272,7 @@ data class ImageLayer(
     /** Color adjustment, null = none. */
     val adjust: Adjust? = null,
     override val group: String? = null,
+    override val effects: List<Fx> = emptyList(),
 ) : DesignLayer
 
 /**
@@ -290,6 +304,7 @@ data class VideoLayer(
     override val opacity: Float = 1f,
     override val blend: String = "normal",
     override val group: String? = null,
+    override val effects: List<Fx> = emptyList(),
 ) : DesignLayer, Timed {
     override val spanMs get() = trimEndMs - trimStartMs
     val lengthMs get() = playedMs()
@@ -329,9 +344,15 @@ data class VideoProject(
     override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
         copy(layers = layers, timing = timing.filterKeys { it in ids }, keyframes = keyframes.filterKeys { it in ids })
     }
-    val durationMs: Long get() = clips.sumOf { it.lengthMs }
+    val durationMs: Long get() = clipStarts().lastOrNull()?.let { it + clips.last().lengthMs } ?: 0L
+    /** How long clip [i] overlaps the one before it: its transition, if that kind overlaps, at most half of either clip. */
+    fun overlapMs(i: Int): Long {
+        val c = clips.getOrNull(i) ?: return 0
+        if (i == 0 || c.transition !in OVERLAP_TRANSITIONS) return 0
+        return c.transitionMs.coerceAtMost(minOf(clips[i - 1].lengthMs, c.lengthMs) / 2).coerceAtLeast(0)
+    }
     /** Where each clip starts on the timeline. */
-    fun clipStarts(): List<Long> = clips.runningFold(0L) { t, c -> t + c.lengthMs }.dropLast(1)
+    fun clipStarts(): List<Long> = clips.indices.runningFold(0L) { t, i -> t + clips[i].lengthMs - overlapMs(i + 1) }.dropLast(1)
     /** The main-track clip playing at [ms] (the last one past the end), or -1 before any. */
     fun clipIndexAt(ms: Long) = clipStarts().let { st -> st.indices.lastOrNull { st[it] <= ms } ?: -1 }
     fun clipStartAt(ms: Long) = clipIndexAt(ms).let { if (it < 0) 0L else clipStarts()[it] }
@@ -358,6 +379,8 @@ data class Keyframe(
     val rotation: Float = 0f,
     val opacity: Float = 1f,
     val easing: String = "linear",
+    /** For easing "bezier": x1, y1, x2, y2 of the curve from the previous key (as CSS cubic-bezier). */
+    val curve: List<Float>? = null,
 )
 
 /** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
@@ -365,8 +388,12 @@ data class Keyframe(
 data class VideoClip(
     val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f,
     val adjust: Adjust? = null,
-    /** cut, or fade: dip through black from the previous clip into this one. */
+    /** How this clip follows the previous one: cut, fade (dip through black) or an overlapping kind from [TRANSITIONS]. */
     val transition: String = "cut",
+    /** How long an overlapping transition into this clip lasts. */
+    val transitionMs: Long = 500,
+    /** Effect stack, applied in order after the clip's colour adjustment. */
+    val effects: List<Fx> = emptyList(),
     override val speed: Float = 1f,
     /** A speed curve across the clip; replaces [speed] when set. */
     override val ramp: List<SpeedKey>? = null,
@@ -406,11 +433,12 @@ fun DesignLayer.withCommon(
     opacity: Float = this.opacity,
     id: String = this.id,
     group: String? = this.group,
+    effects: List<Fx> = this.effects,
 ): DesignLayer = when (this) {
-    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
-    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
-    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
-    is VideoLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
+    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects)
+    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects)
+    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects)
+    is VideoLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects)
 }
 
 val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design"; is VideoProject -> "video" }

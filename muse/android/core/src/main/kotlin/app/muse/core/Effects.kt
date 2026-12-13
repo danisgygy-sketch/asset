@@ -1,8 +1,52 @@
 package app.muse.core
 
 val BLENDS = listOf("normal", "multiply", "screen", "overlay")
-val TRANSITIONS = listOf("cut", "fade")
+/** cut and fade (a dip through black) join clips end to end; the others overlap the two clips by the clip's transitionMs. */
+val TRANSITIONS = listOf("cut", "fade", "dissolve", "wipe_left", "wipe_right", "wipe_up", "wipe_down",
+    "push_left", "push_right", "slide_left", "slide_right", "slide_up", "zoom")
+val OVERLAP_TRANSITIONS = TRANSITIONS - setOf("cut", "fade")
 const val FADE_MS = 400L
+const val MIN_TRANSITION_MS = 100L
+
+/**
+ * How a clip is drawn during a transition, in shares of the frame: moved by [dx]/[dy], scaled by [scale] around the
+ * centre, faded to [alpha], and shown only inside [clip] (left, top, right, bottom of the screen; null = everywhere).
+ */
+data class Look(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f, val alpha: Float = 1f, val clip: List<Float>? = null)
+
+/**
+ * The outgoing and incoming clips' looks [p] (0..1) through a transition. Drawn as is, the incoming clip goes on top.
+ * The export stacks clips on two fixed tracks, so half the time the outgoing one is on top: [incomingOnTop] = false
+ * gives looks that, stacked that way, show the same picture.
+ */
+fun transitionLooks(type: String, p: Float, incomingOnTop: Boolean = true): Pair<Look, Look> {
+    val t = p.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+    val (out, inc) = when (type) {
+        "dissolve" -> Look() to Look(alpha = t)
+        "zoom" -> Look(scale = 1 + 0.4f * t) to Look(alpha = t)
+        "wipe_right" -> Look() to Look(clip = listOf(0f, 0f, t, 1f))
+        "wipe_left" -> Look() to Look(clip = listOf(1 - t, 0f, 1f, 1f))
+        "wipe_down" -> Look() to Look(clip = listOf(0f, 0f, 1f, t))
+        "wipe_up" -> Look() to Look(clip = listOf(0f, 1 - t, 1f, 1f))
+        "push_left" -> Look(dx = -t) to Look(dx = 1 - t)
+        "push_right" -> Look(dx = t) to Look(dx = t - 1)
+        "slide_left" -> Look() to Look(dx = 1 - t)
+        "slide_right" -> Look() to Look(dx = t - 1)
+        "slide_up" -> Look() to Look(dy = 1 - t)
+        else -> Look() to Look()
+    }
+    if (incomingOnTop) return out to inc
+    // the outgoing clip is on top: it must give way where the incoming one would have covered it
+    if (inc.alpha < 1f) return out.copy(alpha = 1 - inc.alpha) to inc.copy(alpha = 1f)
+    val c = inc.clip ?: listOf(0f, 0f, 1f, 1f)
+    val r = listOf(maxOf(c[0], inc.dx), maxOf(c[1], inc.dy), minOf(c[2], 1 + inc.dx), minOf(c[3], 1 + inc.dy)) // where the incoming clip shows
+    val rest = when {
+        r[0] <= 0f && r[2] >= 1f -> if (r[1] <= 0f) listOf(0f, r[3], 1f, 1f) else listOf(0f, 0f, 1f, r[1])
+        r[0] <= 0f -> listOf(r[2], 0f, 1f, 1f)
+        else -> listOf(0f, 0f, r[0], 1f)
+    }
+    return out.copy(clip = rest) to inc
+}
 
 /**
  * A 4×5 row-major color matrix (offsets in 0..1 units) for [adjust], dimmed towards black by [fade] (1 = no dimming);
@@ -38,4 +82,17 @@ fun VideoProject.fadeAt(index: Int, localMs: Long): Float {
     val fadeIn = if (index > 0 && clip.transition == "fade") (localMs.toFloat() / half).coerceIn(0f, 1f) else 1f
     val fadeOut = if (clips.getOrNull(index + 1)?.transition == "fade") ((clip.lengthMs - localMs).toFloat() / half).coerceIn(0f, 1f) else 1f
     return minOf(fadeIn, fadeOut)
+}
+
+/**
+ * Clip [i]'s look at timeline [ms] for the export, where clips alternate between two tracks: its side of the
+ * transition into it or out of it, given whether its track is drawn on top ([onTop]); plain otherwise.
+ */
+fun VideoProject.clipLookAt(i: Int, ms: Long, onTop: Boolean): Look {
+    val starts = clipStarts()
+    val into = overlapMs(i)
+    if (into > 0 && ms - starts[i] in 0 until into) return transitionLooks(clips[i].transition, (ms - starts[i]).toFloat() / into, onTop).second
+    val next = overlapMs(i + 1)
+    if (next > 0 && ms - starts[i + 1] in 0 until next) return transitionLooks(clips[i + 1].transition, (ms - starts[i + 1]).toFloat() / next, !onTop).first
+    return Look()
 }

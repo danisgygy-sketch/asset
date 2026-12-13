@@ -67,6 +67,9 @@ import app.muse.core.BrushPreset
 import app.muse.core.colorToArgb
 import app.muse.core.smooth
 import app.muse.core.snap
+import app.muse.core.DASHES
+import app.muse.core.NODE
+import app.muse.core.sampleNodes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.hypot
@@ -117,6 +120,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var panel by remember { mutableStateOf<String?>(null) } // "brush" while its options are open
     var showLayers by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var dash by remember { mutableStateOf("solid") }
+    var wholeErase by remember { mutableStateOf(false) } // vector eraser: remove every line it touches, not just the touched parts
+    var pathStroke by remember { mutableStateOf<String?>(null) } // the line being reshaped with the path tool
+    var pathPoint by remember { mutableStateOf<Int?>(null) }
 
     val export by app.exporter.status.collectAsState()
     LaunchedEffect(export.state) {
@@ -128,6 +135,22 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     val rendered = remember(project, layerId) { cache.render(project, layerId) }
     val bitmap = remember(rendered) { rendered.asImageBitmap() }
     if (selection != null && special != "lasso") selection = null
+    val layer = project.layers.first { it.id == layerId }
+    if (special == "path" && !layer.vector) special = null
+    val editing = layer.strokes.firstOrNull { it.id == pathStroke && special == "path" }
+    fun editPath(vararg a: Pair<String, Any?>) = editing?.let { ctx.run("drawing_edit_path", "projectId" to id, "layerId" to layerId, "strokeId" to it.id, *a) }
+    fun restyle(vararg a: Pair<String, Any?>) = editing?.let { ctx.run("drawing_update_strokes", "projectId" to id, "layerId" to layerId, "strokeIds" to JsonArray(listOf(JsonPrimitive(it.id))), *a) }
+    // a tap picks the nearest line (or one of its points); a drag from a point or handle reshapes it
+    fun pathDone(from: Offset, to: Offset, reach: Float) {
+        val hit = editing?.nodes?.let { hitPath(it, from, reach) }
+        val moved = (to - from).getDistance() > reach / 4
+        when {
+            hit != null && moved -> editPath(*if (hit.kind == "node") arrayOf("action" to "move_node", "index" to hit.index, "dx" to to.x - from.x, "dy" to to.y - from.y)
+                else arrayOf("action" to "move_handle", "index" to hit.index, "handle" to hit.kind, "x" to to.x, "y" to to.y))?.let { pathPoint = hit.index }
+            hit != null -> pathPoint = hit.index
+            !moved -> { pathStroke = nearestStroke(layer.strokes, to, reach)?.id; pathPoint = null }
+        }
+    }
     // in Move mode the active layer (or the selection) is drawn separately so it can follow the finger before the change is committed
     val split = remember(project, layerId, moving, selection) {
         selection?.let { splitAt(app.renderer, project, layerId, it) } ?: if (moving) splitAt(app.renderer, project, layerId) else null
@@ -213,6 +236,22 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             AssistChip({ select("delete")?.let { selection = null } }, { Text("Delete") })
                             TextButton({ selection = null }) { Text("Done") }
                         }
+                        special == "path" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (editing == null) Text("Tap a line to edit its points", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(vertical = 8.dp))
+                            else {
+                                val count = editing.nodes!!.size / NODE
+                                AssistChip({ restyle("color" to color, "size" to size, "opacity" to opacity) }, { Text("Use colour & size") }, leadingIcon = { Icon(MuseIcons.Brush, null, Modifier.size(18.dp)) })
+                                DASHES.forEach { d -> FilterChip(editing.dash == d, { restyle("dash" to d) }, { Text(label(d)) }) }
+                                AssistChip({ editPath("action" to "add_node", "index" to (pathPoint ?: 0).coerceAtMost(count - 2))?.let { pathPoint = (pathPoint ?: 0) + 1 } }, { Text("Add point") }, enabled = count >= 2)
+                                AssistChip({ editPath("action" to "delete_node", "index" to pathPoint)?.let { pathPoint = null } }, { Text("Delete point") }, enabled = pathPoint != null && count > 2)
+                                TextButton({ pathStroke = null; pathPoint = null }) { Text("Done") }
+                            }
+                        }
+                        erase && !moving && special == null && layer.vector -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Vector eraser", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            FilterChip(!wholeErase, { wholeErase = false }, { Text("Touched parts") })
+                            FilterChip(wholeErase, { wholeErase = true }, { Text("Whole lines") })
+                        }
                         special == "lasso" -> Text("Draw around what you want to select", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         special == "gradient" -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Drag from the colour to clear", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -231,6 +270,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             AssistChip({ showBrushEditor = true }, { Text("Edit brush") }, leadingIcon = { Icon(MuseIcons.Sliders, null, Modifier.size(18.dp)) })
                             val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().sortedBy { it.id !in l.favorites() } } }
                             lib.forEach { p -> FilterChip(presetName == p.name && brush == p.brush && spec == p.spec, { usePreset(p) }, label = { Text(p.name) }) }
+                            DASHES.forEach { d -> FilterChip(dash == d, { dash = d }, { Text(label(d)) }) }
                             // steadies shaky lines by averaging neighbouring points
                             AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
                         }
@@ -238,7 +278,6 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     // the strip an artist reaches for most: colours, and which layer they paint on
                     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ColorRow(color, { color = it; erase = false }, Modifier.weight(1f))
-                        val layer = project.layers.first { it.id == layerId }
                         Row(
                             Modifier.padding(start = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 .clickable { showLayers = true }.semantics(mergeDescendants = true) { contentDescription = "Layers" }.padding(6.dp),
@@ -260,6 +299,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ToolButton(MuseIcons.Brush, "Brush", !erase && !moving && special == null) { tool(false, false, "brush") }
                     ToolButton(MuseIcons.Eraser, "Eraser", erase && !moving && special == null) { tool(true, false, null) }
+                    if (layer.vector) ToolButton(MuseIcons.PenNib, "Edit path", special == "path") { tool(false, false, null); special = "path" }
                     ToolButton(MuseIcons.PaintBucket, "Fill", special == "fill") { tool(false, false, null); special = "fill" }
                     ToolButton(MuseIcons.Gradient, "Gradient", special == "gradient") { tool(false, false, null); special = "gradient" }
                     ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
@@ -281,11 +321,12 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 DrawingCanvas(project, bitmap, split, cache, ruler, mirror, { ruler = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
+                    path = if (special == "path") PathTool(editing?.nodes, ::pathDone) else null,
                     liveStrokes = { pts ->
                         when (special) {
-                            "lasso", "pick", "fill" -> emptyList()
+                            "lasso", "pick", "fill", "path" -> emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
-                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec).let { s ->
+                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash).let { s ->
                                 if (mirror) listOf(s, s.copy(points = mirrored(s.points, project.width / 2f))) else listOf(s)
                             }
                         }
@@ -304,10 +345,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
                             color = "#%08X".format(px); special = null
                         }
+                        "path" -> Unit
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
-                            ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror, *specArgs(if (erase) null else spec))
+                            // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
+                            if (erase && layer.vector && wholeErase) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole")
+                            else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror, "dash" to dash, *specArgs(if (erase) null else spec))
                         }
                     }
                 }
@@ -412,7 +456,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
 @Composable
 private fun DrawingCanvas(
     project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, mirror: Boolean, onRuler: (Ruler) -> Unit,
-    view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?,
+    view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, path: PathTool? = null,
     liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
@@ -440,12 +484,15 @@ private fun DrawingCanvas(
     val docScale by rememberUpdatedState(scale)
     val strokeDone by rememberUpdatedState(onStroke)
     val lassoing by rememberUpdatedState(outline != null && currentSplit == null)
+    val currentPath by rememberUpdatedState(path)
+    var pathDrag by remember { mutableStateOf<Triple<PathHit, Offset, Offset>?>(null) } // what is dragged, from, to
 
     Canvas(
         modifier
             .background(MaterialTheme.colorScheme.surfaceDim)
             .clipToBounds()
             .onSizeChanged { box = it }
+            .semantics { contentDescription = "Drawing canvas" }
             .pointerInput(project.id) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -461,6 +508,23 @@ private fun DrawingCanvas(
                         val p = if (type == PointerType.Stylus) pressure.coerceIn(0.05f, 1f) else 1f
                         pts += d.x; pts += d.y; pts += p
                         live += d.x; live += d.y; live += p
+                    }
+                    val pathMode = currentPath
+                    if (pathMode != null) {
+                        val hit = pathMode.nodes?.let { hitPath(it, start, reach) }
+                        var end = start
+                        down.consume()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (ev.changes.count { it.pressed } > 1) { pathDrag = null; return@awaitEachGesture }
+                            end = toDoc(c.position); c.consume()
+                            if (hit != null) pathDrag = Triple(hit, start, end)
+                            if (!c.pressed) break
+                        }
+                        pathDrag = null
+                        pathMode.done(start, end, reach)
+                        return@awaitEachGesture
                     }
                     val moveMode = currentSplit != null
                     var last = down.position
@@ -527,6 +591,22 @@ private fun DrawingCanvas(
                     drawLine(Color.Black, a, b, line, pathEffect = dash)
                 }
             }
+            currentPath?.nodes?.let { n0 ->
+                // the line's Bézier points: squares on the line, round handles on thin arms
+                val n = pathDrag?.let { (h, a, b) -> dragged(n0, h, a, b) } ?: n0
+                val pts = sampleNodes(n, step = 4f).chunked(3).map { Offset(it[0], it[1]) }
+                pts.zipWithNext { a, b -> drawLine(RULER_COLOR, a, b, line) }
+                val r = 6.dp.toPx() / scale
+                n.chunked(NODE).forEach { v ->
+                    val p = Offset(v[0], v[1])
+                    listOf(Offset(v[2], v[3]), Offset(v[4], v[5])).filter { (it - p).getDistance() > r }.forEach { h ->
+                        drawLine(RULER_COLOR, p, h, line / 2)
+                        drawCircle(Color.White, r * 0.8f, h); drawCircle(RULER_COLOR, r * 0.8f, h, style = Stroke(line))
+                    }
+                    drawRect(Color.White, p - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2))
+                    drawRect(RULER_COLOR, p - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(line))
+                }
+            }
             if (mirror) drawLine(RULER_COLOR, Offset(project.width / 2f, 0f), Offset(project.width / 2f, project.height.toFloat()), line, alpha = 0.8f)
             ruler?.let { r ->
                 val handle = 10.dp.toPx() / scale
@@ -564,7 +644,18 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                 }
                 IconButton({ ctx.run("drawing_create_folder", "projectId" to id, "layerIds" to JsonArray(listOf(JsonPrimitive(selected))))?.let { folderSel = it.str("folderId") } }) { Icon(MuseIcons.FolderPlus, "Put this layer in a new folder") }
                 // a new layer goes into the folder being worked in
-                IconButton({ ctx.run("drawing_add_layer", "projectId" to id, *(current?.folder?.let { arrayOf<Pair<String, Any?>>("folderId" to it) } ?: emptyArray()))?.let { onSelect(it.str("layerId")) } }) { Icon(MuseIcons.Add, "Add layer") }
+                Box {
+                    var adding by remember { mutableStateOf(false) }
+                    IconButton({ adding = true }) { Icon(MuseIcons.Add, "Add layer") }
+                    DropdownMenu(adding, { adding = false }) {
+                        listOf("Layer" to false, "Vector layer (lines stay editable)" to true).forEach { (text, vector) ->
+                            DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(if (vector) MuseIcons.VectorPath else MuseIcons.Layers, null) }, onClick = {
+                                adding = false
+                                ctx.run("drawing_add_layer", "projectId" to id, "vector" to vector, *(current?.folder?.let { arrayOf<Pair<String, Any?>>("folderId" to it) } ?: emptyArray()))?.let { onSelect(it.str("layerId")) }
+                            })
+                        }
+                    }
+                }
             }
             val n = project.layers.size
             project.layers.withIndex().reversed().forEach { (index, l) ->
@@ -602,7 +693,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     }
                     Thumb(project, l.id, 44.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text((if (l.clip) "↳ " else "") + l.name + if (l.image != null) " · image" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (l.clip) "↳ " else "") + l.name + (if (l.image != null) " · image" else "") + if (l.vector) " · vector" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (l.alphaLock) Icon(MuseIcons.AlphaLock, "Alpha locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (project.isLocked(l)) Icon(MuseIcons.Lock, "Locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index + 1) }, enabled = index < project.layers.size - 1) { Icon(MuseIcons.ExpandLess, "Move ${l.name} up") }
@@ -705,3 +796,6 @@ internal fun FilterSlider(label: String, value: Float, range: ClosedFloatingPoin
         Slider(v, { v = it }, valueRange = range, modifier = Modifier.weight(1f).semantics { contentDescription = label }, onValueChangeFinished = { onDone(v) })
     }
 }
+
+/** The path tool's state for the canvas: the chosen line's points, and what to do when a touch ends (from, to, reach in document units). */
+class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Unit)

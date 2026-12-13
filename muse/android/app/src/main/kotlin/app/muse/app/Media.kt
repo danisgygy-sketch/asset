@@ -188,12 +188,16 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
     fun clipped(uri: Uri, from: Long, to: Long) = MediaItem.Builder().setUri(uri).setClippingConfiguration(
         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(from).setEndPositionMs(to).build()
     ).build()
-    val clips = p.clips.map { c ->
+    val starts = p.clipStarts()
+    // overlapping transitions need both clips at once: then clips alternate between two tracks (even on top)
+    val twoTracks = p.clips.indices.any { p.overlapMs(it) > 0 }
+    val clips = p.clips.mapIndexed { i, c ->
         val (a, uri) = source(c.assetId)
         val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build() else clipped(uri, c.trimStartMs, c.trimEndMs)
         // crop, then fit or fill the frame, then the clip's own move/scale/turn, then its colour
         val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), if (c.placed) placement(c, p.width, p.height) else null,
-            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } })
+            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }) +
+            fxEffects(c.effects, p.width, p.height) + listOfNotNull(if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
         EditedMediaItem.Builder(item)
             // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
             .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
@@ -213,7 +217,8 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             .setDurationUs((a.durationMs ?: v.trimEndMs).coerceAtLeast(1) * 1000)
             .apply { if (v.speed != 1f || v.ramp != null) setSpeed(SpeedParameters(speedOf(v), v.keepPitch)) }
             .setEffects(Effects(listOfNotNull(volume(v.volume)), listOfNotNull(crop(v.crop),
-                Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit)))))
+                Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit))) +
+                fxEffects(v.effects, maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()))))
             .build()
         EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
             .apply { if (start > 0) addGap(start * 1000) }
@@ -223,7 +228,16 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
     }
     // audio and video together, so images and silent clips still get a (silent) audio track
     val sequences = pipSequences.toMutableList()
-    sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build()
+    if (!twoTracks) sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build()
+    else for (k in 0..1) sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).apply {
+        var at = 0L
+        clips.forEachIndexed { i, item ->
+            if (i % 2 != k) return@forEachIndexed
+            if (starts[i] > at) addGap((starts[i] - at) * 1000)
+            addItem(item); at = starts[i] + p.clips[i].lengthMs
+        }
+        if (total > at) addGap((total - at) * 1000)
+    }.build()
     p.audio.forEach { ac ->
         val (a, uri) = source(ac.assetId)
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
@@ -232,7 +246,7 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             .build()
     }
     return Composition.Builder(sequences)
-        .apply { if (pips.isNotEmpty()) setVideoCompositorSettings(Tracks(p, pips)) }
+        .apply { if (pips.isNotEmpty() || twoTracks) setVideoCompositorSettings(Tracks(p, pips, twoTracks)) }
         .setEffects(Effects(emptyList(), listOfNotNull(clipFades(p), OverlayEffect(listOf(Overlays(p, renderer))))))
         .build()
 }
@@ -268,11 +282,17 @@ internal fun speedOf(t: Timed) = object : SpeedProvider {
 
 /** Where each picture-in-picture track shows at each moment (keyframes included); hidden outside its window. */
 @OptIn(UnstableApi::class)
-internal class Tracks(private val p: VideoProject, private val pips: List<VideoLayer>) : VideoCompositorSettings {
+internal class Tracks(private val p: VideoProject, private val pips: List<VideoLayer>, private val twoTracks: Boolean = false) : VideoCompositorSettings {
+    private val starts = p.clipStarts()
     override fun getOutputSize(inputSizes: List<Size>) = Size(p.width, p.height)
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-        val v = pips.getOrNull(inputId) ?: return StaticOverlaySettings.Builder().build() // the main track
         val ms = presentationTimeUs / 1000
+        val v = pips.getOrNull(inputId) ?: run {
+            // the main track; split in two, each half is see-through where it has no clip (its gaps)
+            val k = inputId - pips.size
+            val shows = !twoTracks || p.clips.indices.any { i -> i % 2 == k && ms >= starts[i] && ms < starts[i] + p.clips[i].lengthMs }
+            return if (shows) StaticOverlaySettings.Builder().build() else StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+        }
         val t = p.timing[v.id]
         if (t == null || ms !in t.startMs until t.endMs) return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
         val a = p.animated(v, ms)
@@ -305,14 +325,17 @@ private fun clipFades(p: VideoProject): RgbMatrix? {
 /** Draws a video's overlays for each output frame; re-renders only when what is visible changes (a new overlay, or an animation step). */
 @OptIn(UnstableApi::class)
 private class Overlays(private val p: VideoProject, private val renderer: Renderer) : BitmapOverlay() {
-    private var key: List<DesignLayer>? = null
+    private var key: Pair<List<DesignLayer>, Long>? = null
     private var bitmap: Bitmap? = null
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val visible = renderer.overlaysAt(p, presentationTimeUs / 1000).filter { it !is VideoLayer } // the compositor draws those
-        if (visible != key || bitmap == null) {
-            bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height))
-            key = visible
+        val ms = presentationTimeUs / 1000
+        val visible = renderer.overlaysAt(p, ms).filter { it !is VideoLayer } // the compositor draws those
+        // a glitch changes look every few frames, so then the time is part of what the bitmap shows
+        val k = visible to if (visible.any { it.effects.animated() }) ms / GLITCH_STEP_MS else -1L
+        if (k != key || bitmap == null) {
+            bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height), timeMs = ms)
+            key = k
         }
         return bitmap!!
     }

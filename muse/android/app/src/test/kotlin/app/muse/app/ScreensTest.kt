@@ -55,6 +55,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Brush").assertExists()
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
+        rule.onNodeWithText("Layer").performClick()
         assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
     }
 
@@ -63,6 +64,7 @@ class ScreensTest {
         show { DrawingScreen(pid, back = {}) }
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
+        rule.onNodeWithText("Layer").performClick()
         val top = (app.muse.project(pid) as DrawingProject).layers.last()
         rule.onNodeWithText(top.name).performTouchInput {
             down(center)

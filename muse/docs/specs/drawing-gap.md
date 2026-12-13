@@ -72,3 +72,13 @@ Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts'
 - Alpha lock keeps paint inside what is already on the layer (`SRC_ATOP`); erasing still works.
 - Still open: folder opacity is per layer, not rendered as one group (overlapping layers in a faded folder show through each other);
   folders inside folders; the live stroke preview does not clip to the alpha lock until the stroke lands.
+
+## Batch 3: vector layers
+
+- Vector layers (Ibis Paint style, Layers → + → Vector layer): every line is fitted to a Bézier path and stays editable —
+  colour, width, opacity, brush and line type (solid, dashed, dotted) after drawing (`drawing_update_strokes`).
+- Path tool (pen nib, on vector layers only): tap a line, drag its points or handles, add or delete points (`drawing_edit_path`).
+- Vector eraser: the eraser on a vector layer cuts only the touched parts, leaving each remaining piece as its own editable line;
+  "Whole lines" removes every line touched (`drawing_vector_erase`).
+- Still open: fills and gradients on vector layers; joining two lines into one; the path tool edits one line at a time;
+  the live eraser preview shows the eraser mark until the cut lands; the whole-lines eraser ignores mirror.

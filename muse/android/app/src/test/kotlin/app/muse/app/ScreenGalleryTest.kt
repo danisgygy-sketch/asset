@@ -12,7 +12,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import app.muse.app.ui.*
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import app.muse.core.Fx
+import app.muse.core.Keyframe
 import org.junit.Rule
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -149,5 +153,28 @@ class ScreenGalleryTest {
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Layers").performClick()
         shot("30-drawing-folders")
+
+        // batch 3: transitions, effects, keyframe curves, vector paths
+        val vp = app.muse.project(video) as app.muse.core.VideoProject
+        f.call("studio_set_clip_look", "projectId" to video, "clipId" to vp.clips[1].id, "transition" to "dissolve", "transitionMs" to 600)
+        show { VideoScreen(video, back = {}) }
+        rule.onAllNodes(androidx.compose.ui.test.hasText("sky.png"))[1].performClick()
+        tap("Dissolve")
+        shot("31-transition-sheet")
+        show { EffectsSheet(listOf(Fx("glow", 0.6f), Fx("blur", 0.3f, enabled = false), Fx("vignette", 0.8f)), {}) {} }
+        shot("32-effects-sheet")
+        val text = vp.layers.filterIsInstance<app.muse.core.TextLayer>().first()
+        show { KeyframeSheet(vp, text, Keyframe(1000, dx = 40f, scale = 1.2f, easing = "bezier", curve = listOf(0.2f, 1.4f, 0.4f, 1f)), {}) }
+        shot("33-keyframe-curve")
+        val vl = f.call("drawing_add_layer", "projectId" to drawing, "name" to "Lines", "vector" to true).str("layerId")
+        f.call("drawing_draw_stroke", "projectId" to drawing, "layerId" to vl, "size" to 24, "color" to "#FFE53935",
+            "points" to kotlinx.serialization.json.JsonArray((0..40).map { i -> kotlinx.serialization.json.JsonArray(listOf(300f + i * 36f, 1024f + 300f * kotlin.math.sin(i / 40.0 * Math.PI * 2).toFloat()).map { kotlinx.serialization.json.JsonPrimitive(it) }) }))
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Edit path").performClick()
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) }
+        shot("34-vector-path-edit")
+        rule.onNodeWithContentDescription("Layers").performClick()
+        rule.onNodeWithContentDescription("Add layer").performClick()
+        shot("35-add-vector-layer")
     }
 }

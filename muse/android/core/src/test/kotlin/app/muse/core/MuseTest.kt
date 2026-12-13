@@ -852,4 +852,156 @@ class MuseTest {
         assertEquals(listOf(false, true, false, true), d().layers.first { it.id == l1 }.strokes.map { it.alphaLock })
         assertEquals(true, m.ok("projects_get_state", "projectId" to pid).jsonObject["layers"]!!.jsonArray[0].jsonObject["alphaLock"]?.jsonPrimitive?.boolean)
     }
+
+    @Test fun `easing presets and custom bezier curves`() {
+        for (e in EASINGS.filter { it != "bezier" && it != "hold" }) { assertEquals(0f, ease(e, 0f), 0.001f, e); assertEquals(1f, ease(e, 1f), 0.001f, e) }
+        assertEquals(0f, ease("hold", 0.99f)); assertEquals(0.5f, ease("linear", 0.5f))
+        assertTrue(ease("ease_in", 0.25f) < 0.25f); assertTrue(ease("ease_out", 0.25f) > 0.25f); assertTrue(ease("back_in", 0.2f) < 0f)
+        // a straight-line bezier is linear; ease (0.42, 0, 0.58, 1) is symmetric
+        assertEquals(0.3f, cubicBezier(0.3f, 0.3f, 0.7f, 0.7f, 0.3f), 0.001f)
+        assertEquals(0.5f, cubicBezier(0.42f, 0f, 0.58f, 1f, 0.5f), 0.001f)
+        assertEquals(1f - cubicBezier(0.42f, 0f, 0.58f, 1f, 0.2f), cubicBezier(0.42f, 0f, 0.58f, 1f, 0.8f), 0.001f)
+        // overshoot (y outside 0..1) survives
+        assertTrue(cubicBezier(0.34f, 1.56f, 0.64f, 1f, 0.6f) > 1f)
+    }
+
+    @Test fun `keyframes - easing, bezier curve, merge and delete`() {
+        val m = muse()
+        val still = m.assets.add("im", "bg", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 4000)
+        val l = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "Hi").s("layerId")
+        m.ok("studio_set_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 0, "dx" to 0)
+        m.ok("studio_set_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 1000, "dx" to 100, "easing" to "ease_out_cubic")
+        assertContains(m.err("studio_set_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 1000, "easing" to "bezier"), "curve")
+        assertContains(m.err("studio_set_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 1000, "curve" to JsonArray(listOf(2f, 0f, 1f, 1f).map(::JsonPrimitive))), "")
+        // a curve alone means bezier; the same atMs updates the key instead of adding one, keeping its other values
+        m.ok("studio_set_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 1000, "curve" to JsonArray(listOf(0.3f, 0.3f, 0.7f, 0.7f).map(::JsonPrimitive)))
+        var keys = (m.project(pid) as VideoProject).keyframes[l]!!
+        assertEquals(2, keys.size); assertEquals(100f, keys[1].dx); assertEquals("bezier", keys[1].easing)
+        assertEquals(50f, keyAt(keys, 500)!!.dx, 0.5f) // a straight curve is linear
+        m.ok("studio_delete_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 1000)
+        keys = (m.project(pid) as VideoProject).keyframes[l]!!
+        assertEquals(listOf(0L), keys.map { it.atMs })
+        assertContains(m.err("studio_delete_keyframe", "projectId" to pid, "layerId" to l, "atMs" to 777), "")
+        // old keys load without a curve
+        assertNull(museJson.decodeFromString(Keyframe.serializer(), """{"atMs":5}""").curve)
+    }
+
+    @Test fun `overlap transitions shorten the timeline and blend the clips`() {
+        val m = muse()
+        val still = m.assets.add("im", "bg", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "width" to 100, "height" to 100).s("projectId")
+        repeat(3) { m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 2000) }
+        var v = m.project(pid) as VideoProject
+        val (_, b, c) = v.clips
+        assertEquals(6000, v.durationMs)
+        assertContains(m.err("studio_set_clip_look", "projectId" to pid, "clipId" to b.id, "transition" to "spin"), "one of")
+        assertContains(m.err("studio_set_clip_look", "projectId" to pid, "clipId" to b.id, "transitionMs" to 50), "transitionMs")
+        val r = m.ok("studio_set_clip_look", "projectId" to pid, "clipId" to b.id, "transition" to "dissolve", "transitionMs" to 800)
+        assertEquals("5200", r.s("videoDurationMs"))
+        m.ok("studio_set_clip_look", "projectId" to pid, "clipId" to c.id, "transition" to "push_left", "transitionMs" to 5000) // clamped to half a clip
+        v = m.project(pid) as VideoProject
+        assertEquals(listOf(0L, 1200L, 2200L), v.clipStarts()); assertEquals(4200, v.durationMs); assertEquals(1000, v.overlapMs(2))
+        // fade is a dip to black, not an overlap
+        m.ok("studio_set_clip_look", "projectId" to pid, "clipId" to c.id, "transition" to "fade")
+        assertEquals(5200, (m.project(pid) as VideoProject).durationMs)
+        // halfway through a dissolve the incoming clip is half there; before and after, untouched
+        assertEquals(0.5f, v.clipLookAt(1, 1600, true).alpha, 0.01f)
+        assertEquals(1f, v.clipLookAt(1, 2100, true).alpha)
+        // drawn the other way round (outgoing on top), it fades out instead, and the picture is the same
+        assertEquals(0.5f, v.clipLookAt(0, 1600, true).alpha, 0.01f)
+        // pushes move both clips the same way, one frame apart
+        val (out, inc) = transitionLooks("push_left", 0.5f)
+        assertEquals(-0.5f, out.dx, 0.01f); assertEquals(0.5f, inc.dx, 0.01f)
+        // a wipe reveals the incoming clip from one side; with the outgoing clip on top, it shows the rest
+        val w = transitionLooks("wipe_left", 0.25f).second.clip!!
+        val wTop = transitionLooks("wipe_left", 0.25f, incomingOnTop = false).first.clip!!
+        assertEquals(1f, w[2]); assertEquals(w[0], wTop[2], 0.001f)
+        TRANSITIONS.forEach { t -> transitionLooks(t, 0f); transitionLooks(t, 1f) }
+    }
+
+    @Test fun `effect stacks - validate, order, enable and the pixel math`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "Poster", "preset" to "1:1").s("projectId")
+        val l = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect", "x" to 10, "y" to 10, "width" to 100, "height" to 100).s("layerId")
+        fun fx(vararg e: Triple<String, Float, Boolean>) = JsonArray(e.map { (t, a, on) -> buildJsonObject { put("type", t); put("amount", a); put("enabled", on) } })
+        m.ok("studio_set_effects", "projectId" to pid, "layerId" to l, "effects" to fx(Triple("glow", 0.6f, true), Triple("blur", 0.2f, false), Triple("vignette", 1f, true)))
+        val layer = (m.project(pid) as DesignProject).layers.single()
+        assertEquals(listOf("glow", "blur", "vignette"), layer.effects.map { it.type }); assertEquals(listOf("glow", "vignette"), layer.effects.active().map { it.type })
+        assertContains(m.err("studio_set_effects", "projectId" to pid, "layerId" to l, "effects" to fx(Triple("swirl", 1f, true))), "one of")
+        assertContains(m.err("studio_set_effects", "projectId" to pid, "layerId" to l, "effects" to fx(*Array(MAX_FX + 1) { Triple("blur", 0.1f, true) })), "")
+        assertContains(m.err("studio_set_effects", "projectId" to pid, "effects" to fx()), "")
+        m.ok("studio_set_effects", "projectId" to pid, "layerId" to l, "effects" to fx())
+        assertTrue((m.project(pid) as DesignProject).layers.single().effects.isEmpty())
+
+        // vignette darkens corners, not the centre; blur spreads a dot; glitch changes over time but is repeatable
+        val w = 40; val h = 40
+        val grey = IntArray(w * h) { 0xFF808080.toInt() }
+        applyFx(grey, w, h, Fx("vignette", 1f))
+        assertTrue(kotlin.math.abs((grey[20 * w + 20] and 0xFF) - 0x80) <= 2); assertTrue((grey[0] and 0xFF) < 0x60)
+        val dot = IntArray(w * h).also { it[20 * w + 20] = -1 }
+        applyFx(dot, w, h, Fx("blur", 0.5f))
+        assertTrue(dot[20 * w + 22] ushr 24 > 0)
+        applyFx(dot.copyOf(), w, h, Fx("sharpen", 0.5f, enabled = false))
+        assertContentEquals(glitchLook(0.5f, 100), glitchLook(0.5f, 100)); assertFalse(glitchLook(0.5f, 0).contentEquals(glitchLook(0.5f, 500)))
+        assertTrue(listOf(Fx("glitch")).animated()); assertFalse(listOf(Fx("glitch", enabled = false), Fx("blur")).animated())
+    }
+
+    @Test fun `vector layers - fit, restyle, edit path and erase parts`() {
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "Ink", "width" to 1000, "height" to 1000).s("projectId")
+        val raster = (m.project(pid) as DrawingProject).layers.single().id
+        val vl = m.ok("drawing_add_layer", "projectId" to pid, "name" to "Lines", "vector" to true).s("layerId")
+        // a gentle arc of many points becomes a few Bézier points
+        val arc = (0..100).flatMap { i -> val t = i / 100f; listOf(100f + 800f * t, 500f - 300f * kotlin.math.sin(Math.PI * t).toFloat()) }.toFloatArray()
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to vl, "points" to pts(*arc), "size" to 10, "dash" to "dashed")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to vl, "points" to pts(100f, 900f, 900f, 900f), "size" to 10)
+        var l = (m.project(pid) as DrawingProject).layers.first { it.id == vl }
+        assertTrue(l.vector)
+        val (curve, flat) = l.strokes
+        assertEquals("dashed", curve.dash)
+        val n = curve.nodes!!.size / NODE
+        assertTrue(n in 3..20, "$n nodes")
+        // the sampled curve stays on the arc
+        val top = curve.points.chunked(3).minOf { it[1] }
+        assertEquals(200f, top, 6f)
+        // raster layers refuse vector-only tools; vector layers refuse pixel fills
+        assertContains(m.err("drawing_update_strokes", "projectId" to pid, "layerId" to raster, "color" to "#ff0000"), "vector")
+        assertContains(m.err("drawing_fill", "projectId" to pid, "layerId" to vl, "x" to 5, "y" to 5, "color" to "#ff0000"), "vector")
+        // restyle after drawing
+        m.ok("drawing_update_strokes", "projectId" to pid, "layerId" to vl, "strokeIds" to JsonArray(listOf(JsonPrimitive(flat.id))), "color" to "#ff0000", "size" to 30, "dash" to "dotted")
+        l = (m.project(pid) as DrawingProject).layers.first { it.id == vl }
+        assertEquals(listOf(10f, 30f), l.strokes.map { it.size }); assertEquals("dotted", l.strokes[1].dash); assertEquals("#FFFF0000", l.strokes[1].color.uppercase())
+        // move a point and its handles; move a handle with the other mirrored; add and delete points
+        m.ok("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "move_node", "index" to 0, "dx" to 0, "dy" to -100)
+        var f = (m.project(pid) as DrawingProject).layers.first { it.id == vl }.strokes[1]
+        assertEquals(800f, f.nodes!![1]); assertEquals(800f, f.points[1], 0.01f)
+        m.ok("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "add_node", "index" to 0)
+        f = (m.project(pid) as DrawingProject).layers.first { it.id == vl }.strokes[1]
+        assertEquals(3, f.nodes!!.size / NODE)
+        m.ok("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "move_handle", "index" to 1, "handle" to "out", "x" to 600, "y" to 700)
+        f = (m.project(pid) as DrawingProject).layers.first { it.id == vl }.strokes[1]
+        val b = NODE
+        assertEquals(2 * f.nodes!![b] - 600f, f.nodes!![b + 2], 0.01f)
+        assertContains(m.err("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "delete_node", "index" to 9), "past")
+        m.ok("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "delete_node", "index" to 1)
+        assertContains(m.err("drawing_edit_path", "projectId" to pid, "layerId" to vl, "strokeId" to flat.id, "action" to "delete_node", "index" to 0), "at least 2")
+        // erasing across the middle of the arc leaves two editable pieces; whole mode removes the line
+        m.ok("drawing_vector_erase", "projectId" to pid, "layerId" to vl, "points" to pts(500f, 0f, 500f, 400f), "size" to 40)
+        l = (m.project(pid) as DrawingProject).layers.first { it.id == vl }
+        val pieces = l.strokes.filter { it.dash == "dashed" }
+        assertEquals(2, pieces.size); assertTrue(pieces.all { it.nodes != null && it.points.chunked(3).all { p -> kotlin.math.abs(p[0] - 500f) > 15f } })
+        assertEquals(2, pieces.map { it.id }.toSet().size)
+        m.ok("drawing_vector_erase", "projectId" to pid, "layerId" to vl, "points" to pts(300f, 0f, 300f, 1000f), "mode" to "whole")
+        assertEquals(1, (m.project(pid) as DrawingProject).layers.first { it.id == vl }.strokes.size) // the right half of the arc; the left half and the slanted line are crossed
+        // the eraser brush on a vector layer cuts lines too, instead of painting an erase mark
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to vl, "points" to pts(800f, 0f, 800f, 1000f), "size" to 20, "erase" to true)
+        assertTrue((m.project(pid) as DrawingProject).layers.first { it.id == vl }.strokes.none { it.erase })
+        // fit / sample / split round-trip
+        val nodes = fitNodes(listOf(0f, 0f, 1f, 50f, 0f, 1f, 100f, 0f, 1f))
+        assertEquals(listOf(0f, 0f), nodes.take(2)); assertEquals(listOf(100f, 0f), sampleNodes(nodes).takeLast(3).take(2))
+        val split = insertNode(listOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 100f, 0f, 100f, 0f, 100f, 0f, 1f), 0)
+        assertEquals(50f, split[NODE], 0.01f)
+    }
 }

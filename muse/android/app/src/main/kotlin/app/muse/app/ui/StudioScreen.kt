@@ -86,6 +86,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var showBackground by remember { mutableStateOf(false) }
     var showCrop by remember { mutableStateOf(false) }
     var showAdjust by remember { mutableStateOf(false) }
+    var showFx by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
     var showFonts by remember { mutableStateOf(false) }
     var showTextStyle by remember { mutableStateOf(false) }
@@ -137,6 +138,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                 ToolItem(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }
                                 ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
                                 ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
+                                ToolItem(MuseIcons.MagicWand, if (selected.effects.isEmpty()) "Effects" else "Effects (${selected.effects.size})") { showFx = true }
                             }
                             ToolItem(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layers", "projectId" to id, "layerIds" to ids(sel))?.let { r -> sel = r.jsonObject["layerIds"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet() } }
                             ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layers", "projectId" to id, "layerIds" to ids(sel)); sel = emptySet() }
@@ -311,6 +313,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         text = { ColorRow(project.background, { ctx.run("studio_set_background", "projectId" to id, "background" to it) }) },
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
+    if (showFx && selected != null) EffectsSheet(selected.effects, { showFx = false }) { ctx.run("studio_set_effects", "projectId" to id, "layerId" to selected.id, "effects" to fxJson(it)) }
     if (showAdjust && selected is ImageLayer) AdjustSheet(selected.adjust, onDismiss = { showAdjust = false }) { update(*it) }
     if (showCrop && selected is ImageLayer) CropSheet(selected.crop, selected.id, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
     if (showFonts && selected is TextLayer) FontSheet(selected, onDismiss = { showFonts = false }) { asset, font ->

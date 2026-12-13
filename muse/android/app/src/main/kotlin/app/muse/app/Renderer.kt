@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.DashPathEffect
 import android.graphics.DiscretePathEffect
 import android.graphics.LinearGradient
 import android.graphics.Rect
@@ -107,29 +108,76 @@ class Renderer(private val assets: AssetStore) {
         if (onlyLayer == null) c.drawColor(colorToArgb(p.background))
         when (p) {
             is DrawingProject -> p.effective().let { e -> if (onlyLayer != null) e.layers.filter { it.id == onlyLayer }.forEach { drawLayer(c, it, e) } else drawLayers(c, e) }
-            is DesignProject -> p.layers.filter { it.visible }.forEach { drawLayer(c, it) }
+            is DesignProject -> p.layers.filter { it.visible }.forEach { drawLayer(c, it, timeMs = timeMs) }
             is VideoProject -> {
                 val starts = p.clipStarts()
                 // past the end, hold the last frame
                 val i = starts.indices.lastOrNull { starts[it] <= timeMs } ?: -1
                 if (i >= 0) {
-                    val clip = p.clips[i]
-                    val inClip = (timeMs - starts[i]).coerceIn(0, clip.lengthMs - 1)
-                    frame(clip.assetId, clip.trimStartMs + clip.sourceAt(inClip))?.let { f ->
-                        // as the export: crop, fit or fill the frame, then the clip's move, scale and turn around the centre
-                        val (w, h) = p.width.toFloat() to p.height.toFloat()
-                        c.save()
-                        c.translate(w / 2 + clip.x, h / 2 + clip.y); c.rotate(clip.rotation); c.scale(clip.scale, clip.scale); c.translate(-w / 2, -h / 2)
-                        drawFrame(c, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) })
-                        c.restore()
-                    }
+                    val over = p.overlapMs(i)
+                    val into = timeMs - starts[i]
+                    // an overlapping transition: the clip before plays on under the incoming one
+                    if (over > 0 && into < over) transitionLooks(p.clips[i].transition, into.toFloat() / over).let { (out, inc) ->
+                        drawClip(c, p, i - 1, timeMs - starts[i - 1], out, timeMs)
+                        drawClip(c, p, i, into, inc, timeMs)
+                    } else drawClip(c, p, i, into, Look(), timeMs)
                 }
                 // picture-in-picture tracks sit under titles and stickers, as in the export where the compositor draws them first
                 val shown = overlaysAt(p, timeMs)
-                shown.filterIsInstance<VideoLayer>().forEach { v -> drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0))) }
-                shown.filter { it !is VideoLayer }.forEach { drawLayer(c, it) }
+                shown.filterIsInstance<VideoLayer>().forEach { v -> drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0)), timeMs) }
+                shown.filter { it !is VideoLayer }.forEach { drawLayer(c, it, timeMs = timeMs) }
             }
         }
+    }
+
+    /**
+     * Main-track clip [i], [local] ms into it, as the export draws it: crop, fit or fill, the clip's move, scale and
+     * turn, its colour, its effects, then [look] (a transition's move, zoom, fade and mask).
+     */
+    private fun drawClip(c: Canvas, p: VideoProject, i: Int, local: Long, look: Look, timeMs: Long) {
+        val clip = p.clips[i]
+        val inClip = local.coerceIn(0, clip.lengthMs - 1)
+        val f = frame(clip.assetId, clip.trimStartMs + clip.sourceAt(inClip)) ?: return
+        val (w, h) = p.width.toFloat() to p.height.toFloat()
+        val save = c.save()
+        look.clip?.let { (l, t, r, b) -> c.clipRect(l * w, t * h, r * w, b * h) }
+        if (look.alpha < 1f) c.saveLayerAlpha(null, (look.alpha * 255).roundToInt())
+        c.translate(look.dx * w, look.dy * h)
+        c.scale(look.scale, look.scale, w / 2, h / 2)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) }
+        val place = { cv: Canvas ->
+            cv.save()
+            cv.translate(w / 2 + clip.x, h / 2 + clip.y); cv.rotate(clip.rotation); cv.scale(clip.scale, clip.scale); cv.translate(-w / 2, -h / 2)
+            drawFrame(cv, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), paint)
+            cv.restore()
+        }
+        val fx = clip.effects.active()
+        if (fx.isEmpty()) place(c) else withFx(c, RectF(0f, 0f, w, h), fx, timeMs, 0f, place)
+        c.restoreToCount(save)
+    }
+
+    /**
+     * [draw] (content in [box], unturned) through the effect stack [fx], then onto [c] turned by [rotation] around the
+     * box centre. Effects work inside the box, widened by what a blur or glow spreads, so edges soften and halos show.
+     */
+    private fun withFx(c: Canvas, box: RectF, fx: List<Fx>, timeMs: Long, rotation: Float, draw: (Canvas) -> Unit) {
+        @Suppress("DEPRECATION") val m = c.matrix
+        val bmp = Bitmap.createBitmap(c.width, c.height, Bitmap.Config.ARGB_8888)
+        draw(Canvas(bmp).apply { setMatrix(m) })
+        val r = RectF(box).also { m.mapRect(it) }
+        val short = minOf(r.width(), r.height()).roundToInt()
+        val pad = fx.active().filter { it.type == "blur" || it.type == "glow" }.sumOf { fxRadius(it.type, it.amount, short).toDouble() * 2 }.toFloat()
+        r.inset(-pad, -pad)
+        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        val area = intArrayOf(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+        fx.forEach { applyFx(px, bmp.width, bmp.height, it, area, timeMs) }
+        bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        c.save()
+        c.setMatrix(null)
+        c.rotate(rotation, r.centerX(), r.centerY())
+        c.drawBitmap(bmp, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        c.restore()
+        bmp.recycle()
     }
 
     // ------------------------------------------------ drawing layers
@@ -330,10 +378,13 @@ class Renderer(private val assets: AssetStore) {
             return
         }
         val paint = strokePaint(s.color, s.opacity, s.erase).apply { if (!s.erase) brush(s.brush, s.size) }
-        val uniform = (0 until n).all { pts[it * 3 + 2] == pts[2] }
+        // a dashed or dotted line is one path (so the dashes run along it), at the stroke's average pressure
+        val dashed = s.dash != "solid"
+        if (dashed) paint.pathEffect = DashPathEffect(if (s.dash == "dotted") floatArrayOf(0.01f, s.size * 2) else floatArrayOf(s.size * 3, s.size * 2), 0f)
+        val uniform = dashed || (0 until n).all { pts[it * 3 + 2] == pts[2] }
         if (n == 1) { paint.strokeWidth = s.size * pts[2]; c.drawPoint(pts[0], pts[1], paint); return }
         if (uniform) {
-            paint.strokeWidth = s.size * pts[2]
+            paint.strokeWidth = s.size * if (dashed) (0 until n).sumOf { pts[it * 3 + 2].toDouble() }.toFloat() / n else pts[2]
             val path = Path().apply {
                 moveTo(pts[0], pts[1])
                 for (i in 1 until n) {
@@ -366,14 +417,21 @@ class Renderer(private val assets: AssetStore) {
         c.restore()
     }
 
-    private fun drawLayer(c: Canvas, l: DesignLayer, sourceMs: Long = 0) {
+    private fun drawLayer(c: Canvas, l: DesignLayer, sourceMs: Long = 0, timeMs: Long = 0) {
         val save = when {
             l.blend != "normal" -> c.saveLayer(null, Paint().apply { alpha = (l.opacity * 255).roundToInt(); blend(l.blend) })
             l.opacity < 1f -> c.saveLayerAlpha(null, (l.opacity * 255).roundToInt())
             else -> c.save()
         }
-        c.rotate(l.rotation, l.x + l.width / 2, l.y + l.height / 2)
         val box = RectF(l.x, l.y, l.x + l.width, l.y + l.height)
+        val fx = l.effects.active()
+        if (fx.isEmpty()) { c.rotate(l.rotation, box.centerX(), box.centerY()); drawContent(c, l, box, sourceMs) }
+        else withFx(c, box, fx, timeMs, l.rotation) { drawContent(it, l, box, sourceMs) }
+        c.restoreToCount(save)
+    }
+
+    /** What a design layer shows in [box], unturned and at full opacity. */
+    private fun drawContent(c: Canvas, l: DesignLayer, box: RectF, sourceMs: Long) {
         when (l) {
             is ShapeLayer -> {
                 val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -417,7 +475,6 @@ class Renderer(private val assets: AssetStore) {
             }
                 ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
         }
-        c.restoreToCount(save)
     }
 
     fun textLayout(l: TextLayer): StaticLayout {

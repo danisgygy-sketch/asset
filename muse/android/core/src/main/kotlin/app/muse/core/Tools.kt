@@ -66,7 +66,7 @@ private fun drawingState(p: DrawingProject, includeStrokes: Boolean) = buildJson
         p.layers.forEach { l ->
             addJsonObject {
                 put("id", l.id); put("name", l.name); put("visible", l.visible); put("opacity", l.opacity)
-                l.folder?.let { put("folder", it) }; if (l.locked) put("locked", true); if (l.alphaLock) put("alphaLock", true)
+                l.folder?.let { put("folder", it) }; if (l.locked) put("locked", true); if (l.alphaLock) put("alphaLock", true); if (l.vector) put("vector", true)
                 put("strokeCount", l.strokes.size)
                 l.image?.let { put("image", museJson.encodeToJsonElement(PlacedImage.serializer(), it)) }
                 if (includeStrokes) put("strokes", museJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Stroke.serializer()), l.strokes))
@@ -110,6 +110,12 @@ private fun DrawingProject.members(f: LayerFolder) = layers.filter { it.folder =
 
 /** Folders that lost their last layer go away. */
 private fun DrawingProject.tidy() = copy(folders = folders.filter { f -> layers.any { it.folder == f.id } })
+
+/** A vector layer holds only lines; [what] (a fill, a gradient) belongs on a normal layer. */
+private fun DrawingLayer.notVector(what: String) = also { if (vector) fail("'$name' is a vector layer: it holds lines only. Put $what on a normal layer.") }
+
+/** The vector layer [id], for path editing tools. */
+private fun DrawingProject.vectorLayer(id: String) = editable(id).also { if (!it.vector) fail("'${it.name}' is not a vector layer; add one with drawing_add_layer vector=true.") }
 
 /** A fresh stroke on [l] keeps the layer's alpha lock, except erasing, which an alpha lock does not stop. */
 private fun Stroke.on(l: DrawingLayer) = if (l.alphaLock && !erase) copy(alphaLock = true) else this
@@ -214,7 +220,7 @@ private fun Args.points(k: String = "points"): List<Float> {
     if (arr.size > Limits.MAX_POINTS) fail("A stroke can have at most ${Limits.MAX_POINTS} points; split it into several strokes.")
     val out = ArrayList<Float>(arr.size * 3)
     arr.forEachIndexed { i, el ->
-        val p = (el as? JsonArray)?.map { it.jsonPrimitive.floatOrNull } ?: fail("$k[$i] must be [x, y] or [x, y, pressure].")
+        val p = (el as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull } ?: fail("$k[$i] must be [x, y] or [x, y, pressure].")
         if (p.size !in 2..3 || p.any { it == null || !it.isFinite() }) fail("$k[$i] must be [x, y] or [x, y, pressure] with numbers.")
         val (x, y) = p[0]!! to p[1]!!
         if (kotlin.math.abs(x) > Limits.MAX_COORD || kotlin.math.abs(y) > Limits.MAX_COORD) fail("$k[$i] is out of range.")
@@ -271,6 +277,7 @@ private class Affine(val dx: Float, val dy: Float, val scale: Float, val rotatio
     fun stroke(s: Stroke) = s.copy(
         size = (s.size * scale).coerceIn(0.5f, 1000f),
         points = s.points.chunked(3).flatMap { (x, y, p) -> map(x, y).let { (a, b) -> listOf(a, b, p) } },
+        nodes = s.nodes?.chunked(NODE)?.flatMap { n -> listOf(0, 2, 4).flatMap { k -> map(n[k], n[k + 1]).toList() }.let { m -> listOf(m[0], m[1], m[2], m[3], m[4], m[5], n[6]) } },
     )
     fun image(im: PlacedImage): PlacedImage {
         val (cx, cy) = map(im.x + im.width / 2, im.y + im.height / 2)
@@ -456,11 +463,13 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         buildJsonObject { put("projectId", p.id); put("layerId", p.layers[0].id); put("width", w); put("height", h) }
     },
     Tool("drawing_add_layer", "Add an empty layer on top of a drawing.", false,
-        objectSchema(projectId, "name" to sStr("Layer name."), "folderId" to sStr("Put it at the top of this folder."), required = listOf("projectId"))) { a ->
+        objectSchema(projectId, "name" to sStr("Layer name."), "folderId" to sStr("Put it at the top of this folder."),
+            "vector" to sBool("A vector layer: its lines stay editable paths (recolour, resize, change line type, move points, erase parts)."), required = listOf("projectId"))) { a ->
         val p = drawing(a)
         checkLayerRoom(p.layers.size)
         val f = a.opt("folderId") { p.folder(str(it)) }
-        val l = DrawingLayer(muse.newId(), a.opt("name") { name(it) } ?: "Layer ${p.layers.size + 1}", folder = f?.id)
+        val vector = a.opt("vector") { bool(it) } ?: false
+        val l = DrawingLayer(muse.newId(), a.opt("name") { name(it) } ?: if (vector) "Vector ${p.layers.size + 1}" else "Layer ${p.layers.size + 1}", folder = f?.id, vector = vector)
         muse.commit(this, "drawing_add_layer", p, p.copy(layers = if (f == null) p.layers + l else p.copy(layers = p.layers + l).placed(listOf(l), f.id, p.layers.indexOfLast { it.folder == f.id } + 1)))
         buildJsonObject { put("layerId", l.id) }
     },
@@ -528,7 +537,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
         val png = muse.platform.render(both, max(p.width, p.height))
         val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
-        val merged = low.copy(opacity = 1f, strokes = emptyList(), image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+        val merged = low.copy(opacity = 1f, strokes = emptyList(), vector = false, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)).tidy())
         buildJsonObject { put("layerId", merged.id) }
     },
@@ -537,7 +546,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "color" to sColor("Colour, default black."), opacity, "shape" to sEnum("linear (default) or radial (start = centre, end = edge).", "linear", "radial"),
             required = listOf("projectId", "layerId", "x1", "y1", "x2", "y2"))) { a ->
         val p = drawing(a)
-        val l = p.editable(a.str("layerId"))
+        val l = p.editable(a.str("layerId")).notVector("a gradient")
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val m = Limits.MAX_COORD
         val pts = listOf(a.float("x1", -m, m), a.float("y1", -m, m), 1f, a.float("x2", -m, m), a.float("y2", -m, m), 1f)
@@ -559,7 +568,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.editable(a.str("layerId"))
         val poly = a.points("lasso").chunked(3).flatMap { it.take(2) }
         if (poly.size < 6) fail("The lasso needs at least 3 points.")
-        val pieces = lassoSplit(l.strokes, poly, muse.newId)
+        val pieces = lassoSplit(l.strokes, poly, muse.newId).map { (st, inside) -> (if (l.vector && st.nodes == null) st.asVector() else st) to inside }
         val picked = pieces.filter { it.second }.map { it.first }
         if (picked.isEmpty()) fail("Nothing on this layer is inside the lasso.")
         val rest = pieces.filter { !it.second }.map { it.first }
@@ -571,7 +580,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 val i = p.layers.indexOf(l)
                 val copy = action == "copy"
                 val t = a.affine(DrawingLayer("", "", strokes = picked).bounds()!!)
-                val n = DrawingLayer(muse.newId(), "${l.name} ${if (copy) "copy" else "selection"}".take(100), folder = l.folder,
+                val n = DrawingLayer(muse.newId(), "${l.name} ${if (copy) "copy" else "selection"}".take(100), folder = l.folder, vector = l.vector,
                     strokes = picked.map { if (copy) t.stroke(it.copy(id = muse.newId())) else it }).also { it.checkInRange() }
                 // a copy leaves the original strokes whole; a cut keeps what was outside the lasso
                 p.copy(layers = p.layers.take(i) + (if (copy) l else l.copy(strokes = rest)) + n + p.layers.drop(i + 1))
@@ -590,7 +599,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "pattern" to sStr("Fill with a pattern or texture material (materials_list) in the colour instead of a flat colour."), "patternScale" to sNum("Pattern scale.", 0.1, 10),
             required = listOf("projectId", "layerId", "x", "y"))) { a ->
         val p = drawing(a)
-        val l = p.editable(a.str("layerId"))
+        val l = p.editable(a.str("layerId")).notVector("a bucket fill")
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val x = a.float("x", 0f, p.width.toFloat())
         val y = a.float("y", 0f, p.height.toFloat())
@@ -612,6 +621,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
             "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
+            "dash" to sEnum("Line type, default solid.", *DASHES.toTypedArray()),
             *specProps,
             required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
@@ -620,11 +630,20 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
         val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
-            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec)).on(l)
-        val added = if (a.opt("mirror") { bool(it) } == true) listOf(s, s.copy(id = muse.newId(), points = mirrored(s.points, p.width / 2f))) else listOf(s)
+            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid").on(l)
+        val mirror = a.opt("mirror") { bool(it) } == true
+        if (l.vector && s.erase) {
+            // on a vector layer the eraser cuts lines instead of painting transparency
+            val cuts = listOf(s.points) + if (mirror) listOf(mirrored(s.points, p.width / 2f)) else emptyList()
+            val kept = cuts.fold(l.strokes) { st, c -> vectorErase(st, c.chunked(3).flatMap { it.take(2) }, s.size / 2, false, muse.newId) }
+            muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = kept)))
+            return@Tool buildJsonObject { put("erased", l.strokes.size - kept.count { k -> l.strokes.any { it.id == k.id } }); put("strokes", kept.size) }
+        }
+        val drawn = if (l.vector) s.asVector() else s
+        val added = if (mirror) listOf(drawn, drawn.copy(id = muse.newId(), points = mirrored(drawn.points, p.width / 2f), nodes = null).let { if (l.vector) it.asVector() else it }) else listOf(drawn)
         if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
-        buildJsonObject { put("strokeId", s.id); put("points", s.points.size / 3) }
+        buildJsonObject { put("strokeId", s.id); put("points", drawn.points.size / 3); drawn.nodes?.let { put("nodes", it.size / NODE) } }
     },
     Tool("drawing_create_shape", "Draw the outline of a rectangle, ellipse or line as a stroke on a drawing layer. For a line, width and height are the offset to its end point.", false,
         objectSchema(projectId, layerId, "shape" to sEnum("Shape.", "rect", "ellipse", "line"),
@@ -637,7 +656,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val shape = a.choice("shape", listOf("rect", "ellipse", "line"))
         val m = Limits.MAX_COORD
         val pts = shapePoints(shape, a.float("x", -m, m), a.float("y", -m, m), a.float("width", -m, m), a.float("height", -m, m))
-        val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f).on(l)
+        val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f).on(l).let { if (l.vector) it.asVector() else it }
         muse.commit(this, "drawing_create_shape", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -657,6 +676,70 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.editable(a.str("layerId"))
         muse.commit(this, "drawing_clear_layer", p, p.withLayer(l.copy(strokes = emptyList(), image = null)))
         buildJsonObject { put("layerId", l.id) }
+    },
+    Tool("drawing_update_strokes", "Vector layers: change lines after drawing them — colour, size, opacity, brush or line type (solid, dashed, dotted). Without strokeIds, every line on the layer changes.", false,
+        objectSchema(projectId, layerId, "strokeIds" to buildJsonObject { put("type", "array"); put("description", "The lines to change; default all."); putJsonObject("items") { put("type", "string") } },
+            "color" to sColor("New colour."), "size" to sNum("New width in px.", 0.5, 1000), opacity,
+            "brush" to sEnum("New brush.", *BRUSHES.toTypedArray()), "dash" to sEnum("New line type.", *DASHES.toTypedArray()), required = listOf("projectId", "layerId"))) { a ->
+        val p = drawing(a)
+        val l = p.vectorLayer(a.str("layerId"))
+        val ids = a.opt("strokeIds") { k -> array(k).map { (it as? JsonPrimitive)?.contentOrNull ?: fail("'strokeIds' holds stroke ids.") }.toSet() }
+        ids?.forEach { id -> if (l.strokes.none { it.id == id }) fail("No line '$id' on '${l.name}'.") }
+        val color = a.opt("color") { color(it) }; val size = a.opt("size") { float(it, 0.5f, 1000f) }; val op = a.opt("opacity") { float(it, 0f, 1f) }
+        val brush = a.opt("brush") { choice(it, BRUSHES) }; val dash = a.opt("dash") { choice(it, DASHES) }
+        var changed = 0
+        val next = l.strokes.map { st ->
+            if (ids != null && st.id !in ids || st.erase) st
+            else st.copy(color = color ?: st.color, size = size ?: st.size, opacity = op ?: st.opacity, brush = brush ?: st.brush, dash = dash ?: st.dash).also { changed++ }
+        }
+        muse.commit(this, "drawing_update_strokes", p, p.withLayer(l.copy(strokes = next)))
+        buildJsonObject { put("changed", changed) }
+    },
+    Tool("drawing_edit_path", "Vector layers: reshape a line's Bézier path. move_node moves a point (with its handles) by dx/dy; move_handle moves its in or out handle to x/y (the other handle mirrors unless mirror=false); add_node splits the segment after index in two; delete_node removes a point; set_nodes replaces the path. projects_get_state with includeStrokes shows the nodes: x, y, in x, in y, out x, out y, pressure per point.", false,
+        objectSchema(projectId, layerId, "strokeId" to sStr("The line."), "action" to sEnum("What to do.", "move_node", "move_handle", "add_node", "delete_node", "set_nodes"),
+            "index" to sInt("Point index, from 0.", 0, Limits.MAX_POINTS), "dx" to coord("Move right by px."), "dy" to coord("Move down by px."),
+            "x" to coord("Handle x."), "y" to coord("Handle y."), "handle" to sEnum("Which handle.", "in", "out"), "mirror" to sBool("Keep the point smooth by mirroring the other handle (default true)."),
+            "nodes" to buildJsonObject { put("type", "array"); put("description", "For set_nodes: [[x, y, inX, inY, outX, outY, pressure?], ...], at least 2."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
+            required = listOf("projectId", "layerId", "strokeId", "action"))) { a ->
+        val p = drawing(a)
+        val l = p.vectorLayer(a.str("layerId"))
+        val st = l.strokes.firstOrNull { it.id == a.str("strokeId") }?.asVector() ?: fail("No line '${a.str("strokeId")}' on '${l.name}'.")
+        val nodes = st.nodes ?: fail("Line '${st.id}' is a fill, not a path.")
+        val count = nodes.size / NODE
+        val m = Limits.MAX_COORD
+        fun index(max: Int = count - 1) = a.int("index", 0, Limits.MAX_POINTS).also { if (it > max) fail("'index' is past the last point (${max}).") }
+        val next: List<Float> = when (a.choice("action", listOf("move_node", "move_handle", "add_node", "delete_node", "set_nodes"))) {
+            "move_node" -> {
+                val i = index(); val dx = a.opt("dx") { float(it, -m, m) } ?: 0f; val dy = a.opt("dy") { float(it, -m, m) } ?: 0f
+                moveNode(nodes, i, dx, dy)
+            }
+            "move_handle" -> {
+                val i = index(); val out = (a.opt("handle") { choice(it, listOf("in", "out")) } ?: "out") == "out"
+                val (x, y) = a.float("x", -m, m) to a.float("y", -m, m)
+                moveHandle(nodes, i, out, x, y, a.opt("mirror") { bool(it) } != false)
+            }
+            "add_node" -> { if (count < 2) fail("A one-point line has no segment to split."); insertNode(nodes, index(count - 2)) }
+            "delete_node" -> { if (count <= 2) fail("A line keeps at least 2 points; erase or delete it instead."); val i = index(); nodes.subList(0, i * NODE) + nodes.subList((i + 1) * NODE, nodes.size) }
+            else -> a.array("nodes").map { e -> (e as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull ?: fail("Each node is numbers.") } ?: fail("Each node is an array.") }
+                .also { if (it.size < 2) fail("A path needs at least 2 points.") }
+                .flatMap { v -> if (v.size !in 6..7 || v.any { abs(it) > m }) fail("Each node is [x, y, inX, inY, outX, outY, pressure?] within range."); v.take(6) + (v.getOrNull(6)?.coerceIn(0.05f, 1f) ?: 1f) }
+        }
+        if (next.size / NODE > Limits.MAX_POINTS / 4) fail("Too many points on one line.")
+        val n = st.copy(nodes = next).resampled()
+        muse.commit(this, "drawing_edit_path", p, p.withLayer(l.copy(strokes = l.strokes.map { if (it.id == st.id) n else it })))
+        buildJsonObject { put("strokeId", n.id); put("nodes", next.size / NODE) }
+    },
+    Tool("drawing_vector_erase", "Vector eraser on a vector layer: erase along the eraser line. mode part (default) cuts away only the touched parts, leaving the rest of each line as its own editable line; whole removes every line it touches.", false,
+        objectSchema(projectId, layerId,
+            "points" to buildJsonObject { put("type", "array"); put("description", "The eraser's path, [[x, y], ...]."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
+            "size" to sNum("Eraser width in px, default 20.", 1, 1000), "mode" to sEnum("part or whole.", "part", "whole"), required = listOf("projectId", "layerId", "points"))) { a ->
+        val p = drawing(a)
+        val l = p.vectorLayer(a.str("layerId"))
+        val path = a.points().chunked(3).flatMap { it.take(2) }
+        val kept = vectorErase(l.strokes, path, (a.opt("size") { float(it, 1f, 1000f) } ?: 20f) / 2, a.opt("mode") { choice(it, listOf("part", "whole")) } == "whole", muse.newId)
+        if (kept.size > Limits.MAX_STROKES_PER_LAYER) fail("Erasing here would cut the layer into too many lines.")
+        muse.commit(this, "drawing_vector_erase", p, p.withLayer(l.copy(strokes = kept)))
+        buildJsonObject { put("lines", kept.size); put("before", l.strokes.size) }
     },
     Tool("drawing_create_folder", "Put drawing layers in a new folder. They are gathered where the topmost of them is, keeping their order.", false,
         objectSchema(projectId, "layerIds" to buildJsonObject { put("type", "array"); put("description", "The layers to put in it."); putJsonObject("items") { put("type", "string") } },
@@ -1099,27 +1182,39 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_create_video_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
     },
-    Tool("studio_set_clip_look", "Color-adjust a clip on the main track and choose how it starts: cut, or fade (dip through black from the previous clip).", false,
+    Tool("studio_set_clip_look", "Color-adjust a clip on the main track and choose how it starts: cut, fade (dip through black from the previous clip), or an overlapping transition (dissolve, wipe_*, push_*, slide_*, zoom) where the two clips overlap for transitionMs, shortening the video by that much.", false,
         objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), *adjustProps,
-            "transition" to sEnum("How this clip follows the previous one.", *TRANSITIONS.toTypedArray()), required = listOf("projectId", "clipId"))) { a ->
+            "transition" to sEnum("How this clip follows the previous one.", *TRANSITIONS.toTypedArray()),
+            "transitionMs" to sInt("How long an overlapping transition lasts, default 500; at most half of either clip.", MIN_TRANSITION_MS.toInt(), 5000), required = listOf("projectId", "clipId"))) { a ->
         val p = video(a)
         val c = p.clips.firstOrNull { it.id == a.str("clipId") } ?: fail("No clip '${a.str("clipId")}'.")
-        val n = c.copy(adjust = if (ADJUST_KEYS.any { a.has(it) }) a.adjust(c.adjust) else c.adjust, transition = a.opt("transition") { choice(it, TRANSITIONS) } ?: c.transition)
-        muse.commit(this, "studio_set_clip_look", p, p.copy(clips = p.clips.map { if (it.id == c.id) n else it }))
-        buildJsonObject { put("clipId", c.id) }
+        val n = c.copy(adjust = if (ADJUST_KEYS.any { a.has(it) }) a.adjust(c.adjust) else c.adjust, transition = a.opt("transition") { choice(it, TRANSITIONS) } ?: c.transition,
+            transitionMs = a.opt("transitionMs") { int(it, MIN_TRANSITION_MS.toInt(), 5000).toLong() } ?: c.transitionMs)
+        val after = p.copy(clips = p.clips.map { if (it.id == c.id) n else it })
+        muse.commit(this, "studio_set_clip_look", p, after)
+        val i = p.clips.indexOf(c)
+        buildJsonObject { put("clipId", c.id); put("transitionMs", after.overlapMs(i)); put("videoDurationMs", after.durationMs) }
     },
-    Tool("studio_set_keyframe", "Animate a video overlay: set its look at a moment, relative to when the overlay appears. Between keys it changes smoothly; before the first and after the last it holds. Values are relative to the layer, so moving it keeps the animation. A key at the same atMs is replaced.", false,
+    Tool("studio_set_keyframe", "Animate a video overlay: set its look at a moment, relative to when the overlay appears. Between keys it changes smoothly; before the first and after the last it holds. Values are relative to the layer, so moving it keeps the animation. A key at the same atMs is updated (values not given keep theirs).", false,
         objectSchema(projectId, layerId, "atMs" to ms("Milliseconds after the overlay appears."),
             "dx" to coord("Horizontal offset in px, default 0."), "dy" to coord("Vertical offset in px, default 0."),
             "scale" to sNum("Size multiplier around the centre, default 1.", 0.01, 20), "rotation" to sNum("Added degrees, default 0.", -3600, 3600),
-            "opacity" to sNum("Opacity multiplier, default 1.", 0, 1), "easing" to sEnum("How it changes from the previous key, default linear.", *EASINGS.toTypedArray()),
+            "opacity" to sNum("Opacity multiplier, default 1.", 0, 1), "easing" to sEnum("How it changes from the previous key, default linear; bezier uses curve.", *EASINGS.toTypedArray()),
+            "curve" to buildJsonObject { put("type", "array"); put("description", "For easing bezier: [x1, y1, x2, y2] as CSS cubic-bezier; x1, x2 in 0..1, y1, y2 in -1..2."); putJsonObject("items") { put("type", "number") } },
             required = listOf("projectId", "layerId", "atMs"))) { a ->
         val p = video(a)
         val l = p.layer(a.str("layerId"))
         val keys = p.keyframes[l.id].orEmpty()
-        val k = Keyframe(a.ms("atMs"), a.opt("dx") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: 0f, a.opt("dy") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: 0f,
-            a.opt("scale") { float(it, 0.01f, 20f) } ?: 1f, a.opt("rotation") { float(it, -3600f, 3600f) } ?: 0f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
-            a.opt("easing") { choice(it, EASINGS) } ?: "linear")
+        val at = a.ms("atMs")
+        // a key already at that moment keeps what this call does not change
+        val old = keys.firstOrNull { it.atMs == at } ?: Keyframe(at)
+        val curve = a.opt("curve") { k -> array(k).map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'curve' is 4 numbers.") } }
+            ?.also { c -> if (c.size != 4 || c[0] !in 0f..1f || c[2] !in 0f..1f || c[1] !in -1f..2f || c[3] !in -1f..2f) fail("'curve' is [x1 0-1, y1 -1..2, x2 0-1, y2 -1..2].") }
+        val easing = a.opt("easing") { choice(it, EASINGS) } ?: if (curve != null) "bezier" else old.easing
+        if (easing == "bezier" && (curve ?: old.curve) == null) fail("Easing 'bezier' needs a 'curve'.")
+        val k = Keyframe(at, a.opt("dx") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: old.dx, a.opt("dy") { float(it, -Limits.MAX_COORD, Limits.MAX_COORD) } ?: old.dy,
+            a.opt("scale") { float(it, 0.01f, 20f) } ?: old.scale, a.opt("rotation") { float(it, -3600f, 3600f) } ?: old.rotation, a.opt("opacity") { float(it, 0f, 1f) } ?: old.opacity,
+            easing, if (easing == "bezier") curve ?: old.curve else null)
         val next = (keys.filter { it.atMs != k.atMs } + k).sortedBy { it.atMs }
         if (next.size > Limits.MAX_KEYFRAMES) fail("An overlay can have at most ${Limits.MAX_KEYFRAMES} keyframes.")
         muse.commit(this, "studio_set_keyframe", p, p.copy(keyframes = p.keyframes + (l.id to next)))
@@ -1141,6 +1236,45 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.layer(a.str("layerId"))
         muse.commit(this, "studio_clear_keyframes", p, p.copy(keyframes = p.keyframes - l.id))
         buildJsonObject { put("layerId", l.id) }
+    },
+    Tool("studio_delete_keyframe", "Remove one animation key of a video overlay.", false,
+        objectSchema(projectId, layerId, "atMs" to ms("The key's time, after the overlay appears."), required = listOf("projectId", "layerId", "atMs"))) { a ->
+        val p = video(a)
+        val l = p.layer(a.str("layerId"))
+        val keys = p.keyframes[l.id].orEmpty()
+        val at = a.ms("atMs")
+        if (keys.none { it.atMs == at }) fail("No key at $at ms. Keys: ${keys.joinToString { it.atMs.toString() }.ifEmpty { "none" }}.")
+        val next = keys.filter { it.atMs != at }
+        muse.commit(this, "studio_delete_keyframe", p, p.copy(keyframes = if (next.isEmpty()) p.keyframes - l.id else p.keyframes + (l.id to next)))
+        buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
+    },
+    Tool("studio_set_effects", "Set the effect stack of a video clip (clipId) or a layer (layerId, design or video project): blur, glow, sharpen, glitch, vignette, applied top to bottom. The list replaces the stack, so its order is the order they apply; [] removes all.", false,
+        objectSchema(projectId, "clipId" to sStr("Main-track clip id (video projects)."), "layerId" to sStr("Layer id."),
+            "effects" to buildJsonObject {
+                put("type", "array"); put("description", "Up to $MAX_FX effects in order.")
+                putJsonObject("items") {
+                    put("type", "object")
+                    putJsonObject("properties") { put("type", sEnum("Effect.", *FX_TYPES.toTypedArray())); put("amount", sNum("Strength 0-1, default 0.5.", 0, 1)); put("enabled", sBool("Off keeps it in the stack without applying it.")) }
+                    putJsonArray("required") { add("type") }
+                }
+            }, required = listOf("projectId", "effects"))) { a ->
+        val p = layered(a)
+        if (a.has("clipId") == a.has("layerId")) fail("Give either 'clipId' or 'layerId'.")
+        val fx = a.array("effects").mapIndexed { i, e ->
+            val o = e as? JsonObject ?: fail("effects[$i] must be an object.")
+            val type = (o["type"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in FX_TYPES } ?: fail("effects[$i].type must be one of ${FX_TYPES.joinToString()}.")
+            val amount = o["amount"]?.let { (it as? JsonPrimitive)?.floatOrNull?.takeIf { v -> v in 0f..1f } ?: fail("effects[$i].amount must be 0-1.") } ?: 0.5f
+            val on = o["enabled"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: fail("effects[$i].enabled must be true or false.") } ?: true
+            Fx(type, amount, on)
+        }
+        if (fx.size > MAX_FX) fail("At most $MAX_FX effects.")
+        val after: LayeredProject = a.opt("clipId") { id ->
+            val v = p as? VideoProject ?: fail("'clipId' is for video projects.")
+            val c = v.clip(str(id)) ?: fail("No video clip '${str(id)}'.")
+            v.copy(clips = v.clips.map { if (it.id == c.id) c.copy(effects = fx) else it })
+        } ?: p.layer(a.str("layerId")).let { l -> p.withLayer(l.withCommon(effects = fx)) }
+        muse.commit(this, "studio_set_effects", p, after)
+        buildJsonObject { put("effects", fx.size) }
     },
     Tool("templates_list", "List bundled templates (posters, thumbnails, video titles) to start a project from.", true, objectSchema()) {
         buildJsonObject {

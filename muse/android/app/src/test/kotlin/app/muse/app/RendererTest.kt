@@ -394,4 +394,52 @@ class RendererTest {
         // no picture-in-picture: no compositor settings needed
         assertEquals(1, composition(p.copy(layers = emptyList()), assets, r).sequences.size)
     }
+
+    @Test fun overlapTransitionsBlendWipeAndPush() {
+        val red = solid("tr", Color.RED, 100, 100); val blue = solid("tb", Color.BLUE, 100, 100)
+        fun p(t: String) = VideoProject("v", "V", 100, 100, "#FF000000", clips = listOf(VideoClip("a", red.id, 0, 2000), VideoClip("b", blue.id, 0, 2000, transition = t, transitionMs = 1000)))
+        // the clips overlap from 1000 to 2000
+        val mid = r.bitmap(p("dissolve"), 100, timeMs = 1500).getPixel(50, 50)
+        assertEquals(128.0, Color.red(mid).toDouble(), 4.0); assertEquals(128.0, Color.blue(mid).toDouble(), 4.0)
+        assertEquals(0xFF0000, r.bitmap(p("dissolve"), 100, timeMs = 900).rgb(50, 50))
+        assertEquals(0x0000FF, r.bitmap(p("dissolve"), 100, timeMs = 2100).rgb(50, 50))
+        // a quarter in (eased to ~16%), the wipe has uncovered the right edge only
+        val wipe = r.bitmap(p("wipe_left"), 100, timeMs = 1250)
+        assertEquals(0x0000FF, wipe.rgb(95, 50)); assertEquals(0xFF0000, wipe.rgb(50, 50))
+        // half way through a push, each clip fills its half
+        val push = r.bitmap(p("push_left"), 100, timeMs = 1500)
+        assertEquals(0xFF0000, push.rgb(25, 50)); assertEquals(0x0000FF, push.rgb(75, 50))
+        assertEquals(3000, p("zoom").durationMs)
+    }
+
+    @Test fun effectStacksAndDashedLines() {
+        val plain = DesignProject("p", "P", 100, 100, "#FF000000", listOf(ShapeLayer("s", "s", 0f, 0f, 100f, 100f, fill = "#FFFFFFFF")))
+        val vig = plain.copy(layers = listOf((plain.layers[0] as ShapeLayer).copy(effects = listOf(Fx("vignette", 1f)))))
+        val b = r.bitmap(vig, 100)
+        assertTrue(Color.red(b.getPixel(2, 2)) < 120); assertTrue(Color.red(b.getPixel(50, 50)) > 240)
+        // a switched-off effect does nothing
+        val off = vig.copy(layers = listOf((vig.layers[0] as ShapeLayer).copy(effects = listOf(Fx("vignette", 1f, enabled = false)))))
+        assertEquals(0xFFFFFF, r.bitmap(off, 100).rgb(2, 2))
+        // blur inside a layer softens its edges: a small square on a big transparent layer box
+        val sq = DesignProject("q", "Q", 100, 100, "#FF000000", listOf(ShapeLayer("s", "s", 40f, 40f, 20f, 20f, fill = "#FFFFFFFF", effects = listOf(Fx("blur", 1f)))))
+        val soft = Color.red(r.bitmap(sq, 100).getPixel(41, 50))
+        assertTrue("$soft", soft in 1..250)
+
+        fun line(dash: String) = DrawingProject("d", "D", 200, 20, "#FFFFFFFF", listOf(DrawingLayer("l", "l", strokes = listOf(Stroke("s", listOf(10f, 10f, 1f, 190f, 10f, 1f), "#FF000000", 6f, dash = dash)))))
+        fun gaps(dash: String) = r.bitmap(line(dash), 200).let { bm -> (10 until 190).count { bm.rgb(it, 10) == 0xFFFFFF } }
+        assertEquals(0, gaps("solid")); assertTrue(gaps("dashed") > 30); assertTrue(gaps("dotted") > 30)
+    }
+
+    @Test fun overlapTransitionsExportOnTwoTracks() {
+        val v = assets.add("v2", "v", byteArrayOf(0), "video/mp4", 16, 16, null, 0, durationMs = 8000)
+        val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("a", v.id, 0, 2000), VideoClip("b", v.id, 0, 2000, transition = "slide_left", transitionMs = 1000), VideoClip("c", v.id, 0, 2000)))
+        val c = composition(p, assets, r)
+        assertEquals(2, c.sequences.size) // even clips on top, odd ones underneath
+        assertEquals(3, c.sequences[0].editedMediaItems.size) // a, the gap while b plays alone, c
+        assertEquals(3, c.sequences[1].editedMediaItems.size) // a gap, b, a gap to the end
+        fun alpha(input: Int, ms: Long) = (c.videoCompositorSettings.getOverlaySettings(input, ms * 1000) as androidx.media3.effect.StaticOverlaySettings).alphaScale
+        assertEquals(0f, alpha(1, 500)); assertEquals(1f, alpha(1, 1500)); assertEquals(1f, alpha(0, 1500)); assertEquals(0f, alpha(0, 2500))
+        // plain cuts stay on one track
+        assertEquals(1, composition(p.copy(clips = p.clips.map { it.copy(transition = "cut") }), assets, r).sequences.size)
+    }
 }
