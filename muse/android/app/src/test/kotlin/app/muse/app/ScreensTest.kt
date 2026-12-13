@@ -247,8 +247,8 @@ class ScreensTest {
         assertEquals(listOf("#FF123456"), app.palettes.palettes()[0].colors)
         rule.onNodeWithContentDescription("Colour 123456").performTouchInput { longClick() }
         assertTrue(app.palettes.palettes()[0].colors.isEmpty())
-        val cat = PALETTE_CATEGORIES.first()
-        rule.onNodeWithText(cat.name).performScrollTo().performClick()
+        val tab = PALETTE_TABS.first(); val cat = tab.categories.first()
+        rule.onNodeWithText(tab.name).performScrollTo().performClick()
         rule.onNodeWithText(cat.palettes[0].name).performClick()
         rule.onNodeWithContentDescription("Add current colour").assertDoesNotExist() // built-ins are read-only
         rule.onNodeWithText("Copy to Mine").performScrollTo().performClick()

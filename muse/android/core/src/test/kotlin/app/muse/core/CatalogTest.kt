@@ -24,7 +24,7 @@ class CatalogTest {
     }
 
     @Test fun bundledPalettesLoadAndAreReadOnly() {
-        assertTrue(PALETTE_CATEGORIES.isNotEmpty() && BUILTIN_PALETTES.size >= 50)
+        assertEquals(11, PALETTE_CATEGORIES.size); assertEquals(370, BUILTIN_PALETTES.size)
         assertEquals(BUILTIN_PALETTES.size, BUILTIN_PALETTES.map { it.id }.toSet().size)
         BUILTIN_PALETTES.forEach { p -> assertTrue(p.builtin && p.colors.size in 1..PALETTE_SLOTS && p.colors.all { Regex("#[0-9A-F]{8}").matches(it) }, p.id) }
         val lib = PaletteLibrary(null)
@@ -37,18 +37,32 @@ class CatalogTest {
         lib.delete(MY_PALETTE); assertTrue(lib.palettes()[0].colors.isEmpty()) // deleting it only empties it
     }
 
+    @Test fun categoriesGroupIntoEightTabs() {
+        fun c(id: String) = PaletteCategory(id, id, listOf(Palette("builtin:$id/p", "P", listOf("#FF000000"))))
+        val all = listOf("basic_essentials", "grayscale_values", "skin_tones_portraits", "manhwa_webtoon", "anime_manga", "nature_landscapes",
+            "pastel_aesthetic", "dark_gothic_horror", "vibrant_neon_scifi", "retro_traditional_media").map(::c) +
+            PaletteCategory("complex_ramps", "Complex Ramps", (1..5).map { Palette("builtin:complex_ramps/r$it", "R", listOf("#FF000000")) })
+        val tabs = paletteTabs(all + c("extra"))
+        assertEquals(listOf("Basics", "Skin", "Comics", "Nature", "Pastel", "Dark", "Vibrant", "Ramps", "extra"), tabs.map { it.name })
+        assertEquals(listOf("pastel_aesthetic", "retro_traditional_media"), tabs[4].categories.map { it.id })
+        assertEquals(listOf("Ramps 1" to 3, "Ramps 2" to 2), tabs[7].categories.map { it.name to it.palettes.size }) // ramps split in two
+        assertEquals(listOf(8, 12), PALETTE_TABS.map { it.categories.size }.let { listOf(it.size, it.sum()) }) // the bundled file: 8 tabs, 12 chips
+        assertEquals(listOf("Skin"), paletteTabs(listOf(c("skin_tones_portraits"))).map { it.name }) // empty tabs are hidden
+    }
+
     @Test fun paletteFilesAreCheckedWithReadableErrors() {
-        val ok = parsePaletteCatalog("""{"format":"muse-palettes","version":1,"extra":true,"categories":[{"name":"Manhwa & Webtoon","palettes":[
-            {"name":"Royal romance","colors":["#a1b2c3","#80FFFFFF"," 123456 "]},{"id":"x","name":"Shade","colors":["#000000"]}]}]}""")
-        assertEquals("manhwa-webtoon", ok[0].id)
-        assertEquals(listOf("builtin:manhwa-webtoon/royal-romance", "builtin:manhwa-webtoon/x"), ok[0].palettes.map { it.id })
-        assertEquals(listOf("#FFA1B2C3", "#80FFFFFF", "#FF123456"), ok[0].palettes[0].colors)
+        fun file(vararg p: String) = """{"schema_version":"1.0.0","palettes":[${p.joinToString()}]}"""
+        fun pal(id: String, vararg hex: String, cat: String = "a") = """{"id":"$id","name":"P $id","category":"$cat","category_label":"A","tags":["x"],"swatches":[${hex.joinToString { """{"name":"s","hex":"$it","oklch":{"L":0.5}}""" }}]}"""
+        val ok = parsePaletteCatalog(file(pal("p1", "#a1b2c3", "80FFFFFF"), pal("q", "#000000", cat = "b"), pal("p2", "123456")))
+        assertEquals(listOf("a" to "A", "b" to "A"), ok.map { it.id to it.name }) // grouped by category, first-seen order
+        assertEquals(listOf("builtin:a/p1", "builtin:a/p2"), ok[0].palettes.map { it.id })
+        assertEquals(listOf("#FFA1B2C3", "#80FFFFFF"), ok[0].palettes[0].colors)
         fun err(json: String) = assertFailsWith<CommandException> { parsePaletteCatalog(json) }.message!!
-        assertContains(err("""{"format":"other","version":1}"""), "not a Muse palette file")
-        assertContains(err("""{"format":"muse-palettes","version":2}"""), "version 2")
-        assertContains(err("""{"format":"muse-palettes","version":1,"categories":[{"name":"A","palettes":[{"name":"P","colors":["red"]}]}]}"""), "'P' in 'A'")
-        assertContains(err("""{"format":"muse-palettes","version":1,"categories":[{"name":"A","palettes":[{"name":"P","colors":[${(1..31).joinToString { "\"#000000\"" }}]}]}]}"""), "31 colours")
-        assertContains(err("""{"format":"muse-palettes","version":1,"categories":[{"name":"A","palettes":[{"name":"P","colors":["#000000"]},{"name":"P","colors":["#000000"]}]}]}"""), "twice")
+        assertContains(err("""{"palettes":[]}"""), "schema_version")
+        assertContains(err("""{"schema_version":"2.0.0"}"""), "2.0.0")
+        assertContains(err(file(pal("p", "red"))), "'P p' in 'A'")
+        assertContains(err(file(pal("p", *Array(31) { "#000000" }))), "31 colours")
+        assertContains(err(file(pal("p", "#000000"), pal("p", "#000000"))), "twice")
         assertContains(err("not json"), "not a Muse palette file")
     }
 }

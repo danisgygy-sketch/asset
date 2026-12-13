@@ -1540,4 +1540,42 @@ class MuseTest {
         val json = museJson.encodeToString(StylusConfig.serializer(), StylusConfig(curve = StylusConfig.SOFT, palmRejection = true))
         assertEquals(StylusConfig(curve = StylusConfig.SOFT, palmRejection = true), museJson.decodeFromString(StylusConfig.serializer(), json))
     }
+
+    @Test fun `comics - webtoon canvas, balloons on their own layer, sliced export`() {
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "Ep 1", "preset" to "webtoon").s("projectId")
+        val d0 = m.project(pid) as DrawingProject
+        assertEquals(800 to 6400, d0.width to d0.height)
+        // the first balloon makes a "Balloons" layer on top; the next one joins it
+        val r = m.ok("drawing_add_balloon", "projectId" to pid, "text" to "Who are you?", "x" to 400, "y" to 300, "tailX" to 300, "tailY" to 500)
+        val second = m.ok("drawing_add_balloon", "projectId" to pid, "text" to "BOOM", "x" to 600, "y" to 900, "shape" to "none", "fontSize" to 90, "bold" to true)
+        var d = m.project(pid) as DrawingProject
+        assertEquals(2, d.layers.size); assertEquals("Balloons", d.layers.last().name); assertEquals(r.s("layerId"), second.s("layerId"))
+        val b = d.layers.last().balloons[0]
+        assertEquals("oval", b.shape); assertEquals(300f, b.tailX); assertEquals(320f, b.width) // 40% of the width
+        m.ok("drawing_update_balloon", "projectId" to pid, "balloonId" to b.id, "text" to "Who\nare you?", "shape" to "shout", "tail" to false, "fill" to "#FFFFEEAA")
+        d = m.project(pid) as DrawingProject
+        d.layers.last().balloons[0].let { assertEquals("shout", it.shape); assertNull(it.tailX); assertEquals("#FFFFEEAA", it.fill) }
+        assertContains(m.err("drawing_add_balloon", "projectId" to pid, "text" to "  ", "x" to 1, "y" to 1), "empty")
+        assertContains(m.err("drawing_add_balloon", "projectId" to pid, "text" to "a", "x" to 1, "y" to 1, "tailX" to 5), "both tailX and tailY")
+        assertContains(m.err("drawing_add_balloon", "projectId" to pid, "text" to "a", "x" to 1, "y" to 99999), "'y'")
+        assertContains(m.err("drawing_update_balloon", "projectId" to pid, "balloonId" to "nope"), "No balloon 'nope'")
+        // moving the layer moves its balloons (upright); a copy gets new balloon ids; merging bakes them into the picture
+        val lid = d.layers.last().id
+        m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to lid, "dx" to 10, "dy" to 20)
+        assertEquals(410f, (m.project(pid) as DrawingProject).layers.last().balloons[0].x)
+        val copy = m.ok("drawing_duplicate_layer", "projectId" to pid, "layerId" to lid).s("layerId")
+        d = m.project(pid) as DrawingProject
+        assertTrue(d.layers.first { it.id == copy }.balloons.map { it.id }.none { id -> d.layers.first { it.id == lid }.balloons.any { it.id == id } })
+        m.ok("drawing_merge_down", "projectId" to pid, "layerId" to copy)
+        assertTrue((m.project(pid) as DrawingProject).layers.last().balloons.isEmpty())
+        m.ok("projects_undo", "projectId" to pid); m.ok("projects_undo", "projectId" to pid)
+        m.ok("drawing_delete_balloon", "projectId" to pid, "balloonId" to second.s("balloonId"))
+        assertEquals(1, (m.project(pid) as DrawingProject).layers.last().balloons.size)
+        // the episode leaves as 1280 px parts, the last one shorter
+        val out = m.ok("projects_export", "projectId" to pid, "sliceHeight" to 1500).jsonObject
+        assertEquals(5, out["parts"]!!.jsonPrimitive.int)
+        assertEquals("Pictures/Muse/Ep 1-05.png", out["savedTo"]!!.jsonArray.last().jsonPrimitive.content)
+        assertContains(m.err("projects_export", "projectId" to pid, "sliceHeight" to 1280, "format" to "jpeg"), "PNG")
+    }
 }

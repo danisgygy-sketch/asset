@@ -343,6 +343,13 @@ private class Affine(val dx: Float, val dy: Float, val scale: Float, val rotatio
         points = s.points.chunked(3).flatMap { (x, y, p) -> map(x, y).let { (a, b) -> listOf(a, b, p) } },
         nodes = s.nodes?.chunked(NODE)?.flatMap { n -> listOf(0, 2, 4).flatMap { k -> map(n[k], n[k + 1]).toList() }.let { m -> listOf(m[0], m[1], m[2], m[3], m[4], m[5], n[6]) } },
     )
+    /** Balloons move and grow with the art but stay upright and readable: no turn, no mirrored letters. */
+    fun balloon(o: Balloon): Balloon {
+        val (x, y) = map(o.x, o.y)
+        val tail = if (o.tailX != null && o.tailY != null) map(o.tailX, o.tailY) else null
+        return o.copy(x = x, y = y, width = o.width * scale, height = o.height * scale, fontSize = (o.fontSize * scale).coerceIn(6f, 400f),
+            strokeWidth = (o.strokeWidth * scale).coerceIn(0f, 40f), tailX = tail?.first, tailY = tail?.second)
+    }
     fun image(im: PlacedImage): PlacedImage {
         val (cx, cy) = map(im.x + im.width / 2, im.y + im.height / 2)
         val (w, h) = im.width * scale to im.height * scale
@@ -353,7 +360,7 @@ private class Affine(val dx: Float, val dy: Float, val scale: Float, val rotatio
     }
 }
 
-private fun DrawingLayer.transformed(t: Affine) = copy(strokes = strokes.map(t::stroke), image = image?.let(t::image), mask = mask?.let { m -> m.copy(strokes = m.strokes.map(t::stroke)) })
+private fun DrawingLayer.transformed(t: Affine) = copy(strokes = strokes.map(t::stroke), image = image?.let(t::image), balloons = balloons.map(t::balloon), mask = mask?.let { m -> m.copy(strokes = m.strokes.map(t::stroke)) })
 
 private val transformProps = arrayOf(
     "dx" to coord("Move right by this many px."), "dy" to coord("Move down by this many px."),
@@ -522,7 +529,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (a video project, or a drawing's time-lapse).", "png", "jpeg", "mp4"),
             "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
             "layerId" to sStr("Drawing only: export just this layer."),
-            "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()), required = listOf("projectId"))) { a ->
+            "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()),
+            "sliceHeight" to sInt("Drawing only (webtoon): cut the picture top to bottom into parts this many px tall, saved as <name>-01, -02, … Webtoon platforms take 1280.", 100, Limits.MAX_CANVAS), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
         val format = a.opt("format") { choice(it, listOf("png", "jpeg", "mp4")) } ?: "png"
         val t = a.opt("timeMs") { ms(it) } ?: 0L
@@ -543,6 +551,18 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             }
         }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
+        a.opt("sliceHeight") { int(it, 100, Limits.MAX_CANVAS) }?.let { sh ->
+            val d = p as? DrawingProject ?: fail("'sliceHeight' only applies to drawings.")
+            if (a.has("maxSize")) fail("A sliced export keeps the canvas size; leave out 'maxSize'.")
+            if (format != "png") fail("Webtoon parts are saved as PNG.")
+            val px = muse.platform.pixels(d, lid, max(d.width, d.height))
+            val parts = (0 until px.height step sh).mapIndexed { i, top ->
+                val h = min(sh, px.height - top)
+                val part = Platform.Pixels(px.px.copyOfRange(top * px.width, (top + h) * px.width), px.width, h)
+                muse.platform.export("$base-%02d.png".format(i + 1), Platform.Image(muse.platform.png(part), px.width, h))
+            }
+            return@Tool buildJsonObject { put("parts", parts.size); putJsonArray("savedTo") { parts.forEach { add(it) } }; put("width", px.width) }
+        }
         if (lid != null && format == "jpeg") fail("A single layer is exported as PNG to keep its transparency.")
         val img = muse.platform.render(p, a.opt("maxSize") { int(it, 16, Limits.MAX_EXPORT) } ?: max(p.width, p.height), lid, format, t)
         val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + (if (p is VideoProject) "-${t}ms" else "") + if (format == "jpeg") ".jpg" else ".png", img)
@@ -636,7 +656,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
         checkLayerRoom(p.layers.size)
-        val c = l.copy(id = muse.newId(), name = "${l.name} copy".take(100), strokes = l.strokes.map { it.copy(id = muse.newId()) })
+        val c = l.copy(id = muse.newId(), name = "${l.name} copy".take(100), strokes = l.strokes.map { it.copy(id = muse.newId()) }, balloons = l.balloons.map { it.copy(id = muse.newId()) })
         val i = p.layers.indexOf(l)
         muse.commit(this, "drawing_duplicate_layer", p, p.copy(layers = p.layers.take(i + 1) + c + p.layers.drop(i + 1)))
         buildJsonObject { put("layerId", c.id) }
@@ -651,7 +671,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
         val png = muse.platform.render(both, min(max(p.width, p.height), Limits.MAX_PICTURE))
         val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
-        val merged = low.copy(opacity = 1f, strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+        val merged = low.copy(opacity = 1f, strokes = emptyList(), balloons = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)).tidy())
         buildJsonObject { put("layerId", merged.id) }
     },
@@ -830,11 +850,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val nb = n.bounds()!!
         buildJsonObject { put("layerId", n.id); putJsonArray("bounds") { nb.forEach { add(it) } } }
     },
-    Tool("drawing_clear_layer", "Remove every stroke and image from a drawing layer (undoable).", false,
+    Tool("drawing_clear_layer", "Remove every stroke, image and balloon from a drawing layer (undoable).", false,
         objectSchema(projectId, layerId, required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
-        muse.commit(this, "drawing_clear_layer", p, p.withLayer(l.copy(strokes = emptyList(), image = null)))
+        muse.commit(this, "drawing_clear_layer", p, p.withLayer(l.copy(strokes = emptyList(), image = null, balloons = emptyList())))
         buildJsonObject { put("layerId", l.id) }
     },
     Tool("drawing_update_strokes", "Vector layers: change lines after drawing them — colour, size, opacity, brush or line type (solid, dashed, dotted). Without strokeIds, every line on the layer changes.", false,
@@ -1038,7 +1058,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val src = p.members(f)
         checkLayerRoom(p.layers.size + src.size - 1)
         val c = f.copy(id = muse.newId(), name = "${f.name} copy".take(100))
-        val copies = src.map { l -> l.copy(id = muse.newId(), folder = c.id, strokes = l.strokes.map { it.copy(id = muse.newId()) }) }
+        val copies = src.map { l -> l.copy(id = muse.newId(), folder = c.id, strokes = l.strokes.map { it.copy(id = muse.newId()) }, balloons = l.balloons.map { it.copy(id = muse.newId()) }) }
         val top = p.layers.indexOf(src.last())
         muse.commit(this, "drawing_duplicate_folder", p, p.copy(layers = p.layers.take(top + 1) + copies + p.layers.drop(top + 1), folders = p.folders + c))
         buildJsonObject { put("folderId", c.id); putJsonArray("layerIds") { copies.forEach { add(it.id) } } }
@@ -1102,7 +1122,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 val alone = p.copy(background = "#00000000", layers = listOf(l.copy(visible = true, opacity = 1f, blend = "normal", clip = false, folder = null)), folders = emptyList())
                 val png = muse.platform.render(alone, min(max(p.width, p.height), Limits.MAX_PICTURE))
                 val asset = muse.assets.add(muse.newId(), "${p.name} – ${l.name} (masked)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
-                l.copy(strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+                l.copy(strokes = emptyList(), balloons = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
             }
             else -> {
                 val m = l.mask ?: fail("Layer '${l.name}' has no mask; add one with action add.")
@@ -1137,6 +1157,41 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = DrawingLayer(muse.newId(), a.opt("name") { name(it) } ?: asset.name.take(100), image = PlacedImage(asset.id, box[0], box[1], box[2], box[3]))
         muse.commit(this, "drawing_import_asset", p, p.copy(layers = p.layers + l))
         buildJsonObject { put("layerId", l.id) }
+    },
+    // ------------------------------------------------ Comics: speech balloons and captions
+
+    Tool("drawing_add_balloon", "Comics (manhwa/webtoon/manga): add a speech balloon, thought bubble, shout, whisper, caption box or bare text (SFX) with its text. The balloon fits its text unless a height is given. Point the tail at the speaker's mouth with tailX/tailY. Without layerId it goes on the drawing's top balloon layer (made when missing), above the art.", false,
+        objectSchema(projectId, "text" to sStr("The words. New lines with \\n."), "x" to coord("Centre x."), "y" to coord("Centre y."), *balloonProps,
+            "layerId" to sStr("Put it on this layer instead."), required = listOf("projectId", "text", "x", "y"))) { a ->
+        val p0 = drawing(a)
+        var p = p0
+        // balloons sit above the art: the top layer when it already holds balloons, else a new "Balloons" layer on top
+        val target = a.opt("layerId") { p.editable(str(it)) }
+            ?: p.layers.last().takeIf { it.balloons.isNotEmpty() && !p.isLocked(it) }
+            ?: DrawingLayer(muse.newId(), "Balloons").also { checkLayerRoom(p.layers.size); p = p.copy(layers = p.layers + it) }
+        val b = balloon(a, Balloon(muse.newId(), "", 0f, 0f, (p.width * 0.4f).coerceIn(120f, 600f)), p)
+        if (b.text.isBlank()) fail("'text' must not be empty.")
+        muse.commit(this, "drawing_add_balloon", p0, p.withLayer(target.copy(balloons = target.balloons + b)))
+        buildJsonObject { put("balloonId", b.id); put("layerId", target.id) }
+    },
+    Tool("drawing_update_balloon", "Change a comic balloon: its text, place, size, shape, tail, lettering or colours. tail=false removes the tail.", false,
+        objectSchema(projectId, "balloonId" to sStr("From drawing_add_balloon or projects_get."), "text" to sStr("New words."), "x" to coord("Centre x."), "y" to coord("Centre y."),
+            *balloonProps, "tail" to sBool("false removes the tail (set tailX/tailY to add one)."), required = listOf("projectId", "balloonId"))) { a ->
+        val p = drawing(a)
+        val (l, old) = p.balloon(a.str("balloonId"))
+        p.editable(l.id)
+        var b = balloon(a, old, p)
+        if (a.opt("tail") { bool(it) } == false) b = b.copy(tailX = null, tailY = null)
+        muse.commit(this, "drawing_update_balloon", p, p.withLayer(l.copy(balloons = l.balloons.map { if (it.id == b.id) b else it })))
+        buildJsonObject { put("balloonId", b.id) }
+    },
+    Tool("drawing_delete_balloon", "Delete a comic balloon (undoable).", false,
+        objectSchema(projectId, "balloonId" to sStr("Balloon id."), required = listOf("projectId", "balloonId"))) { a ->
+        val p = drawing(a)
+        val (l, b) = p.balloon(a.str("balloonId"))
+        p.editable(l.id)
+        muse.commit(this, "drawing_delete_balloon", p, p.withLayer(l.copy(balloons = l.balloons - b)))
+        buildJsonObject { put("deleted", b.id) }
     },
     Tool("drawing_publish_to_library", "Render a drawing (or one of its layers, transparent) to PNG and add it to the Asset Library so Creative Studio can use it.", false,
         objectSchema(projectId, "layerId" to sStr("Only this layer, on a transparent background. Omit for the whole artwork."), "name" to sStr("Asset name."),
@@ -2050,6 +2105,8 @@ internal fun DrawingLayer.bounds(): FloatArray? {
     var (l, t, r, b) = listOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
     strokes.forEach { s -> for (i in s.points.indices step 3) { l = min(l, s.points[i]); r = max(r, s.points[i]); t = min(t, s.points[i + 1]); b = max(b, s.points[i + 1]) } }
     image?.let { l = min(l, it.x); t = min(t, it.y); r = max(r, it.x + it.width); b = max(b, it.y + it.height) }
+    // a fitted balloon's height is only known to the renderer: half its width is near enough for a pivot
+    balloons.forEach { o -> val hh = (if (o.height > 0f) o.height else o.width / 2) / 2; l = min(l, o.x - o.width / 2); r = max(r, o.x + o.width / 2); t = min(t, o.y - hh); b = max(b, o.y + hh) }
     return if (l > r) null else floatArrayOf(l, t, r, b)
 }
 
@@ -2064,3 +2121,39 @@ private fun placeImage(a: Args, asset: Asset, cw: Int, ch: Int, fill: Float): Fl
     else if (h == null) h = w * asset.height / asset.width
     return floatArrayOf(a.opt("x") { float(it, -m, m) } ?: (cw - w) / 2, a.opt("y") { float(it, -m, m) } ?: (ch - h!!) / 2, w, h!!)
 }
+
+// ---------------------------------------------------------------- comic balloons
+
+private val balloonProps = arrayOf(
+    "width" to sNum("Balloon width in px.", 20, Limits.MAX_CANVAS), "height" to sNum("Height in px; 0 = just tall enough for the text (default).", 0, Limits.MAX_CANVAS),
+    "shape" to sEnum("oval = speech (default); box; round = rounded box; shout = spiky, for yelling; thought = cloud with trailing bubbles; whisper = dashed outline; narration = caption box; none = bare text, e.g. sound effects (outlined letters).", *BALLOON_SHAPES.toTypedArray()),
+    "tailX" to coord("Tail tip x: point it at the speaker's mouth."), "tailY" to coord("Tail tip y."),
+    "fontSize" to sNum("Letter size in px.", 6, 400), "font" to sEnum("Typeface.", *FONTS.toTypedArray()),
+    "bold" to sBool("Bold letters."), "italic" to sBool("Italic letters."),
+    "color" to sColor("Text colour."), "fill" to sColor("Balloon colour."), "stroke" to sColor("Outline colour."),
+    "strokeWidth" to sNum("Outline width in px, 0 = none.", 0, 40),
+)
+
+/** [b] with the balloon arguments in [a] applied; the centre and tail stay on the canvas. */
+private fun balloon(a: Args, b: Balloon, p: DrawingProject): Balloon {
+    val (w, h) = p.width.toFloat() to p.height.toFloat()
+    val tail = a.has("tailX") || a.has("tailY")
+    if (tail && !(a.has("tailX") && a.has("tailY"))) fail("Give both tailX and tailY.")
+    return b.copy(
+        text = a.opt("text") { str(it, 2000) } ?: b.text,
+        x = a.opt("x") { float(it, 0f, w) } ?: b.x, y = a.opt("y") { float(it, 0f, h) } ?: b.y,
+        width = a.opt("width") { float(it, 20f, Limits.MAX_CANVAS.toFloat()) } ?: b.width,
+        height = a.opt("height") { float(it, 0f, Limits.MAX_CANVAS.toFloat()) } ?: b.height,
+        shape = a.opt("shape") { choice(it, BALLOON_SHAPES) } ?: b.shape,
+        tailX = if (tail) a.float("tailX", 0f, w) else b.tailX, tailY = if (tail) a.float("tailY", 0f, h) else b.tailY,
+        fontSize = a.opt("fontSize") { float(it, 6f, 400f) } ?: b.fontSize, font = a.opt("font") { choice(it, FONTS) } ?: b.font,
+        bold = a.opt("bold") { bool(it) } ?: b.bold, italic = a.opt("italic") { bool(it) } ?: b.italic,
+        color = a.opt("color") { color(it) } ?: b.color, fill = a.opt("fill") { color(it) } ?: b.fill, stroke = a.opt("stroke") { color(it) } ?: b.stroke,
+        strokeWidth = a.opt("strokeWidth") { float(it, 0f, 40f) } ?: b.strokeWidth,
+    )
+}
+
+/** The layer holding balloon [id], and the balloon. */
+private fun DrawingProject.balloon(id: String): Pair<DrawingLayer, Balloon> =
+    layers.firstNotNullOfOrNull { l -> l.balloons.firstOrNull { it.id == id }?.let { l to it } }
+        ?: fail("No balloon '$id' in '${this.id}'. Balloons: ${layers.flatMap { l -> l.balloons.map { it.id } }.joinToString().ifEmpty { "none" }}.")

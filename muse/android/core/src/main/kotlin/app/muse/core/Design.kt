@@ -153,6 +153,10 @@ val CANVAS_PRESETS = listOf(
     CanvasPreset("podcast_cover", "Podcast / album cover", "Cover", 3000, 3000),
     CanvasPreset("ebook_cover", "E-book cover", "Cover", 1600, 2560),
     CanvasPreset("presentation", "Presentation 16:9", "Cover", 1920, 1080),
+    // webtoon platforms show 800 px wide strips; export cuts the episode into 1280 px tall parts
+    CanvasPreset("webtoon", "Webtoon episode", "Comic", 800, 6400),
+    CanvasPreset("webtoon_long", "Webtoon episode (long)", "Comic", 800, 8000),
+    CanvasPreset("webtoon_panel", "Webtoon panel", "Comic", 800, 1280),
     print("a5_flyer", "A5 flyer", 148, 210),
     print("a4_poster", "A4 poster", 210, 297),
     print("a3_poster", "A3 poster", 297, 420),

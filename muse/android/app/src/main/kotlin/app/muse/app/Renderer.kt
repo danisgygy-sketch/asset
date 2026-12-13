@@ -237,6 +237,7 @@ class Renderer(private val assets: AssetStore) {
     /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own; [p] is the document it belongs to. */
     internal fun drawLayerContent(c: Canvas, l: DrawingLayer, p: DrawingProject) {
         drawUnmasked(c, l, p)
+        l.balloons.forEach { drawBalloon(c, it) }
         val m = l.mask?.takeIf { it.enabled } ?: return
         // the mask's paint hides the layer (shows it, inverted): drawn apart, then cut out of what is already on [c]
         val (w, h) = p.width to p.height
@@ -679,6 +680,107 @@ class Renderer(private val assets: AssetStore) {
         }
     }
 
+    /** How far the text sits in from a balloon's edge, as a fraction of its size: curved shapes hold their text nearer the middle. */
+    private fun inset(shape: String) = when (shape) { "oval", "whisper" -> 0.15f; "thought" -> 0.18f; "shout" -> 0.21f; "none" -> 0f; else -> 0.06f }
+
+    /** A balloon's words, wrapped to the inside of its shape and centred. */
+    fun balloonText(b: Balloon): StaticLayout {
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = b.fontSize; color = colorToArgb(b.color)
+            typeface = Typeface.create(typeface(null, b.font), (if (b.bold) Typeface.BOLD else 0) or (if (b.italic) Typeface.ITALIC else 0))
+        }
+        val w = max(1, (b.width * (1 - 2 * inset(b.shape)) - b.fontSize * 0.5f).roundToInt())
+        return StaticLayout.Builder.obtain(b.text, 0, b.text.length, paint, w).setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).build()
+    }
+
+    /** Where a balloon's shape sits (without its tail): [Balloon.height] 0 makes it just tall enough for the text. */
+    fun balloonBounds(b: Balloon): RectF {
+        val h = if (b.height > 0f) b.height else (balloonText(b).height + b.fontSize * 0.8f) / (1 - 2 * inset(b.shape))
+        return RectF(b.x - b.width / 2, b.y - h / 2, b.x + b.width / 2, b.y + h / 2)
+    }
+
+    /** The outline of a balloon: its shape, joined with a pointed tail (thought bubbles get trailing circles instead, see [drawBalloon]). */
+    private fun balloonPath(b: Balloon, r: RectF): Path {
+        val (cx, cy, rx, ry) = listOf(r.centerX(), r.centerY(), r.width() / 2, r.height() / 2)
+        val p = Path()
+        when (b.shape) {
+            "box", "narration" -> p.addRect(r, Path.Direction.CW)
+            "round" -> p.addRoundRect(r, minOf(rx, ry) * 0.6f, minOf(rx, ry) * 0.6f, Path.Direction.CW)
+            "shout" -> {
+                // spikes all round, a little uneven so it reads as a yell; seeded by the id, so it never jitters between frames
+                val rnd = kotlin.random.Random(b.id.hashCode())
+                val n = 24
+                for (i in 0 until n) {
+                    val a = 2 * Math.PI * i / n
+                    val k = if (i % 2 == 0) 1.12f + rnd.nextFloat() * 0.12f else 0.86f
+                    val (x, y) = cx + (rx * k * cos(a)).toFloat() to cy + (ry * k * sin(a)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+            }
+            "thought" -> {
+                p.addOval(RectF(cx - rx * 0.9f, cy - ry * 0.85f, cx + rx * 0.9f, cy + ry * 0.85f), Path.Direction.CW)
+                val n = 11
+                for (i in 0 until n) {
+                    val a = 2 * Math.PI * i / n
+                    val bump = minOf(rx, ry) * 0.42f
+                    val c = Path().apply { addCircle(cx + (rx * 0.82f * cos(a)).toFloat(), cy + (ry * 0.78f * sin(a)).toFloat(), bump, Path.Direction.CW) }
+                    p.op(c, Path.Op.UNION)
+                }
+            }
+            else -> p.addOval(r, Path.Direction.CW)
+        }
+        val tx = b.tailX; val ty = b.tailY
+        if (tx != null && ty != null && b.shape != "thought" && b.shape != "none") {
+            // a wedge from inside the balloon to the speaker: the part inside merges away, so only the point shows
+            val (dx, dy) = tx - cx to ty - cy
+            val len = hypot(dx, dy).takeIf { it > 1f } ?: return p
+            val half = minOf(rx, ry) * 0.32f
+            val (nx, ny) = -dy / len * half to dx / len * half
+            val (bx, by) = cx + dx * 0.25f to cy + dy * 0.25f
+            p.op(Path().apply { moveTo(bx + nx, by + ny); lineTo(tx, ty); lineTo(bx - nx, by - ny); close() }, Path.Op.UNION)
+        }
+        return p
+    }
+
+    /** Draws a comic balloon: fill, outline (dashed for whispers), tail and the centred words. */
+    fun drawBalloon(c: Canvas, b: Balloon) {
+        val r = balloonBounds(b)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorToArgb(b.fill) }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = b.strokeWidth; color = colorToArgb(b.stroke); strokeJoin = Paint.Join.ROUND
+            if (b.shape == "whisper") pathEffect = DashPathEffect(floatArrayOf(b.strokeWidth * 3, b.strokeWidth * 2.5f), 0f)
+        }
+        if (b.shape != "none") {
+            val path = balloonPath(b, r)
+            c.drawPath(path, fill)
+            if (b.strokeWidth > 0f) c.drawPath(path, line)
+            val tx = b.tailX; val ty = b.tailY
+            if (b.shape == "thought" && tx != null && ty != null) {
+                // three shrinking bubbles from the cloud's edge to the thinker
+                val (dx, dy) = tx - r.centerX() to ty - r.centerY()
+                val start = 0.55f
+                for (i in 0..2) {
+                    val t = start + (1 - start) * (i + 1) / 3f
+                    val rad = minOf(r.width(), r.height()) * (0.1f - i * 0.025f)
+                    val (x, y) = r.centerX() + dx * t to r.centerY() + dy * t
+                    c.drawCircle(x, y, rad, fill); if (b.strokeWidth > 0f) c.drawCircle(x, y, rad, line)
+                }
+            }
+        }
+        val t = balloonText(b)
+        c.save()
+        c.translate(r.centerX() - t.width / 2f, r.centerY() - t.height / 2f)
+        if (b.shape == "none" && b.strokeWidth > 0f) {
+            // bare text (sound effects) gets its outline around the letters
+            t.paint.apply { style = Paint.Style.STROKE; strokeWidth = b.strokeWidth * 2; strokeJoin = Paint.Join.ROUND; color = colorToArgb(b.stroke) }
+            t.draw(c)
+            t.paint.apply { style = Paint.Style.FILL; color = colorToArgb(b.color) }
+        }
+        t.draw(c)
+        c.restore()
+    }
+
     fun textLayout(l: TextLayer): StaticLayout {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = l.fontSize
@@ -731,7 +833,9 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         val p = doc.effective()
         val i = p.layers.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: p.layers.lastIndex
         val l = p.layers[i]
-        val s = minOf(1f, maxSize.toFloat() / maxOf(p.width, p.height))
+        // the pixel budget of a maxSize square: a tall webtoon strip keeps its width sharp instead of shrinking to fit
+        // shortcut: the long side stops at 4096 so the GPU can still show it; tile the view if 8000 px strips look soft
+        val s = minOf(1f, maxSize / kotlin.math.sqrt(p.width.toFloat() * p.height), 4096f / maxOf(p.width, p.height))
         val (w, h) = maxOf(1, (p.width * s).roundToInt()) to maxOf(1, (p.height * s).roundToInt())
         fun canvas(b: Bitmap) = Canvas(b).apply { scale(s, s) }
         fun blank() = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -760,6 +864,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 
         val old = activeLayer
         val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.mask?.enabled != true && old.mask == l.mask &&
+            l.balloons.isEmpty() && old.balloons.isEmpty() && // balloons sit above the paint: a new stroke under them redraws the layer
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || (it.brush in PIXEL_BRUSHES && it.within != null) }
         if (appended) {
             val c = canvas(active!!)

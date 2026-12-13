@@ -227,23 +227,28 @@ fun PaletteSheet(current: String?, onPick: (String) -> Unit, onDismiss: () -> Un
             if (history.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 history.forEach { hex -> Swatch(hex, hex.equals(current, true), Modifier.size(32.dp), "Recent colour ${hex.drop(3)}") { onPick(hex) } }
             }
-            // categories (Mine first), then the palettes of the chosen one
-            var group by remember { mutableStateOf(PALETTE_CATEGORIES.firstOrNull { c -> c.palettes.any { it.id == shown.id } }?.name ?: MINE) }
+            // tabs (Mine first), the tab's categories when it has several, then their palettes
+            var tab by remember { mutableStateOf(PALETTE_TABS.firstOrNull { t -> t.categories.any { c -> c.palettes.any { it.id == shown.id } } }?.name ?: MINE) }
+            val cats = PALETTE_TABS.firstOrNull { it.name == tab }?.categories.orEmpty()
+            var cat by remember(tab) { mutableStateOf(cats.firstOrNull { c -> c.palettes.any { it.id == shown.id } }?.id ?: cats.firstOrNull()?.id) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf(MINE) + PALETTE_CATEGORIES.map { it.name }).forEach { g -> FilterChip(group == g, { group = g }, { Text(g) }) }
+                (listOf(MINE) + PALETTE_TABS.map { it.name }).forEach { g -> FilterChip(tab == g, { tab = g }, { Text(g) }) }
+            }
+            if (cats.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                cats.forEach { c -> FilterChip(cat == c.id, { cat = c.id }, { Text(c.name) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer)) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (if (group == MINE) palettes else PALETTE_CATEGORIES.first { it.name == group }.palettes).forEach { p ->
+                (if (tab == MINE) palettes else cats.firstOrNull { it.id == cat }?.palettes.orEmpty()).forEach { p ->
                     FilterChip(shown.id == p.id, { lib.setActive(p.id); changed() }, { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }
-                if (group == MINE) AssistChip({ naming = true }, { Text("New") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
+                if (tab == MINE) AssistChip({ naming = true }, { Text("New") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
             }
             SlotGrid(shown.colors, current, editable = !shown.builtin, onPick = onPick,
                 onAdd = { c -> lib.save(shown.copy(colors = shown.colors + c.uppercase())); lib.setActive(shown.id); changed() },
                 onRemove = { i -> lib.save(shown.copy(colors = shown.colors.filterIndexed { k, _ -> k != i })); changed() })
             if (shown.builtin) AssistChip({
                 val p = shown.copy(id = UUID.randomUUID().toString())
-                lib.save(p); lib.setActive(p.id); group = MINE; changed()
+                lib.save(p); lib.setActive(p.id); tab = MINE; changed()
             }, { Text("Copy to Mine") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
         }
     }

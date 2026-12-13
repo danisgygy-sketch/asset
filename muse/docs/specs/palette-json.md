@@ -1,20 +1,19 @@
-# Palette collection file (`muse-palettes` v1)
+# Palette collection file (generator schema 1.x)
 
 The built-in palettes ship as one UTF-8 JSON file:
 `android/core/src/main/resources/app/muse/core/palettes.json`.
-The palette generator writes this file. Muse reads only this format and never depends on how the generator works inside.
+The Muse palette generator writes this file. Muse reads only the fields below and never depends on how the generator works inside.
 
 ```json
 {
-  "format": "muse-palettes",
-  "version": 1,
-  "categories": [
+  "schema_version": "1.0.0",
+  "palettes": [
     {
-      "id": "manhwa-webtoon",
-      "name": "Manhwa & Webtoon",
-      "palettes": [
-        { "id": "royal-romance", "name": "Royal romance", "colors": ["#F4D6CC", "#E8A0BF", "#80FFFFFF"] }
-      ]
+      "id": "manhwa_webtoon_001",
+      "name": "Royal Romance 01",
+      "category": "manhwa_webtoon",
+      "category_label": "Manhwa & Webtoon",
+      "swatches": [ { "name": "Base", "hex": "#CF7592" } ]
     }
   ]
 }
@@ -22,36 +21,35 @@ The palette generator writes this file. Muse reads only this format and never de
 
 ## Rules
 
-- `format` must be `"muse-palettes"` and `version` must be `1`.
-- Categories show in file order. A category with no palettes is hidden. Planned categories (370 palettes):
-
-  | Category | Palettes |
-  |---|---|
-  | Basic & Essentials | 30 |
-  | Grayscale & Values | 20 |
-  | Skin Tones & Portraits | 30 |
-  | Manhwa & Webtoon | 40 |
-  | Anime & Manga | 30 |
-  | Nature & Landscapes | 30 |
-  | Pastel & Aesthetic | 30 |
-  | Dark, Gothic & Horror | 30 |
-  | Vibrant, Neon & Sci-Fi | 30 |
-  | Retro & Traditional Media | 30 |
-  | Ramps 1 | 35 |
-  | Ramps 2 | 35 |
-
-- `id` is optional on both categories and palettes. When it is missing, Muse makes it from the name: lower case, with every run of other characters turned into `-`.
-  - A palette's full id is `builtin:<category id>/<palette id>`.
-  - Ids must be unique and should stay the same between generator runs, so a user's chosen palette survives an app update.
-- `colors` holds 1 to 30 entries, `#RRGGBB` or `#AARRGGBB`. The `#` and the letter case are optional.
+- `schema_version` must start with `1.` Any other major version is refused.
+- Palettes are a flat list. They are grouped by `category`.
+  - Categories keep the order they first appear in.
+  - The first palette's `category_label` names the category.
+- A palette's full id is `builtin:<category>/<id>`.
+  - Ids must be unique.
+  - Ids should stay the same between generator runs, so a user's chosen palette survives an app update.
+- `swatches` holds 1 to 30 entries, read in order. `hex` is `#RRGGBB` or `#AARRGGBB`; the `#` and the letter case are optional.
   - 30 is the 6 × 5 grid shown in the app.
-  - Fewer than 30 leaves the remaining slots empty.
-- Unknown fields are ignored, so the generator may add its own fields (for example `tags` or `source`).
+  - With fewer than 30, the remaining slots stay empty.
+- Every other field is ignored: `description`, `tags`, `oklch`, `ramps`, `blend_guidance` and the rest. The generator may add fields freely.
 - Names are cut to 40 characters.
+- **Category ids place categories in the 8 tabs** of the palette sheet. A category with any other id gets a tab of its own at the end.
 
-Any error stops the whole file from loading. The message names the palette and category, for example:
+  | Tab | Category ids |
+  |---|---|
+  | Basics | `basic_essentials`, `grayscale_values` |
+  | Skin | `skin_tones_portraits` |
+  | Comics | `manhwa_webtoon`, `anime_manga` |
+  | Nature | `nature_landscapes` |
+  | Pastel | `pastel_aesthetic`, `retro_traditional_media` |
+  | Dark | `dark_gothic_horror` |
+  | Vibrant | `vibrant_neon_scifi` |
+  | Ramps | `complex_ramps`, shown in file order as two halves, "Ramps 1" and "Ramps 2" |
+
+Any error stops the whole file from loading. The message names the palette and its category, for example:
 `Palette 'P' in 'A' has a colour 'red' that is not #RRGGBB.`
-The unit test `CatalogTest.bundledPalettesLoadAndAreReadOnly` checks the bundled file, so a bad file fails the build, never the app.
+
+The unit test `CatalogTest.bundledPalettesLoadAndAreReadOnly` checks the bundled file. A bad file therefore fails the build, never the app.
 
 ## In the app
 
