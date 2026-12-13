@@ -227,3 +227,28 @@ All new fields have defaults, so older files load unchanged (no format bump).
 - App-level files (not in projects or bundles): `exports.json` (the export queue and the last 50 finished exports;
   queued or running jobs read back as `interrupted`), `palettes.json` (palettes, active palette, colour history), and the
   `stylus` setting (`StylusConfig`: pressure curve, minimum pressure, tilt, palm rejection, finger offset in dp).
+
+## Comics: webtoon canvas and balloons (Batch 9c)
+
+- `DrawingLayer.balloons: List<Balloon>` (default empty, so old files load unchanged).
+  - A `Balloon` has `id`, `text`, centre `x`/`y`, `width`, and `height`. A height of 0 fits the text.
+  - `shape` is one of `BALLOON_SHAPES`: oval (speech), box, round, shout, thought, whisper, narration (caption) or none (bare SFX text).
+  - The optional tail tip is `tailX`/`tailY`.
+  - Lettering is set by `fontSize`, `font`, `bold`, `italic` and `color`. The balloon itself has `fill`, `stroke` and `strokeWidth`.
+- Balloons draw above the layer's art (`Renderer.drawBalloon`).
+  - Layer transforms move and scale them, but never turn or mirror their text.
+  - Duplicating a layer gives its balloons new ids.
+  - Merging down, applying a mask or clearing a layer removes them.
+- Tools:
+  - `drawing_add_balloon`: without `layerId`, it uses the top balloon layer, or makes a "Balloons" layer on top.
+  - `drawing_update_balloon`: `tail: false` removes the tail.
+  - `drawing_delete_balloon`.
+- Webtoon canvases: the "Comic" presets `webtoon` (800×6400), `webtoon_long` (800×8000) and `webtoon_panel` (800×1280).
+- `projects_export` with `sliceHeight` (drawings, PNG) saves the picture in top-to-bottom parts named `<name>-01.png`, `-02.png` and so on.
+  - It returns `parts` and `savedTo[]`.
+  - In the app, "Export webtoon parts" (1280 px parts) shows for drawings taller than twice their width.
+- App: the **Text** tool in the drawing toolbar.
+  - Its chips pick the shape for new balloons.
+  - Tap empty canvas to write a new balloon. Speech balloons start with a tail pointing down.
+  - Tap a balloon to pick it, then drag to move it. Drag the tail knob to re-aim the tail, or the right-edge knob to change the width.
+  - The bar holds Edit, Shape, Size, Tail, Style (bold, italic, font), Colours (letters, inside, outline) and Delete.

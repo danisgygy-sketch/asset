@@ -316,6 +316,17 @@ class RendererTest {
         assertEquals(listOf(8_000_000L, 60_000_000L), items.map { it.durationUs })
     }
 
+    @Test fun balloonsDrawFillOutlineTailAndEveryShape() {
+        fun paint(b: Balloon) = r.bitmap(DrawingProject("d", "D", 200, 200, "#FF0000FF", listOf(DrawingLayer("l", "l", balloons = listOf(b)))), 200)
+        val speech = Balloon("b", "Hi", 100f, 60f, 120f, fill = "#FFFFFFFF", tailX = 40f, tailY = 180f)
+        val img = paint(speech)
+        assertEquals(0xFFFFFF, img.rgb(100, 40)) // the white balloon (above the words)
+        assertEquals(0x0000FF, img.rgb(180, 180)) // background stays
+        assertTrue(img.rgb(52, 158) != 0x0000FF) // the tail reaches toward the speaker
+        assertEquals(0x0000FF, paint(speech.copy(tailX = null, tailY = null)).rgb(52, 158))
+        BALLOON_SHAPES.forEach { sh -> assertTrue(sh, paint(speech.copy(shape = sh)).let { b -> (0 until 200).any { x -> b.rgb(x, 60) != 0x0000FF } }) }
+    }
+
     @Test fun eachBrushHasItsOwnLook() {
         fun paint(brush: String) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l",
             strokes = listOf(Stroke("s", listOf(10f, 50f, 1f, 50f, 50f, 1f, 90f, 50f, 1f), "#FF000000", 20f, brush = brush))))), 100)

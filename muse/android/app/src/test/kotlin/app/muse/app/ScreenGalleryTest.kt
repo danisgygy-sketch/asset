@@ -299,5 +299,15 @@ class ScreenGalleryTest {
         show { VideoScreen(video, back = {}) }
         rule.onNodeWithText("🎙 song.mp3").performClick()
         shot("56-audio-lanes")
+        // comics: a speech balloon with a tail, a thought cloud and a shout; the Text tool open with its shapes
+        val dp = app.muse.project(drawing) as app.muse.core.DrawingProject
+        fun balloon(text: String, x: Float, y: Float, vararg a: Pair<String, Any?>) =
+            f.call("drawing_add_balloon", "projectId" to drawing, "text" to text, "x" to dp.width * x, "y" to dp.height * y, "fontSize" to dp.width * 0.035f, *a)
+        balloon("Where were you\nlast night?", 0.3f, 0.2f, "tailX" to dp.width * 0.2f, "tailY" to dp.height * 0.4f)
+        balloon("He knows…", 0.72f, 0.45f, "shape" to "thought", "tailX" to dp.width * 0.8f, "tailY" to dp.height * 0.65f)
+        balloon("WAIT!", 0.4f, 0.75f, "shape" to "shout", "bold" to true, "fill" to "#FFFFF176")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Text").performScrollTo().performClick()
+        shot("57-comic-balloons")
     }
 }

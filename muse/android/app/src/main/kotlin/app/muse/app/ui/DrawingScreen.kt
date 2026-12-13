@@ -64,6 +64,10 @@ import app.muse.core.DrawingProject
 import app.muse.core.LayerFolder
 import app.muse.core.Ruler
 import app.muse.core.Stroke as MuseStroke
+import app.muse.core.Balloon
+import app.muse.core.BALLOON_SHAPES
+import app.muse.core.FONTS
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import app.muse.core.BrushSpec
 import app.muse.core.BrushPreset
 import app.muse.core.colorToArgb
@@ -165,6 +169,11 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var wholeErase by remember { mutableStateOf(false) } // vector eraser: remove every line it touches, not just the touched parts
     var pathStroke by remember { mutableStateOf<String?>(null) } // the line being reshaped with the path tool
     var pathPoint by remember { mutableStateOf<Int?>(null) }
+    var balloonId by remember { mutableStateOf<String?>(null) } // the comic balloon picked with the Text tool
+    var balloonShape by remember { mutableStateOf("oval") } // the shape new balloons get
+    var balloonDrag by remember { mutableStateOf<Triple<Offset, Offset, Float>?>(null) } // from, to and reach while a balloon is dragged
+    var newBalloonAt by remember { mutableStateOf<Offset?>(null) }
+    var editBalloon by remember { mutableStateOf(false) }
 
     ExportToasts(id, "Time-lapse")
     val cache = remember(id) { DrawingCache(app.renderer, 2048) }
@@ -173,6 +182,57 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     if (selection != null && special != "lasso") selection = null
     val layer = project.layers.first { it.id == layerId }
     if (maskEdit && layer.mask == null) maskEdit = false
+    val balloon = project.layers.firstNotNullOfOrNull { l -> l.balloons.firstOrNull { it.id == balloonId } }
+    if (balloonId != null && (special != "text" || balloon == null)) balloonId = null
+    fun updateBalloon(vararg a: Pair<String, Any?>) = balloon?.let { ctx.run("drawing_update_balloon", "projectId" to id, "balloonId" to it.id, *a) }
+    // what a touch at [at] grabs on a balloon: its tail tip, its width handle (right edge), or the balloon itself
+    fun balloonGrab(b: Balloon, at: Offset, reach: Float): String? {
+        val r = app.renderer.balloonBounds(b)
+        val (tx, ty) = b.tailX to b.tailY
+        return when {
+            tx != null && ty != null && hypot(at.x - tx, at.y - ty) <= reach -> "tail"
+            hypot(at.x - r.right, at.y - r.centerY()) <= reach -> "width"
+            r.contains(at.x, at.y) -> "body"
+            else -> null
+        }
+    }
+    // Text tool: tap a balloon to pick it, drag it (or its tail tip, or its right edge) to move or resize, tap empty canvas to add one
+    fun balloonDone(from: Offset, to: Offset, reach: Float) {
+        balloonDrag = null
+        val d = to - from
+        val tap = d.getDistance() < reach / 2
+        val (w, h) = project.width.toFloat() to project.height.toFloat()
+        val grab = balloon?.let { balloonGrab(it, from, reach) }
+        if (balloon != null && grab != null && !tap) when (grab) {
+            "tail" -> updateBalloon("tailX" to to.x.coerceIn(0f, w), "tailY" to to.y.coerceIn(0f, h))
+            "width" -> updateBalloon("width" to (balloon.width + 2 * d.x).coerceIn(40f, w.coerceAtLeast(41f)))
+            else -> updateBalloon("x" to (balloon.x + d.x).coerceIn(0f, w), "y" to (balloon.y + d.y).coerceIn(0f, h))
+        } else {
+            val hit = project.layers.asReversed().filter { it.visible && !project.isLocked(it) }.flatMap { it.balloons.asReversed() }
+                .firstOrNull { app.renderer.balloonBounds(it).contains(from.x, from.y) }
+            when {
+                hit != null -> {
+                    balloonId = hit.id
+                    if (!tap) ctx.run("drawing_update_balloon", "projectId" to id, "balloonId" to hit.id, "x" to (hit.x + d.x).coerceIn(0f, w), "y" to (hit.y + d.y).coerceIn(0f, h))
+                }
+                balloonId != null -> balloonId = null
+                tap -> newBalloonAt = from
+            }
+        }
+    }
+    val balloonOverlay: (DrawScope.(Float) -> Unit)? = if (balloon == null) null else fun DrawScope.(line: Float) {
+        val r = app.renderer.balloonBounds(balloon)
+        val drag = balloonDrag
+        val d = drag?.let { it.second - it.first } ?: Offset.Zero
+        var rect = androidx.compose.ui.geometry.Rect(r.left, r.top, r.right, r.bottom)
+        var tail = balloon.tailX?.let { Offset(it, balloon.tailY ?: 0f) }
+        when (drag?.let { balloonGrab(balloon, it.first, it.third) }) {
+            "tail" -> tail = drag.second
+            "width" -> rect = androidx.compose.ui.geometry.Rect(rect.left - d.x, rect.top, rect.right + d.x, rect.bottom)
+            "body" -> rect = rect.translate(d)
+        }
+        balloonBox(rect, tail, line)
+    }
     alsoMove = alsoMove.filter { o -> o != layerId && project.layers.any { it.id == o } }.toSet()
     fun mask(vararg a: Pair<String, Any?>) = ctx.run("drawing_set_layer_mask", "projectId" to id, "layerId" to layerId, *a)
     if (special == "path" && !layer.vector) special = null
@@ -255,6 +315,33 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     BarTool(MuseIcons.Delete, "Remove", pathPoint != null && count > 2) { editPath("action" to "delete_node", "index" to pathPoint)?.let { pathPoint = null } },
                 ), key = editing.id, onClose = { pathStroke = null; pathPoint = null })
             }
+            special == "text" && balloon != null -> EditorBar(listOf(
+                BarTool(MuseIcons.Edit, "Edit") { editBalloon = true },
+                BarTool(balloonIcon(balloon.shape), "Shape", children = BALLOON_SHAPES.map { sh ->
+                    BarTool(balloonIcon(sh), BALLOON_NAMES.getValue(sh), active = balloon.shape == sh) { updateBalloon("shape" to sh) }
+                }),
+                BarTool(MuseIcons.Sliders, "Size", panel = {
+                    FilterSlider("Letters", balloon.fontSize, 6f..200f, "${balloon.fontSize.roundToInt()}") { updateBalloon("fontSize" to it) }
+                    FilterSlider("Width", balloon.width, 40f..project.width.toFloat().coerceAtLeast(41f), "${balloon.width.roundToInt()}") { updateBalloon("width" to it) }
+                }),
+                BarTool(MuseIcons.ChatTeardrop, "Tail", active = balloon.tailX != null) {
+                    if (balloon.tailX != null) updateBalloon("tail" to false)
+                    else app.renderer.balloonBounds(balloon).let { r ->
+                        updateBalloon("tailX" to (r.centerX() - r.width() * 0.15f).coerceIn(0f, project.width.toFloat()), "tailY" to (r.bottom + balloon.fontSize * 2).coerceIn(0f, project.height.toFloat()))
+                    }
+                },
+                BarTool(MuseIcons.TextFields, "Style", children = listOf(
+                    BarTool(MuseIcons.Bold, "Bold", active = balloon.bold) { updateBalloon("bold" to !balloon.bold) },
+                    BarTool(MuseIcons.Italic, "Italic", active = balloon.italic) { updateBalloon("italic" to !balloon.italic) },
+                    BarTool(MuseIcons.TextFields, balloon.font.replaceFirstChar { it.uppercase() }, description = "Font") { updateBalloon("font" to FONTS.next(balloon.font)) },
+                )),
+                BarTool(MuseIcons.Palette, "Colours", children = listOf(
+                    BarTool(MuseIcons.TextFields, "Letters", swatch = Color(colorToArgb(balloon.color)), panel = { ColorRow(balloon.color, { updateBalloon("color" to it) }) }),
+                    BarTool(MuseIcons.PaintBucket, "Inside", swatch = Color(colorToArgb(balloon.fill)), panel = { ColorRow(balloon.fill, { updateBalloon("fill" to it) }) }),
+                    BarTool(MuseIcons.Brush, "Outline", swatch = Color(colorToArgb(balloon.stroke)), panel = { ColorRow(balloon.stroke, { updateBalloon("stroke" to it) }) }),
+                )),
+                BarTool(MuseIcons.Delete, "Delete") { ctx.run("drawing_delete_balloon", "projectId" to id, "balloonId" to balloon.id)?.let { balloonId = null } },
+            ), key = balloon.id, onClose = { balloonId = null })
             special == "wand" && pixelSel != null -> EditorBar(listOf(
                 BarTool(MuseIcons.SelectionInverse, "Invert") { refine("invert" to true) },
                 BarTool(MuseIcons.Selection, "Edge", children = listOf(
@@ -330,6 +417,14 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     BarTool(MuseIcons.Eyedropper, "Colour", active = special == "wand" && colorRange, panel = wandOptions) { pick(sp = "wand"); colorRange = true },
                 )),
                 BarTool(MuseIcons.OpenWith, "Move") { pick(e = erase, m = true) },
+                // comics: speech balloons, captions and sound effects; the chips pick the shape new ones get
+                BarTool(MuseIcons.TextFields, "Text", active = special == "text", panel = {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BALLOON_SHAPES.forEach { sh ->
+                            FilterChip(balloonShape == sh, { balloonShape = sh }, { Text(BALLOON_NAMES.getValue(sh)) }, leadingIcon = { Icon(balloonIcon(sh), null, Modifier.size(18.dp)) })
+                        }
+                    }
+                }) { pick(sp = "text") },
                 BarTool(MuseIcons.Sliders, "Tools", active = special == "gradient" || special == "pick" || special == "path", children = listOfNotNull(
                     BarTool(MuseIcons.Gradient, "Gradient", active = special == "gradient", panel = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -353,10 +448,11 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
                     mask = remember(pixelSel) { pixelSel?.let { app.renderer.image(it)?.asImageBitmap() } },
-                    path = if (special == "path") PathTool(editing?.nodes, ::pathDone) else null,
+                    path = when (special) { "path" -> PathTool(editing?.nodes, ::pathDone); "text" -> PathTool(null, ::balloonDone) { balloonDrag = it }; else -> null },
+                    overlay = balloonOverlay,
                     liveStrokes = { pts ->
                         when (special) {
-                            "lasso", "pick", "path", "wand" -> emptyList()
+                            "lasso", "pick", "path", "wand", "text" -> emptyList()
                             // a drag with the fill tool is a lasso fill: show the shape filling in
                             "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
@@ -395,7 +491,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
                             color = "#%08X".format(px); special = null
                         }
-                        "path" -> Unit
+                        "path", "text" -> Unit
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
@@ -450,10 +546,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             "PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
                             "JPEG" to arrayOf<Pair<String, Any?>>("format" to "jpeg"),
                             "This layer" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
-                        ).forEach { (label, extra) ->
+                        ).let { if (project.height > project.width * 2) it + ("webtoon parts" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE)) else it }.forEach { (label, extra) ->
                             DropdownMenuItem(text = { Text("Export $label") }, leadingIcon = { Icon(MuseIcons.Download, null) }, onClick = {
                                 menu = false
-                                ctx.run("projects_export", "projectId" to id, *extra)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
+                                ctx.run("projects_export", "projectId" to id, *extra)?.let { r -> ctx.toast(if (r.jsonObject.containsKey("parts")) "Saved ${r.str("parts")} parts" else "Saved to ${r.str("savedTo")}") }
                             })
                         }
                         DropdownMenuItem(text = { Text("Time-lapse") }, leadingIcon = { Icon(MuseIcons.Movie, null) }, onClick = {
@@ -489,6 +585,18 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     }
 
     if (showExports) ExportsSheet { showExports = false }
+    newBalloonAt?.let { at ->
+        TextDialog("New balloon", "", singleLine = false, onDismiss = { newBalloonAt = null }) { text ->
+            newBalloonAt = null
+            // speech starts with a tail pointing down-left, where a speaker usually is; captions and sound effects have none
+            val bw = (project.width * 0.4f).coerceIn(120f, 600f)
+            val tail: Array<Pair<String, Any?>> = if (balloonShape == "narration" || balloonShape == "none") emptyArray()
+                else arrayOf("tailX" to (at.x - bw * 0.1f).coerceIn(0f, project.width.toFloat()), "tailY" to (at.y + bw * 0.45f).coerceIn(0f, project.height.toFloat()))
+            ctx.run("drawing_add_balloon", "projectId" to id, "text" to text, "x" to at.x, "y" to at.y, "shape" to balloonShape, *tail)
+                ?.let { r -> layerId = r.str("layerId"); balloonId = r.str("balloonId") }
+        }
+    }
+    if (editBalloon && balloon != null) TextDialog("Balloon text", balloon.text, singleLine = false, onDismiss = { editBalloon = false }) { updateBalloon("text" to it); editBalloon = false }
     if (showStylus) StylusSheet { showStylus = false }
     if (showLayers) LayersSheet(project, layerId, { layerId = it }, onEditMask = { maskEdit = true; showLayers = false }, onDismiss = { showLayers = false })
     if (showBrushEditor) BrushEditorSheet(brush, spec, size, color, onDismiss = { showBrushEditor = false }, onChange = { spec = it; presetName = "Custom" }) { name ->
@@ -597,6 +705,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
 private fun DrawingCanvas(
     project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, symmetry: Symmetry?, onRuler: (Ruler) -> Unit, onSymmetry: (Symmetry) -> Unit,
     view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, mask: ImageBitmap? = null, path: PathTool? = null,
+    overlay: (DrawScope.(Float) -> Unit)? = null,
     liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
@@ -677,9 +786,10 @@ private fun DrawingCanvas(
                         while (true) {
                             val ev = awaitPointerEvent()
                             val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (ev.changes.count { it.pressed } > 1) { pathDrag = null; return@awaitEachGesture }
+                            if (ev.changes.count { it.pressed } > 1) { pathDrag = null; pathMode.moving(null); return@awaitEachGesture }
                             end = toDoc(c.position); c.consume()
                             if (hit != null) pathDrag = Triple(hit, start, end)
+                            pathMode.moving(Triple(start, end, reach))
                             if (!c.pressed) break
                         }
                         pathDrag = null
@@ -780,6 +890,7 @@ private fun DrawingCanvas(
                     drawRect(RULER_COLOR, p - Offset(r, r), androidx.compose.ui.geometry.Size(r * 2, r * 2), style = Stroke(line))
                 }
             }
+            overlay?.invoke(this, line)
             val handle = 10.dp.toPx() / scale
             val far = (project.width + project.height).toFloat() * 4f
             fun knob(h: Offset) { drawCircle(Color.White, handle, h, alpha = 0.9f); drawCircle(RULER_COLOR, handle, h, style = Stroke(line)) }
@@ -997,7 +1108,27 @@ internal fun FilterSlider(label: String, value: Float, range: ClosedFloatingPoin
 }
 
 /** The path tool's state for the canvas: the chosen line's points, and what to do when a touch ends (from, to, reach in document units). */
-class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Unit)
+class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Unit, val moving: (Triple<Offset, Offset, Float>?) -> Unit = {})
+
+/** Comic balloon shapes as the app names them. */
+private val BALLOON_NAMES = mapOf("oval" to "Speech", "box" to "Box", "round" to "Round", "shout" to "Shout", "thought" to "Thought",
+    "whisper" to "Whisper", "narration" to "Caption", "none" to "SFX")
+
+private fun balloonIcon(shape: String) = when (shape) {
+    "box" -> MuseIcons.Rectangle; "round" -> MuseIcons.ChatDots; "shout" -> MuseIcons.Lightning; "thought" -> MuseIcons.Cloud
+    "whisper" -> MuseIcons.ChatTeardrop; "narration" -> MuseIcons.Article; "none" -> MuseIcons.TextFields; else -> MuseIcons.ChatCircle
+}
+
+/** Webtoon export: parts this tall, a common upload size. */
+private const val WEBTOON_SLICE = 1280
+
+/** The picked balloon: a dashed box, a knob on the right edge for its width and one on the tail tip. */
+private fun DrawScope.balloonBox(r: androidx.compose.ui.geometry.Rect, tail: Offset?, line: Float) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(line * 4, line * 3))
+    drawRect(Color.White, r.topLeft, r.size, style = Stroke(line * 1.5f))
+    drawRect(Color.Black, r.topLeft, r.size, style = Stroke(line, pathEffect = dash))
+    listOfNotNull(Offset(r.right, r.center.y), tail).forEach { drawCircle(Color.White, line * 5, it, alpha = 0.9f); drawCircle(RULER_COLOR, line * 5, it, style = Stroke(line)) }
+}
 
 /** The stroke tool's symmetry argument, or nothing. */
 /** With a selection already made, a new one adds to it, subtracts from it, or replaces it. */

@@ -105,6 +105,31 @@ class ScreensTest {
         assertEquals(false, (app.muse.project(pid) as DrawingProject).guides?.ruler?.circle) // kept with the drawing
     }
 
+    @Test fun textToolPicksMovesRestylesAndDeletesBalloons() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        fun balloons() = (app.muse.project(pid) as DrawingProject).layers.flatMap { it.balloons }
+        // shortcut: a text field inside a Dialog never idles under Robolectric, so the "New balloon" dialog is skipped and the balloon added by its tool
+        val d = app.muse.project(pid) as DrawingProject
+        f.call("drawing_add_balloon", "projectId" to pid, "text" to "Hello!", "x" to d.width / 2f, "y" to d.height / 2f, "tailX" to d.width / 2f, "tailY" to d.height * 0.9f)
+        val b = balloons().single()
+        assertEquals("Balloons", (app.muse.project(pid) as DrawingProject).layers.last().name)
+        rule.onNodeWithContentDescription("Text").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) } // a tap picks the balloon
+        rule.onNodeWithContentDescription("Shape").performClick()
+        rule.onNodeWithContentDescription("Shout").performClick()
+        assertEquals("shout", balloons().single().shape)
+        rule.onNodeWithContentDescription("Back").performClick()
+        // a drag inside the balloon moves it; the tail tip stays on the speaker
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { down(center); moveTo(center + Offset(width * 0.1f, 0f)); moveTo(center + Offset(width * 0.2f, 0f)); up() }
+        assertTrue(balloons().single().x > b.x + 1f)
+        assertEquals(b.tailX, balloons().single().tailX)
+        rule.onNodeWithContentDescription("Tail").performClick()
+        assertEquals(null, balloons().single().tailX)
+        rule.onNodeWithContentDescription("Delete").performScrollTo().performClick()
+        assertTrue(balloons().isEmpty())
+    }
+
     @Test fun markersAndMagneticRippleDelete() {
         val pid = f.video()
         show { VideoScreen(pid, back = {}) }

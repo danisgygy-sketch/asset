@@ -707,8 +707,8 @@ class Renderer(private val assets: AssetStore) {
             "box", "narration" -> p.addRect(r, Path.Direction.CW)
             "round" -> p.addRoundRect(r, minOf(rx, ry) * 0.6f, minOf(rx, ry) * 0.6f, Path.Direction.CW)
             "shout" -> {
-                // spikes all round, a little uneven so it reads as a yell; seeded by the id, so it never jitters between frames
-                val rnd = kotlin.random.Random(b.id.hashCode())
+                // spikes all round, a little uneven so it reads as a yell; seeded by the words, so it never jitters and copies match
+                val rnd = kotlin.random.Random(b.text.hashCode())
                 val n = 24
                 for (i in 0 until n) {
                     val a = 2 * Math.PI * i / n
