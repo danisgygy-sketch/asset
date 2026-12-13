@@ -91,7 +91,7 @@ class ScreensTest {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
         rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
-        rule.onNodeWithText("Straight").performClick()
+        rule.onNodeWithText("Straight (parallel lines)").performClick()
         rule.onRoot().performTouchInput {
             down(Offset(width * 0.55f, height * 0.35f))
             moveTo(Offset(width * 0.7f, height * 0.38f)); moveTo(Offset(width * 0.85f, height * 0.33f))

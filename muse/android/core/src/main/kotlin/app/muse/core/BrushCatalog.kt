@@ -7,7 +7,7 @@ package app.muse.core
  */
 val BRUSH_CATEGORIES = listOf(
     "Sketch", "Ink", "Marker", "Paint", "Watercolor", "Airbrush", "Dry media", "Lettering",
-    "Texture", "Nature", "Effects", "Deco", "Blend",
+    "Texture", "Nature", "Effects", "Deco", "Blend", "Liquify",
 )
 
 /** The category custom (saved and imported) presets show under. */
@@ -309,6 +309,15 @@ private val lively = listOf(
     p("Texture", "fur-jitter", "Shaded fur", 18f, spec = BrushSpec("builtin:hatch", 0.15f, followStroke = true, sizeJitter = 0.3f, angleJitter = 15f, valueJitter = 0.35f, hueJitter = 0.05f, taperEnd = 0.3f, taperOpacity = true)),
     p("Texture", "skin-speckle", "Skin speckle", 40f, 0.4f, spec = BrushSpec("builtin:splatter", 0.6f, scatter = 0.8f, sizeJitter = 0.7f, angleJitter = 180f, satJitter = 0.3f, valueJitter = 0.3f)),
     p("Effects", "confetti-jitter", "Rainbow confetti", 24f, spec = BrushSpec("square", 1.5f, angleJitter = 180f, scatter = 1.5f, sizeJitter = 0.5f, roundness = 0.5f, hueJitter = 1f)),
+    p("Liquify", "liquify-push", "Push", 80f, 0.6f, brush = "liquify_push"),
+    p("Liquify", "liquify-push-fine", "Push (fine)", 30f, 0.5f, brush = "liquify_push"),
+    p("Liquify", "liquify-pinch", "Pinch", 90f, 0.5f, brush = "liquify_pinch"),
+    p("Liquify", "liquify-bloat", "Bloat", 90f, 0.5f, brush = "liquify_bloat"),
+    p("Liquify", "liquify-twirl", "Twirl", 90f, 0.5f, brush = "liquify_twirl"),
+    p("Liquify", "liquify-push-wide", "Push (wide)", 200f, 0.4f, brush = "liquify_push"),
+    p("Liquify", "liquify-pinch-fine", "Pinch (fine)", 36f, 0.6f, brush = "liquify_pinch"),
+    p("Liquify", "liquify-bloat-fine", "Bloat (fine)", 36f, 0.6f, brush = "liquify_bloat"),
+    p("Liquify", "liquify-twirl-strong", "Twirl (strong)", 120f, 1f, brush = "liquify_twirl"),
     p("Effects", "sparkle-jitter", "Rainbow sparkle", 26f, spec = BrushSpec("builtin:sparkle", 1.3f, angleJitter = 45f, scatter = 1f, sizeJitter = 0.6f, hueJitter = 1f, satJitter = 0.3f)),
 )
 

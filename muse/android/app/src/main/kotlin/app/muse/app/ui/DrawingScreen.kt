@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -153,6 +154,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             ?.also { r -> r.jsonObject["layerId"]?.let { layerId = it.jsonPrimitive.content } }
     }
     var rulerMenu by remember { mutableStateOf(false) }
+    var actionLines by remember { mutableStateOf(false) }
     var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient", "lasso" or "wand": not a brush stroke
     var radial by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<List<Float>?>(null) } // the lasso outline, x, y pairs in document units
@@ -502,6 +504,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         }
                     }
                 }
+            if (actionLines) ActionLinesSheet(project, layerId, color, ruler?.takeIf { it.radial }, onDismiss = { actionLines = false })
             if (showRefs) ReferenceWindow(project, onPick = { color = it; erase = false }, onClose = { showRefs = false }, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 56.dp, start = 8.dp))
             // floating round buttons, the canvas stays whole: leave, undo and redo on the left; view and extras on the right
             Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -521,12 +524,16 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                                 trailingIcon = { if (on) Icon(MuseIcons.Check, null) })
                             Text("Ruler", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                             item("No ruler", ruler == null) { ruler = null }
-                            item("Straight", ruler?.let { !it.circle && !it.perspective } == true) { ruler = Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2) }
-                            item("Circle", ruler?.circle == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2) }
+                            item("Straight (parallel lines)", ruler?.let { !it.circle && !it.perspective && !it.radial } == true) { ruler = Ruler(false, w * 0.2f, h / 2, w * 0.8f, h / 2) }
+                            item("Circle (concentric)", ruler?.let { it.circle && !it.ellipse } == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.3f, h / 2) }
+                            item("Ellipse", ruler?.ellipse == true) { ruler = Ruler(true, w / 2, h / 2, w / 2 + min(w, h) * 0.35f, h / 2, squash = 0.5f) }
+                            item("Focus lines (radial)", ruler?.radial == true) { ruler = Ruler(false, w / 2, h / 2, w / 2, h / 2, radial = true) }
                             // vanishing points start on a horizon at 40% height, the third below the picture
                             item("Perspective: 1 point", ruler?.vanish?.size == 2) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w / 2, h * 0.4f)) }
                             item("Perspective: 2 points", ruler?.vanish?.size == 4) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.4f, w * 0.95f, h * 0.4f)) }
                             item("Perspective: 3 points", ruler?.vanish?.size == 6) { ruler = Ruler(false, 0f, 0f, 0f, 0f, listOf(w * 0.05f, h * 0.35f, w * 0.95f, h * 0.35f, w / 2, h * 1.3f)) }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Draw focus or speed lines…") }, onClick = { rulerMenu = false; actionLines = true })
                             HorizontalDivider()
                             Text("Symmetry", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                             item("No symmetry", symmetry == null) { symmetry = null }
@@ -546,6 +553,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         listOf(
                             "PNG" to arrayOf<Pair<String, Any?>>("format" to "png"),
                             "JPEG" to arrayOf<Pair<String, Any?>>("format" to "jpeg"),
+                            "PSD (layers)" to arrayOf<Pair<String, Any?>>("format" to "psd"),
+                            "PNG for print (300 dpi)" to arrayOf<Pair<String, Any?>>("format" to "png", "dpi" to 300),
                             "This layer" to arrayOf<Pair<String, Any?>>("layerId" to layerId),
                         ).let { if (project.height > project.width * 2) it + ("webtoon parts" to arrayOf<Pair<String, Any?>>("sliceHeight" to WEBTOON_SLICE)) else it }.forEach { (label, extra) ->
                             DropdownMenuItem(text = { Text("Export $label") }, leadingIcon = { Icon(MuseIcons.Download, null) }, onClick = {
@@ -825,6 +834,11 @@ private fun DrawingCanvas(
                             } else if (grab != null && r != null) {
                                 val d = toDocStep(c.position - last); last = c.position
                                 rulerMoved(when {
+                                    // the short axis's end slides along its own axis: its distance sets the squash
+                                    grab == 2 -> r.minorEnd().let { (mx, my) ->
+                                        val major = kotlin.math.hypot(r.x2 - r.x1, r.y2 - r.y1).coerceAtLeast(1f)
+                                        r.copy(squash = (kotlin.math.hypot(mx + d.x - r.x1, my + d.y - r.y1) / major).coerceIn(0.05f, 1f))
+                                    }
                                     grab == 1 -> r.copy(x2 = r.x2 + d.x, y2 = r.y2 + d.y)
                                     r.circle -> r.copy(x1 = r.x1 + d.x, y1 = r.y1 + d.y, x2 = r.x2 + d.x, y2 = r.y2 + d.y)
                                     else -> r.copy(x1 = r.x1 + d.x, y1 = r.y1 + d.y)
@@ -912,13 +926,54 @@ private fun DrawingCanvas(
             }
             ruler?.takeIf { !it.perspective }?.let { r ->
                 val a = Offset(r.x1, r.y1); val b = Offset(r.x2, r.y2)
-                if (r.circle) drawCircle(RULER_COLOR, (b - a).getDistance(), a, alpha = 0.8f, style = Stroke(line))
-                else {
-                    val dir = (b - a) / (b - a).getDistance().coerceAtLeast(0.001f) * (project.width + project.height).toFloat() * 4f
-                    drawLine(RULER_COLOR, a - dir, b + dir, line, alpha = 0.8f)
+                val far = (project.width + project.height).toFloat() * 4f
+                when {
+                    r.radial -> for (k in 0 until 36) { val t = Math.PI * 2 * k / 36; drawLine(RULER_COLOR, a, a + Offset(kotlin.math.cos(t).toFloat(), kotlin.math.sin(t).toFloat()) * far, line / 2, alpha = 0.4f) }
+                    r.ellipse -> {
+                        val major = (b - a).getDistance()
+                        rotate(Math.toDegrees(kotlin.math.atan2((b - a).y, (b - a).x).toDouble()).toFloat(), a) {
+                            drawOval(RULER_COLOR, a - Offset(major, major * r.squash), androidx.compose.ui.geometry.Size(major * 2, major * 2 * r.squash), alpha = 0.8f, style = Stroke(line))
+                        }
+                    }
+                    r.circle -> drawCircle(RULER_COLOR, (b - a).getDistance(), a, alpha = 0.8f, style = Stroke(line))
+                    else -> { val dir = (b - a) / (b - a).getDistance().coerceAtLeast(0.001f) * far; drawLine(RULER_COLOR, a - dir, b + dir, line, alpha = 0.8f) }
                 }
-                listOf(a, b).forEach { knob(it) }
+                r.handles.forEach { (x, y) -> knob(Offset(x, y)) }
             }
+        }
+    }
+}
+
+/** Manga focus / speed lines with a few knobs; they land as strokes on the layer, centred on a focus-line ruler if one is set. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ActionLinesSheet(project: DrawingProject, layerId: String, color: String, focus: Ruler?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var kind by remember { mutableStateOf("focus") }
+    var count by remember { mutableFloatStateOf(60f) }
+    var inner by remember { mutableFloatStateOf(0.4f) }
+    var jitter by remember { mutableFloatStateOf(0.5f) }
+    var size by remember { mutableFloatStateOf(maxOf(2f, minOf(project.width, project.height) / 150f)) }
+    var angle by remember { mutableFloatStateOf(0f) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Action lines", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("focus" to "Focus lines", "speed" to "Speed lines").forEach { (k, t) -> FilterChip(kind == k, { kind = k }, { Text(t) }) }
+            }
+            if (kind == "focus") Text(if (focus != null) "Centred on the focus-line ruler" else "Centred on the canvas; set a Focus lines ruler to move the centre",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else LabeledSlider("Direction ${angle.roundToInt()}°", angle, -180f..180f) { angle = it }
+            LabeledSlider("Lines ${count.roundToInt()}", count, 4f..400f) { count = it }
+            LabeledSlider("Clear space ${(inner * 100).roundToInt()}%", inner, 0f..0.95f) { inner = it }
+            LabeledSlider("Scatter ${(jitter * 100).roundToInt()}%", jitter, 0f..1f) { jitter = it }
+            LabeledSlider("Width ${size.roundToInt()} px", size, 1f..60f) { size = it }
+            Row { Spacer(Modifier.weight(1f)); Button(onClick = {
+                ctx.run("drawing_action_lines", "projectId" to project.id, "layerId" to layerId, "kind" to kind, "count" to count.roundToInt(), "inner" to inner,
+                    "jitter" to jitter, "size" to size, "color" to color, "angle" to angle, "seed" to (0..1000000).random(),
+                    *(focus?.let { arrayOf<Pair<String, Any?>>("x" to it.x1, "y" to it.y1) } ?: emptyArray()))
+                onDismiss()
+            }) { Text("Draw") } }
         }
     }
 }
@@ -1143,7 +1198,8 @@ private fun DrawScope.balloonBox(r: androidx.compose.ui.geometry.Rect, tail: Off
 private fun String?.combine(mode: String): Array<Pair<String, Any?>> = if (this == null || mode == "replace") emptyArray() else arrayOf("from" to this, "mode" to mode)
 
 private fun rulerJson(r: Ruler) = kotlinx.serialization.json.buildJsonObject {
-    put("type", JsonPrimitive(if (r.perspective) "perspective" else if (r.circle) "circle" else "straight"))
+    put("type", JsonPrimitive(when { r.perspective -> "perspective"; r.radial -> "radial"; r.ellipse -> "ellipse"; r.circle -> "circle"; else -> "straight" }))
+    if (r.ellipse) put("squash", JsonPrimitive(r.squash))
     put("x1", JsonPrimitive(r.x1)); put("y1", JsonPrimitive(r.y1)); put("x2", JsonPrimitive(r.x2)); put("y2", JsonPrimitive(r.y2))
     if (r.perspective) put("vanish", JsonArray(r.vanish.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) }))
 }

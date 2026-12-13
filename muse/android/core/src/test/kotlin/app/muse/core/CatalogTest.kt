@@ -79,4 +79,24 @@ class CatalogTest {
         assertContains(err(file(pal("p", "#000000"), pal("p", "#000000"))), "twice")
         assertContains(err("not json"), "not a Muse palette file")
     }
+
+    @Test fun liquifyPushesPinchesBloatsAndTwirls() {
+        // a 5 px black dot at (30, 30) on a transparent 60x60 layer
+        fun dot() = IntArray(60 * 60) { k -> val (x, y) = k % 60 to k / 60; if ((x - 30) * (x - 30) + (y - 30) * (y - 30) <= 25) 0xFF000000.toInt() else 0 }
+        fun inked(px: IntArray) = px.indices.filter { (px[it] ushr 24) > 128 }
+        fun cx(px: IntArray) = inked(px).map { it % 60 }.average()
+        // push: dragged right across the dot, the paint moves right
+        val pushed = dot().also { liquify(it, 60, 60, listOf(24f, 30f, 1f, 40f, 30f, 1f), 12f, 1f, "liquify_push") }
+        assertTrue(cx(pushed) > 31.0, "centre ${cx(pushed)}")
+        // pinch shrinks it, bloat swells it (a dab at its centre)
+        val n = inked(dot()).size
+        assertTrue(inked(dot().also { liquify(it, 60, 60, listOf(30f, 30f, 1f), 14f, 1f, "liquify_pinch") }).size < n)
+        assertTrue(inked(dot().also { liquify(it, 60, 60, listOf(30f, 30f, 1f), 14f, 1f, "liquify_bloat") }).size > n)
+        // twirl keeps a round dot round but turns an off-centre one round the brush centre
+        val off = IntArray(60 * 60) { k -> if (k % 60 in 38..42 && k / 60 in 28..32) 0xFF000000.toInt() else 0 }
+        liquify(off, 60, 60, listOf(30f, 30f, 1f), 16f, 1f, "liquify_twirl")
+        assertNotEquals(30.0, inked(off).map { it / 60 }.average(), 0.5)
+        // nothing outside the brush changes
+        assertEquals(0, pushed[5 * 60 + 5])
+    }
 }

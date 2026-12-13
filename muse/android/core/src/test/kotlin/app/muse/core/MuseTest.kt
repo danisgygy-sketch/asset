@@ -430,6 +430,43 @@ class MuseTest {
         assertEquals(0f, ring[3], 1e-4f); assertEquals(10f, ring[4], 1e-4f)
     }
 
+    @Test fun `focus lines run through the centre and an ellipse ruler keeps its squash`() {
+        // radial round (0,0): a stroke starting at (10,10) stays on the diagonal
+        val ray = snap(listOf(10f, 10f, 1f, 30f, 10f, 1f), 3, Ruler(false, 0f, 0f, 0f, 0f, radial = true))
+        assertEquals(20f, ray[3], 1e-4f); assertEquals(20f, ray[4], 1e-4f)
+        // ellipse with long axis along x (100) and squash 0.5: started at (10,0), a point straight up lands at (0,5)
+        val oval = snap(listOf(10f, 0f, 1f, 0f, 30f, 1f), 3, Ruler(true, 0f, 0f, 100f, 0f, squash = 0.5f))
+        assertEquals(0f, oval[3], 1e-4f); assertEquals(5f, oval[4], 1e-4f)
+        assertEquals(listOf(0f to 0f, 100f to 0f, 0f to 50f), Ruler(true, 0f, 0f, 100f, 0f, squash = 0.5f).handles)
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 200, "height" to 200).s("projectId")
+        m.ok("drawing_set_guides", "projectId" to d, "ruler" to buildJsonObject { put("type", "ellipse"); put("x1", 10); put("y1", 10); put("x2", 90); put("y2", 10); put("squash", 0.3) })
+        assertEquals(0.3f, (m.project(d) as DrawingProject).guides!!.ruler!!.squash, 1e-4f)
+        m.ok("drawing_set_guides", "projectId" to d, "ruler" to buildJsonObject { put("type", "radial"); put("x1", 50); put("y1", 50) })
+        assertTrue((m.project(d) as DrawingProject).guides!!.ruler!!.radial)
+    }
+
+    @Test fun `action lines are tapered strokes closing in on the focus or streaking one way`() {
+        val focus = actionLines(200, 100, "focus", 100f, 50f, 0f, 12, 0.5f, 0f, 1)
+        assertEquals(12, focus.size)
+        focus.forEach { pts ->
+            val (x0, y0) = pts[0] - 100f to pts[1] - 50f
+            val (x1, y1) = pts[pts.size - 3] - 100f to pts[pts.size - 2] - 50f
+            assertTrue(kotlin.math.hypot(x0, y0) > 111f) // starts beyond the far corner
+            assertEquals(kotlin.math.hypot(x0, y0) / 2, kotlin.math.hypot(x1, y1), 0.5f) // stops halfway in
+            assertEquals(1f, pts[2]); assertEquals(0f, pts.last()) // thick outside, thin inside
+        }
+        val speed = actionLines(200, 100, "speed", 0f, 0f, 0f, 10, 0.3f, 0f, 1)
+        speed.forEach { pts -> assertEquals(pts[1], pts[pts.size - 2], 1e-3f) } // horizontal
+        assertEquals(actionLines(200, 100, "focus", 0f, 0f, 0f, 20, 0.4f, 1f, 7), actionLines(200, 100, "focus", 0f, 0f, 0f, 20, 0.4f, 1f, 7))
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100).s("projectId")
+        val lid = (m.project(pid) as DrawingProject).layers.last().id
+        assertEquals(30, m.ok("drawing_action_lines", "projectId" to pid, "layerId" to lid, "count" to 30, "color" to "#FF2040").jsonObject["strokes"]!!.jsonPrimitive.int)
+        assertEquals(30, (m.project(pid) as DrawingProject).layers.last().strokes.count { it.color == "#FFFF2040" })
+        assertContains(m.err("drawing_action_lines", "projectId" to pid, "layerId" to lid, "kind" to "zoom"), "focus, speed")
+    }
+
     @Test fun `flood fill stops at lines and tucks under their soft edge`() {
         val w = 5; val ink = 0xFF000000.toInt(); val red = 0xFFFF0000.toInt()
         val px = IntArray(w * 3).also { for (y in 0 until 3) it[y * w + 2] = ink } // a vertical line at x = 2

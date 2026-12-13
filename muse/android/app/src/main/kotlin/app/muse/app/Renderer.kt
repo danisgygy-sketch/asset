@@ -303,8 +303,11 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
     }
 
     /** Runs smudge / mixer stroke [st] on pixels of the layer drawn at [s] times the document size. */
-    internal fun smudgeStroke(px: IntArray, w: Int, h: Int, st: Stroke, s: Float) =
-        smudge(px, w, h, st.points.mapIndexed { i, v -> if (i % 3 == 2) v else v * s }, st.size / 2 * s, st.opacity, if (st.brush == "mixer") colorToArgb(st.color) else null)
+    internal fun smudgeStroke(px: IntArray, w: Int, h: Int, st: Stroke, s: Float) {
+        val pts = st.points.mapIndexed { i, v -> if (i % 3 == 2) v else v * s }
+        if (st.brush in LIQUIFY) liquify(px, w, h, pts, st.size / 2 * s, st.opacity, st.brush)
+        else smudge(px, w, h, pts, st.size / 2 * s, st.opacity, if (st.brush == "mixer") colorToArgb(st.color) else null)
+    }
 
     /** A smudge / mixer stroke added on top of a layer already drawn on [bmp] (alpha lock kept), without redrawing the rest. */
     internal fun smudgeOn(bmp: Bitmap, st: Stroke, docW: Int) {

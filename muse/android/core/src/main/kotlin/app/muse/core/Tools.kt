@@ -539,13 +539,16 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         buildJsonObject { put("deleted", p.id) }
     },
     Tool("projects_export", "Export into the phone's Pictures/Muse (images) or Movies/Muse (video) folder. png/jpeg export a still (a video's first frame); mp4 encodes a video project in the background: poll projects_get_export_status. For a drawing, layerId exports one layer on transparency.", false,
-        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, or mp4 (a video project, or a drawing's time-lapse).", "png", "jpeg", "mp4"),
+        objectSchema(projectId, "format" to sEnum("png (default, keeps transparency), jpeg, psd (a drawing as a layered Photoshop file: names, opacity, blend modes, hidden layers), or mp4 (a video project, or a drawing's time-lapse).", "png", "jpeg", "psd", "mp4"),
+            "dpi" to sInt("png / jpeg / psd: the print resolution written into the file. Default 300 for a canvas made from a print preset, else none (screens ignore it).", 72, 1200),
             "maxSize" to sInt("Images: longest side in px, default the canvas size.", 16, Limits.MAX_EXPORT),
             "layerId" to sStr("Drawing only: export just this layer."),
             "timeMs" to sInt("Video still: which moment, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()),
             "sliceHeight" to sInt("Drawing only (webtoon): cut the picture top to bottom into parts this many px tall, saved as <name>-01, -02, … Webtoon platforms take 1280.", 100, Limits.MAX_CANVAS), required = listOf("projectId"))) { a ->
         val p = anyProject(a)
-        val format = a.opt("format") { choice(it, listOf("png", "jpeg", "mp4")) } ?: "png"
+        val format = a.opt("format") { choice(it, listOf("png", "jpeg", "psd", "mp4")) } ?: "png"
+        val dpi = a.opt("dpi") { int(it, 72, 1200) } ?: printDpi(p.width, p.height)
+        if (format == "mp4" && a.has("dpi")) fail("'dpi' applies to pictures, not mp4.")
         val t = a.opt("timeMs") { ms(it) } ?: 0L
         if (a.has("timeMs") && (p !is VideoProject || format == "mp4")) fail("'timeMs' only applies to a still (png/jpeg) of a video project.")
         val base = p.name.replace(Regex("[^A-Za-z0-9 _-]"), "_")
@@ -563,6 +566,19 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 put("note", "Queued behind any running export. Poll projects_get_export_status until state is done, failed or cancelled.")
             }
         }
+        if (format == "psd") {
+            val d = p as? DrawingProject ?: fail("PSD export is for drawings; export a design as png or jpeg.")
+            if (a.has("layerId") || a.has("maxSize") || a.has("sliceHeight")) fail("A PSD keeps every layer at the canvas size; leave out 'layerId', 'maxSize' and 'sliceHeight'.")
+            val size = max(d.width, d.height)
+            val e = d.effective()
+            val bg = colorToArgb(d.background).takeIf { it ushr 24 != 0 }
+            val layers = listOfNotNull(bg?.let { c -> PsdLayer("Background", 1f, "normal", true) { IntArray(d.width * d.height) { c } } }) +
+                e.layers.map { l -> PsdLayer(l.name, l.opacity, l.blend, l.visible) { muse.platform.pixels(d, l.id, size).px } }
+            val flat = muse.platform.decode(muse.platform.render(d, size, null, "png").bytes)
+            val bytes = psd(flat.width, flat.height, layers, flat.px, dpi ?: 72)
+            val where = muse.platform.export("$base.psd", Platform.Image(bytes, flat.width, flat.height, "image/vnd.adobe.photoshop"))
+            return@Tool buildJsonObject { put("savedTo", where); put("width", flat.width); put("height", flat.height); put("layers", layers.size) }
+        }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
         a.opt("sliceHeight") { int(it, 100, Limits.MAX_CANVAS) }?.let { sh ->
             val d = p as? DrawingProject ?: fail("'sliceHeight' only applies to drawings.")
@@ -572,12 +588,13 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             val parts = (0 until px.height step sh).mapIndexed { i, top ->
                 val h = min(sh, px.height - top)
                 val part = Platform.Pixels(px.px.copyOfRange(top * px.width, (top + h) * px.width), px.width, h)
-                muse.platform.export("$base-%02d.png".format(i + 1), Platform.Image(muse.platform.png(part), px.width, h))
+                muse.platform.export("$base-%02d.png".format(i + 1), Platform.Image(muse.platform.png(part).let { b -> dpi?.let { withDpi(b, it) } ?: b }, px.width, h))
             }
             return@Tool buildJsonObject { put("parts", parts.size); putJsonArray("savedTo") { parts.forEach { add(it) } }; put("width", px.width) }
         }
         if (lid != null && format == "jpeg") fail("A single layer is exported as PNG to keep its transparency.")
         val img = muse.platform.render(p, a.opt("maxSize") { int(it, 16, Limits.MAX_EXPORT) } ?: max(p.width, p.height), lid, format, t)
+            .let { i -> dpi?.let { Platform.Image(withDpi(i.bytes, it), i.width, i.height, i.mimeType) } ?: i }
         val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + (if (p is VideoProject) "-${t}ms" else "") + if (format == "jpeg") ".jpg" else ".png", img)
         buildJsonObject { put("savedTo", where); put("width", img.width); put("height", img.height) }
     },
@@ -786,6 +803,32 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_fill", p, p.withLayer(if (mask) l.maskedWith(listOf(s)) else l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
+    Tool("drawing_action_lines", "Draw manga focus lines (spokes closing in on a point) or speed lines (parallel streaks) on a drawing layer as ordinary tapered strokes, so they can be undone, erased or edited like any line.", false,
+        objectSchema(projectId, layerId,
+            "kind" to sEnum("focus (default) or speed.", *ACTION_LINES.toTypedArray()),
+            "x" to sNum("Focus point x in canvas px, default the centre.", -100000, 100000),
+            "y" to sNum("Focus point y in canvas px, default the centre.", -100000, 100000),
+            "angle" to sNum("Speed lines' direction in degrees, 0 = to the right, default 0.", -360, 360),
+            "count" to sInt("How many lines, 4-400, default 60.", 4, 400),
+            "inner" to sNum("How much is left clear: focus, the share of the way in the lines stop short; speed, the share of the canvas they leave. 0-0.95, default 0.4.", 0, 0.95),
+            "jitter" to sNum("Scatter of spacing and length, 0-1, default 0.5.", 0, 1),
+            "color" to sColor("Line colour, default black."),
+            "size" to sNum("Line width at its thick end in px, default 6.", 0.5, 200),
+            "seed" to sInt("Same seed, same lines; default 1.", 0, 1000000),
+            required = listOf("projectId", "layerId"))) { a ->
+        val p = drawing(a)
+        val l = p.editable(a.str("layerId"))
+        val kind = a.opt("kind") { choice(it, ACTION_LINES) } ?: "focus"
+        val lines = actionLines(p.width, p.height, kind, a.opt("x") { float(it, -100000f, 100000f) } ?: (p.width / 2f), a.opt("y") { float(it, -100000f, 100000f) } ?: (p.height / 2f),
+            a.opt("angle") { float(it, -360f, 360f) } ?: 0f, a.opt("count") { int(it, 4, 400) } ?: 60, a.opt("inner") { float(it, 0f, 0.95f) } ?: 0.4f,
+            a.opt("jitter") { float(it, 0f, 1f) } ?: 0.5f, a.opt("seed") { int(it, 0, 1000000) } ?: 1)
+        if (l.strokes.size + lines.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' has no room for ${lines.size} more strokes; add a new layer.")
+        val color = a.opt("color") { color(it) } ?: "#FF000000"
+        val size = a.opt("size") { float(it, 0.5f, 200f) } ?: 6f
+        val added = lines.map { Stroke(muse.newId(), it, color, size, at = muse.clock()).on(l).let { s -> if (l.vector) s.asVector() else s } }
+        muse.commit(this, "drawing_action_lines", p, p.withLayer(l.copy(strokes = l.strokes + added)))
+        buildJsonObject { put("strokes", added.size) }
+    },
     Tool("drawing_draw_stroke", "Paint one brush stroke through the given points on a drawing layer. The brush is set per call. Coordinates are canvas pixels, origin top-left.", false,
         objectSchema(projectId, layerId,
             "points" to buildJsonObject {
@@ -796,7 +839,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "size" to sNum("Brush diameter in px, default 8.", 0.5, 1000),
             opacity,
             "erase" to sBool("Erase instead of paint. Default false."),
-            "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft. smudge drags the paint already on the layer along the stroke (opacity = strength); mixer blends color into it like a wet brush.", *(BRUSHES + PIXEL_BRUSHES).toTypedArray()),
+            "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft. smudge drags the paint already on the layer along the stroke (opacity = strength); mixer blends color into it like a wet brush; liquify_push / _pinch / _bloat / _twirl warp what is painted (opacity = strength).", *(BRUSHES + PIXEL_BRUSHES).toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
             symmetryProp, withinProp,
             "perspective" to buildJsonObject { put("type", "array"); put("description", "Perspective ruler: 1-3 vanishing points [[x, y], ...]; the stroke snaps to the guide (toward a point, or vertical / horizontal) nearest the way it runs."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
@@ -984,7 +1027,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_set_references", p, p.copy(references = ids))
         buildJsonObject { put("references", ids.size) }
     },
-    Tool("drawing_set_guides", "Keep a ruler and/or symmetry on a drawing (the app snaps and mirrors strokes with them; they never print). ruler: {type straight | circle | perspective, x1, y1, x2, y2 (straight: two points on the line; circle: centre and a point on the edge), vanish: [[x, y], ...] 1-3 vanishing points for perspective}; symmetry as in drawing_draw_stroke. null removes one; leave it out to keep it.", false,
+    Tool("drawing_set_guides", "Keep a ruler and/or symmetry on a drawing (the app snaps and mirrors strokes with them; they never print). ruler: {type straight (parallel lines) | circle (concentric) | ellipse | radial (focus lines) | perspective, x1, y1, x2, y2 (straight: two points on the line; circle: centre and a point on the edge; ellipse: centre and the end of the long axis, plus squash 0.05-1, the short axis's share; radial: x1, y1 the centre), vanish: [[x, y], ...] 1-3 vanishing points for perspective}; symmetry as in drawing_draw_stroke. null removes one; leave it out to keep it.", false,
         objectSchema(projectId, "ruler" to buildJsonObject { put("type", listOf("object", "null").let { t -> JsonArray(t.map(::JsonPrimitive)) }); put("description", "The ruler, or null.") },
             "symmetry" to buildJsonObject { put("type", listOf("object", "null").let { t -> JsonArray(t.map(::JsonPrimitive)) }); put("description", "The symmetry, or null.") },
             required = listOf("projectId"))) { a ->
@@ -992,10 +1035,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val g = p.guides ?: DrawingGuides()
         val m = Limits.MAX_COORD
         val ruler = if (!a.given("ruler")) g.ruler else if (!a.has("ruler")) null else Args(a.obj("ruler")).let { r ->
-            val type = r.opt("type") { choice(it, listOf("straight", "circle", "perspective")) } ?: "straight"
+            val type = r.opt("type") { choice(it, listOf("straight", "circle", "ellipse", "radial", "perspective")) } ?: "straight"
             val vanish = if (type == "perspective") r.points("vanish").chunked(3).flatMap { it.take(2) }.also { if (it.size !in 2..6) fail("'vanish' takes 1 to 3 points.") } else emptyList()
-            fun c(k: String) = r.opt(k) { float(it, -m, m) } ?: if (type == "perspective") 0f else fail("The ruler needs $k.")
-            Ruler(type == "circle", c("x1"), c("y1"), c("x2"), c("y2"), vanish)
+            fun c(k: String) = r.opt(k) { float(it, -m, m) } ?: if (type == "perspective" || (type == "radial" && k.endsWith("2"))) 0f else fail("The ruler needs $k.")
+            val squash = if (type == "ellipse") r.opt("squash") { float(it, 0.05f, 1f) } ?: 0.5f else 1f
+            Ruler(type == "circle" || type == "ellipse", c("x1"), c("y1"), c("x2"), c("y2"), vanish, radial = type == "radial", squash = squash)
         }
         val sym = if (!a.given("symmetry")) g.symmetry else if (!a.has("symmetry")) null else a.symmetry(p)
         val n = DrawingGuides(ruler, sym).takeIf { it.ruler != null || it.symmetry != null }

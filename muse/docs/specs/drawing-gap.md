@@ -131,13 +131,13 @@ What Muse had before B10:
 
 | # | Item | Ibis | CSP | Muse after B10 |
 |---|---|---|---|---|
-| B10.1 | Blend modes | 27 | 28 | 4 → 17: + darken, lighten, colour dodge/burn, add, soft/hard light, difference, exclusion, hue, saturation, colour, luminosity. Drawing and design layers. |
-| B10.2 | Layer effects (non-destructive) | filters + adjustment layers | correction layers + filters | Effect stack per drawing layer: blur, glow, sharpen, noise, pixelate, posterize, invert, chromatic aberration, motion blur, outline, drop shadow |
-| B10.3 | Brush engine | start/end opacity, angle | colour jitter, dual brush | + hue, saturation and brightness jitter per stamp; taper fades opacity as well as size; new presets that use them |
-| B10.4 | Liquify | Liquify pen | Liquify tool | Liquify brush: push, pinch, bloat, twirl |
-| B10.5 | Rulers | radial, ellipse, array | parallel, radial, concentric | + radial (focus), parallel and concentric rulers |
-| B10.6 | Focus / speed lines | Radial Line, Speed Line filters | Focus lines, Speed lines tools | A tool that draws them as editable strokes (centre, count, length, jitter) |
-| B10.7 | Professional output | PSD export, print sizes | PSD export, resolution (dpi) | Layered PSD export (each layer with its name, opacity, blend and visibility), dpi saved in PNG/JPEG, print presets (A4/A3/poster at 300 dpi) |
+| B10.1 | Blend modes | 27 | 28 | ✅ 4 → 17: + darken, lighten, colour dodge/burn, add, soft/hard light, difference, exclusion, hue, saturation, colour, luminosity. Drawing and design layers. |
+| B10.2 | Layer effects (non-destructive) | filters + adjustment layers | correction layers + filters | ✅ Effect stack per drawing layer: blur, glow, sharpen, noise, pixelate, posterize, invert, chromatic aberration, motion blur, outline, drop shadow |
+| B10.3 | Brush engine | start/end opacity, angle | colour jitter, dual brush | ✅ + hue, saturation and brightness jitter per stamp; taper fades opacity as well as size; new presets that use them |
+| B10.4 | Liquify | Liquify pen | Liquify tool | ✅ Liquify brushes: push, pinch, bloat, twirl (9 presets in a Liquify category) |
+| B10.5 | Rulers | radial, ellipse, array | parallel, radial, concentric | ✅ + radial (focus) and ellipse rulers (the short-axis handle sets the squash); straight already works as parallel and circle as concentric |
+| B10.6 | Focus / speed lines | Radial Line, Speed Line filters | Focus lines, Speed lines tools | ✅ `drawing_action_lines`: focus or speed lines as tapered strokes (centre from a focus ruler, count, clear space, scatter, width, seed) |
+| B10.7 | Professional output | PSD export, print sizes | PSD export, resolution (dpi) | ✅ `projects_export format=psd` (each layer with its name, opacity, blend and visibility, plus the flattened picture, checked with psd-tools); `dpi` written into PNG/JPEG/PSD, 300 by default on the print presets (A5/A4/A3/Letter/business card, already there) |
 
 ⏭ Left out, with reasons:
 - 3D figures (CSP's whole 3D stack).
@@ -146,3 +146,4 @@ What Muse had before B10:
 - AI colourise and background removal.
 - Photoshop .abr and .grd import (proprietary formats).
 - The long tail of style filters (bevel, emboss, stained glass, QR code...).
+- PSD import, and PSD folders / masks / live effects (they come out flattened into each layer); CMYK.

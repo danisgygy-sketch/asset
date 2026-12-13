@@ -95,7 +95,7 @@ class ScreenGalleryTest {
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Brush").performClick() // the active brush: opens its options
         rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
-        rule.onNodeWithText("Straight").performClick()
+        rule.onNodeWithText("Straight (parallel lines)").performClick()
         shot("18-drawing-brush-ruler")
         f.call("drawing_set_guides", "projectId" to drawing, "ruler" to kotlinx.serialization.json.JsonNull) // rulers stay with the drawing now: clear it for the next shots
         show { DrawingScreen(drawing, back = {}) }

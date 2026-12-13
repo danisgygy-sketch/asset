@@ -5,8 +5,11 @@ val BRUSHES = listOf("round", "pencil", "marker", "airbrush")
 /** Stroke kinds that are not painted along their points (see [Stroke.brush]). */
 val AREA_BRUSHES = setOf("fill", "gradient", "radial", "lasso", "selection")
 
-/** Brushes that move paint already on the layer instead of adding a line: see [smudge]. */
-val PIXEL_BRUSHES = listOf("smudge", "mixer")
+/** Liquify: push drags the picture along the stroke, pinch pulls it in, bloat swells it, twirl turns it. See [liquify]. */
+val LIQUIFY = listOf("liquify_push", "liquify_pinch", "liquify_bloat", "liquify_twirl")
+
+/** Brushes that move paint already on the layer instead of adding a line: see [smudge] and [liquify]. */
+val PIXEL_BRUSHES = listOf("smudge", "mixer") + LIQUIFY
 
 /**
  * Steadies a hand-drawn line: each point's x and y become the average of up to [window] neighbours on each side.
@@ -24,14 +27,27 @@ fun smooth(points: List<Float>, stride: Int, window: Int): List<Float> {
 }
 
 /**
- * A ruler the stroke snaps to: a straight edge through (x1,y1)-(x2,y2), a circle centred on (x1,y1) passing (x2,y2), or,
- * with [vanish] set (1 to 3 vanishing points, x, y pairs), a perspective grid (see [snapPerspective]).
+ * A ruler the stroke snaps to, wherever the stroke starts:
+ * - straight: lines parallel to (x1,y1)-(x2,y2);
+ * - [circle]: circles round (x1,y1); with [squash] < 1 ellipses, (x2,y2) the end of the long axis and [squash] the short
+ *   one's share of it;
+ * - [radial]: lines through (x1,y1), as focus lines;
+ * - with [vanish] set (1 to 3 vanishing points, x, y pairs), a perspective grid (see [snapPerspective]).
  */
 @kotlinx.serialization.Serializable
-data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val vanish: List<Float> = emptyList()) {
+data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val vanish: List<Float> = emptyList(),
+                 val radial: Boolean = false, val squash: Float = 1f) {
     val perspective get() = vanish.isNotEmpty()
-    /** The points a finger can drag: the vanishing points, or the two ends / centre and edge. */
-    val handles get() = if (perspective) vanish.chunked(2).map { it[0] to it[1] } else listOf(x1 to y1, x2 to y2)
+    val ellipse get() = circle && squash < 1f
+    /** The points a finger can drag: the vanishing points; the centre of a radial ruler; the two ends / centre and edge, plus an ellipse's short axis. */
+    val handles get() = when {
+        perspective -> vanish.chunked(2).map { it[0] to it[1] }
+        radial -> listOf(x1 to y1)
+        ellipse -> listOf(x1 to y1, x2 to y2, minorEnd())
+        else -> listOf(x1 to y1, x2 to y2)
+    }
+    /** The end of an ellipse's short axis, a quarter turn from (x2,y2). */
+    fun minorEnd() = (x1 - (y2 - y1) * squash) to (y1 + (x2 - x1) * squash)
 }
 
 /**
@@ -74,7 +90,28 @@ fun snap(points: List<Float>, stride: Int, r: Ruler): List<Float> {
     if (r.perspective) return snapPerspective(points, stride, r.vanish)
     val (sx, sy) = points[0] to points[1]
     val out = points.toMutableList()
-    if (r.circle) {
+    if (r.radial) {
+        // the line from the centre through where the stroke began
+        val (dx, dy) = sx - r.x1 to sy - r.y1
+        val len = kotlin.math.hypot(dx, dy).takeIf { it > 0f } ?: return points
+        val (nx, ny) = dx / len to dy / len
+        for (i in points.indices step stride) {
+            val t = (points[i] - r.x1) * nx + (points[i + 1] - r.y1) * ny
+            out[i] = r.x1 + t * nx; out[i + 1] = r.y1 + t * ny
+        }
+    } else if (r.ellipse) {
+        // in the ellipse's own axes, stretched to a circle: snap there, then squash back
+        val major = kotlin.math.hypot(r.x2 - r.x1, r.y2 - r.y1).takeIf { it > 0f } ?: return points
+        val (ux, uy) = (r.x2 - r.x1) / major to (r.y2 - r.y1) / major
+        fun local(x: Float, y: Float) = ((x - r.x1) * ux + (y - r.y1) * uy) to ((-(x - r.x1) * uy + (y - r.y1) * ux) / r.squash)
+        val rad = local(sx, sy).let { (u, v) -> kotlin.math.hypot(u, v) }
+        for (i in points.indices step stride) {
+            val (u, v) = local(points[i], points[i + 1])
+            val d = kotlin.math.hypot(u, v).takeIf { it > 0f } ?: 1f
+            val (su, sv) = u / d * rad to v / d * rad * r.squash
+            out[i] = r.x1 + su * ux - sv * uy; out[i + 1] = r.y1 + su * uy + sv * ux
+        }
+    } else if (r.circle) {
         val rad = kotlin.math.hypot(sx - r.x1, sy - r.y1)
         for (i in points.indices step stride) {
             val (dx, dy) = points[i] - r.x1 to points[i + 1] - r.y1
@@ -278,3 +315,36 @@ fun DrawingProject.upTo(count: Int): DrawingProject {
 
 /** Length of a drawing's time-lapse: 1/15 s per stroke, 3 to 30 seconds, plus a 2 s hold on the finished picture. */
 fun timelapseMs(p: DrawingProject): Long = (p.layers.sumOf { it.strokes.size } * 1000L / 15).coerceIn(3000, 30000) + 2000
+
+val ACTION_LINES = listOf("focus", "speed")
+
+/**
+ * Manga action lines as stroke points (x, y, pressure per point), full pressure at the outer end so a round brush tapers
+ * them inward. focus: [count] spokes from beyond the corners toward (cx, cy), stopping [inner] (0-1) of the way short;
+ * speed: parallel streaks along [angle] degrees from one edge, [inner] the share of the canvas left clear. [jitter] (0-1)
+ * scatters spacing and length; the same [seed] gives the same lines.
+ */
+fun actionLines(w: Int, h: Int, kind: String, cx: Float, cy: Float, angle: Float, count: Int, inner: Float, jitter: Float, seed: Int): List<List<Float>> {
+    val rnd = kotlin.random.Random(seed)
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float) = (0..8).flatMap { k -> val t = k / 8f; listOf(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 1f - t) }
+    return if (kind == "focus") {
+        val reach = listOf(0f to 0f, w.toFloat() to 0f, 0f to h.toFloat(), w.toFloat() to h.toFloat()).maxOf { (x, y) -> kotlin.math.hypot(x - cx, y - cy) } + 4f
+        List(count) { i ->
+            val a = (i + (rnd.nextFloat() - 0.5f) * jitter) * 2 * Math.PI.toFloat() / count
+            val end = (reach * inner * (1 + (rnd.nextFloat() - 0.5f) * jitter)).coerceIn(0f, reach * 0.98f)
+            val (dx, dy) = kotlin.math.cos(a) to kotlin.math.sin(a)
+            line(cx + dx * reach, cy + dy * reach, cx + dx * end, cy + dy * end)
+        }
+    } else {
+        val rad = Math.toRadians(angle.toDouble())
+        val (dx, dy) = kotlin.math.cos(rad).toFloat() to kotlin.math.sin(rad).toFloat()
+        val span = kotlin.math.hypot(w.toFloat(), h.toFloat())
+        val (mx, my) = w / 2f to h / 2f
+        List(count) { i ->
+            val o = ((i + 0.5f + (rnd.nextFloat() - 0.5f) * jitter) / count - 0.5f) * span // across the streaks
+            val len = span * (1 - inner) * (1 - jitter * 0.6f * rnd.nextFloat())
+            val (sx, sy) = mx - dx * span / 2 - dy * o to my - dy * span / 2 + dx * o
+            line(sx, sy, sx + dx * len, sy + dy * len)
+        }
+    }
+}

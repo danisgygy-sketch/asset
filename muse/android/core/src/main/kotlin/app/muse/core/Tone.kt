@@ -152,3 +152,65 @@ fun smudge(px: IntArray, w: Int, h: Int, pts: List<Float>, radius: Float, streng
         if (dist >= step) { lx += (x - lx) * (t - step) / dist; ly += (y - ly) * (t - step) / dist }
     }
 }
+
+/**
+ * Liquify [mode] (from [LIQUIFY]) on straight-alpha ARGB pixels in place, along [pts] (x, y, pressure; pixel
+ * coordinates) with a brush of [radius]: each dab resamples the pixels under it from where the warp says they came
+ * from, strongest in the middle and fading to nothing at the edge, by [strength] times pressure.
+ */
+fun liquify(px: IntArray, w: Int, h: Int, pts: List<Float>, radius: Float, strength: Float, mode: String) {
+    val n = pts.size / 3
+    if (n == 0) return
+    val r = radius.roundToInt().coerceIn(2, 300)
+    val step = maxOf(1f, r / 4f)
+    val src = IntArray((2 * r + 1) * (2 * r + 1))
+    fun sample(x: Float, y: Float, out: FloatArray) { // bilinear, premultiplied a, r, g, b
+        val x0 = kotlin.math.floor(x).toInt(); val y0 = kotlin.math.floor(y).toInt()
+        val fx = x - x0; val fy = y - y0
+        out.fill(0f)
+        for (k in 0..3) {
+            val (sx, sy) = (x0 + (k and 1)).coerceIn(0, w - 1) to (y0 + (k shr 1)).coerceIn(0, h - 1)
+            val wgt = (if (k and 1 == 1) fx else 1 - fx) * (if (k shr 1 == 1) fy else 1 - fy)
+            val c = px[sy * w + sx]; val a = (c ushr 24) / 255f * wgt
+            out[0] += a; out[1] += ((c shr 16) and 255) * a; out[2] += ((c shr 8) and 255) * a; out[3] += (c and 255) * a
+        }
+    }
+    val tmp = FloatArray(4)
+    fun dab(cx: Float, cy: Float, mx: Float, my: Float, pressure: Float) {
+        val k = (strength * pressure).coerceIn(0f, 1f)
+        val (ix, iy) = cx.roundToInt() to cy.roundToInt()
+        var j = 0
+        for (dy in -r..r) for (dx in -r..r) {
+            val (x, y) = ix + dx to iy + dy
+            val d2 = (dx * dx + dy * dy).toFloat() / (r * r)
+            if (d2 >= 1f || x !in 0 until w || y !in 0 until h) { src[j++] = if (x in 0 until w && y in 0 until h) px[y * w + x] else 0; continue }
+            val f = (1 - d2) * (1 - d2) * k
+            val (ox, oy) = x - cx to y - cy
+            // where this pixel's paint comes from
+            val (sx, sy) = when (mode) {
+                "liquify_push" -> x - mx * f to y - my * f
+                "liquify_pinch" -> cx + ox * (1 + 0.25f * f) to cy + oy * (1 + 0.25f * f)
+                "liquify_bloat" -> cx + ox * (1 - 0.25f * f) to cy + oy * (1 - 0.25f * f)
+                else -> { val t = -0.35f * f; val (c, s) = kotlin.math.cos(t) to kotlin.math.sin(t); cx + ox * c - oy * s to cy + ox * s + oy * c }
+            }
+            sample(sx, sy, tmp)
+            val a = tmp[0]
+            src[j++] = if (a <= 0.002f) 0 else ((a * 255).roundToInt().coerceIn(0, 255) shl 24) or
+                ((tmp[1] / a).roundToInt().coerceIn(0, 255) shl 16) or ((tmp[2] / a).roundToInt().coerceIn(0, 255) shl 8) or (tmp[3] / a).roundToInt().coerceIn(0, 255)
+        }
+        // written after reading, so a dab never samples its own output
+        j = 0
+        for (dy in -r..r) for (dx in -r..r) { val (x, y) = ix + dx to iy + dy; if (x in 0 until w && y in 0 until h) px[y * w + x] = src[j]; j++ }
+    }
+    var (lx, ly) = pts[0] to pts[1]
+    if (n == 1 || mode != "liquify_push") dab(lx, ly, 0f, 0f, pts[2])
+    for (i in 1 until n) {
+        val (x, y, p) = Triple(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2])
+        val dist = kotlin.math.hypot(x - lx, y - ly)
+        if (dist < step) continue
+        val steps = (dist / step).toInt()
+        val (ux, uy) = (x - lx) / steps to (y - ly) / steps
+        repeat(steps) { dab(lx + ux * (it + 1), ly + uy * (it + 1), ux, uy, p) }
+        lx = x; ly = y
+    }
+}
