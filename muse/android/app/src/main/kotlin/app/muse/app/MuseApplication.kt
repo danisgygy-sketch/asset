@@ -178,8 +178,11 @@ class AgentController(private val context: Context, muse: Muse) {
     /** Fetches (or updates) the bridge into Termux's home; no secret in it. */
     val fetchCommand get() = "curl -fsS http://127.0.0.1:${server.port}/$BRIDGE -o ~/$BRIDGE"
 
-    /** Everything Termux needs in one paste: Node, the bridge, and the pairing token. */
-    val setupCommand get() = "pkg install -y nodejs && $fetchCommand && node ~/$BRIDGE pair $token$portArg"
+    /**
+     * Everything Termux needs in one paste: Node (only when missing, so it also runs in proot Debian, which has Node but
+     * no pkg), the bridge, and the pairing token.
+     */
+    val setupCommand get() = "(command -v node >/dev/null || pkg install -y nodejs) && $fetchCommand && node ~/$BRIDGE pair $token$portArg"
 
     val pairCommand get() = "node ~/$BRIDGE pair $token$portArg"
 

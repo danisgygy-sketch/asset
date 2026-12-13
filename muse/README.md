@@ -21,6 +21,8 @@ screen tests pass. Only a device can show real video decode and MP4 export, touc
 
 ## Try it on a phone
 
+Panduan lengkap berbahasa Indonesia (Termux dan proot Debian): [PANDUAN-HP.md](PANDUAN-HP.md).
+
 1. Install the APK (release build: see [docs/release.md](docs/release.md)). Allow installs from your file manager.
 2. Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid, and Claude Code in it:
    `pkg install nodejs && npm install -g @anthropic-ai/claude-code`.

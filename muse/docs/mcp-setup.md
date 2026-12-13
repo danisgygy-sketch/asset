@@ -14,7 +14,7 @@ Claude Code (Termux) ──stdio MCP──▶ node ~/muse-bridge.mjs ──TCP 1
 2. **Muse → AI agent → Allow AI agent.** Muse shows a notification while it listens.
 3. **Copy setup command** and paste it in Termux. It runs:
    ```sh
-   pkg install -y nodejs \
+   (command -v node >/dev/null || pkg install -y nodejs) \
      && curl -fsS http://127.0.0.1:47615/muse-bridge.mjs -o ~/muse-bridge.mjs \
      && node ~/muse-bridge.mjs pair <token>
    ```
