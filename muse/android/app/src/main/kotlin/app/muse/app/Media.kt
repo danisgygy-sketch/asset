@@ -36,6 +36,7 @@ import java.io.File
 import java.util.UUID
 
 const val MAX_IMAGE_IMPORT = 30L * 1024 * 1024
+const val MAX_FONT_IMPORT = 20L * 1024 * 1024
 const val MAX_MEDIA_IMPORT = 1024L * 1024 * 1024
 
 /**
@@ -44,13 +45,20 @@ const val MAX_MEDIA_IMPORT = 1024L * 1024 * 1024
  */
 fun importAsset(context: Context, uri: Uri): Asset {
     val cr = context.contentResolver
-    val mime = cr.getType(uri) ?: error("Muse could not tell what kind of file that is.")
+    val display = runCatching { cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()
+    // fonts often arrive as application/octet-stream, so they are told by their first bytes
+    val fontMime = cr.openInputStream(uri)?.use { s -> ByteArray(4).let { h -> if (s.read(h) == 4) fontMime(h) else null } }
+    val mime = fontMime ?: cr.getType(uri) ?: error("Muse could not tell what kind of file that is.")
     val type = mime.substringBefore('/')
-    val name = uri.lastPathSegment?.substringAfterLast('/')?.take(60) ?: type.replaceFirstChar { it.uppercase() }
+    val name = (display ?: uri.lastPathSegment?.substringAfterLast('/'))?.take(60) ?: type.replaceFirstChar { it.uppercase() }
     val length = cr.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1
     val app = context.museApp
     val id = UUID.randomUUID().toString().replace("-", "").take(12)
     return when (type) {
+        "font" -> {
+            if (length > MAX_FONT_IMPORT) error("That font is larger than 20 MB.")
+            app.muse.assets.add(id, name.substringBeforeLast('.'), mime, 0, 0, null, System.currentTimeMillis(), null) { out -> cr.openInputStream(uri)!!.use { it.copyTo(out) } }
+        }
         "image" -> {
             if (length > MAX_IMAGE_IMPORT) error("That image is larger than 30 MB.")
             val bytes = cr.openInputStream(uri)!!.use { it.readBytes() }
@@ -76,7 +84,7 @@ fun importAsset(context: Context, uri: Uri): Asset {
                 cr.openInputStream(uri)!!.use { it.copyTo(out) }
             }
         }
-        else -> error("Muse can import images, videos and audio, not $mime.")
+        else -> error("Muse can import images, videos, audio and fonts (.ttf, .otf), not $mime.")
     }
 }
 

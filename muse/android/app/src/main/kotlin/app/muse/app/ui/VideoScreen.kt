@@ -175,6 +175,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 AssetKind.IMAGE -> ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId, "startMs" to playhead,
                     "endMs" to minOf(duration, playhead + 3000).coerceAtLeast(playhead + Limits.MIN_CLIP_MS))?.let { selected = Track.OVERLAY to it.str("layerId") }
                 AssetKind.AUDIO -> ctx.run("studio_add_audio_track", "projectId" to id, "assetId" to assetId)?.let { selected = Track.AUDIO to it.str("clipId") }
+                AssetKind.FONT -> {}
             }
         }
     }

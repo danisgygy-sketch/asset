@@ -79,6 +79,38 @@ data class Stroke(
     val brush: String = "round",
     /** When it was painted (ms), for the time-lapse; 0 for strokes from before it was recorded. */
     val at: Long = 0,
+    /** A customised brush: when set, the stroke is drawn as stamps of this tip instead of [brush]'s line. */
+    val spec: BrushSpec? = null,
+)
+
+/**
+ * How a custom brush lays down paint: stamps of [tip] every [spacing] × size along the stroke. Tips are round, soft,
+ * square, or a stamp material ("builtin:star" or an image asset id); [texture] is a texture material masking the paint.
+ */
+@Serializable
+data class BrushSpec(
+    val tip: String = "round",
+    /** Gap between stamps as a fraction of the brush size (0.02 = smooth line, 1+ = dotted). */
+    val spacing: Float = 0.1f,
+    /** Tip angle in degrees; with [followStroke] it is added to the stroke's direction. */
+    val angle: Float = 0f,
+    val followStroke: Boolean = false,
+    /** Tip height as a fraction of its width: 1 round, 0.2 a flat chisel. */
+    val roundness: Float = 1f,
+    /** How much of the stroke's length thins in at the start / out at the end (0..1). */
+    val taperStart: Float = 0f,
+    val taperEnd: Float = 0f,
+    /** How strongly pen pressure changes size and opacity (0 = not at all, 1 = fully). */
+    val pressureSize: Float = 1f,
+    val pressureOpacity: Float = 0f,
+    /** Paint per stamp (0..1): low flow builds up softly, like an airbrush. */
+    val flow: Float = 1f,
+    /** Random offset as a fraction of the size, and random size / angle changes per stamp. */
+    val scatter: Float = 0f,
+    val sizeJitter: Float = 0f,
+    val angleJitter: Float = 0f,
+    val texture: String? = null,
+    val textureScale: Float = 1f,
 )
 
 // ---------------------------------------------------------------- Creative Studio (design)
@@ -111,6 +143,8 @@ sealed interface DesignLayer {
     val rotation: Float
     /** normal, multiply, screen or overlay: how the layer mixes with what is under it (design projects). */
     val blend: String
+    /** Layers with the same group id are selected, moved and resized together; null = not grouped. */
+    val group: String?
 }
 
 @Serializable
@@ -137,6 +171,21 @@ data class TextLayer(
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
     override val blend: String = "normal",
+    override val group: String? = null,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    /** Show the text in capitals (the text itself is kept as typed). */
+    val caps: Boolean = false,
+    /** Extra space between letters, in ems (0.1 = a tenth of the font size). */
+    val letterSpacing: Float = 0f,
+    /** An outline around each letter, [outlineWidth] px wide; 0 = none. */
+    val outlineColor: String = "#FF000000",
+    val outlineWidth: Float = 0f,
+    /** A box behind the text, padded by a quarter of the font size, with rounded corners; null = none. */
+    val background: String? = null,
+    val backgroundRadius: Float = 0f,
+    /** An imported font (asset id); when set it replaces [font]. */
+    val fontAsset: String? = null,
 ) : DesignLayer
 
 @Serializable
@@ -161,6 +210,7 @@ data class ShapeLayer(
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
     override val blend: String = "normal",
+    override val group: String? = null,
 ) : DesignLayer
 
 @Serializable
@@ -181,6 +231,7 @@ data class ImageLayer(
     override val blend: String = "normal",
     /** Color adjustment, null = none. */
     val adjust: Adjust? = null,
+    override val group: String? = null,
 ) : DesignLayer
 
 // ---------------------------------------------------------------- Creative Studio (video)
@@ -273,10 +324,11 @@ fun DesignLayer.withCommon(
     visible: Boolean = this.visible,
     opacity: Float = this.opacity,
     id: String = this.id,
+    group: String? = this.group,
 ): DesignLayer = when (this) {
-    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
-    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
-    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity)
+    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
+    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
+    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
 }
 
 val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design"; is VideoProject -> "video" }

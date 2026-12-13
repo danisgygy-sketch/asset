@@ -32,6 +32,10 @@ import kotlin.math.sin
 import kotlin.math.roundToInt
 
 /** Draws projects with android.graphics. The same code renders the screen, previews for agents and exports. */
+/** System families behind the built-in fonts that are not one of Typeface's constants. */
+val BUILTIN_FAMILIES = mapOf("condensed" to "sans-serif-condensed", "light" to "sans-serif-light", "medium" to "sans-serif-medium",
+    "black" to "sans-serif-black", "cursive" to "cursive", "casual" to "casual", "smallcaps" to "sans-serif-smallcaps")
+
 class Renderer(private val assets: AssetStore) {
 
     private val images = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
@@ -173,7 +177,9 @@ class Renderer(private val assets: AssetStore) {
             if (st.brush != "fill") return@forEach drawStroke(bc, st)
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             val argb = colorToArgb(st.color).let { (((it ushr 24) * st.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
+            val before = st.spec?.texture?.let { px.copyOf() }
             floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb)
+            if (before != null) material(st.spec!!.texture!!, false)?.let { m -> patterned(px, before, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
         if (l.blur > 0f) {
@@ -204,11 +210,100 @@ class Renderer(private val assets: AssetStore) {
         }
     }
 
+    // ------------------------------------------------ custom brushes
+
+    private val masks = HashMap<String, Bitmap?>()
+
+    /**
+     * A material as a white mask whose alpha is the paint: built in, or an image asset. As a [stamp] an image with
+     * transparency keeps its alpha and an opaque one inks its dark parts; as a texture or pattern light parts take paint.
+     */
+    internal fun material(id: String, stamp: Boolean): Bitmap? = synchronized(masks) {
+        masks.getOrPut("$id|$stamp") {
+            builtinMask(id) ?: image(id)?.let { src ->
+                val w = minOf(src.width, 512); val h = maxOf(1, src.height * w / src.width)
+                val b = Bitmap.createScaledBitmap(src, w, h, true)
+                val px = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
+                val clear = stamp && px.any { (it ushr 24) < 250 }
+                for (i in px.indices) {
+                    val c = px[i]
+                    val lum = (((c shr 16) and 255) * 299 + ((c shr 8) and 255) * 587 + (c and 255) * 114) / 1000
+                    val a = when { clear -> c ushr 24; stamp -> 255 - lum; else -> lum * (c ushr 24) / 255 }
+                    px[i] = (a shl 24) or 0xFFFFFF
+                }
+                Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+            }
+        }
+    }
+
+    /** A stroke as stamps of its tip along the points: spacing, taper, pressure, jitter and texture from [b]. */
+    private fun drawStamped(c: Canvas, s: Stroke, b: BrushSpec) {
+        val tip = when (b.tip) { "round", "soft", "square" -> builtinMask("tip:${b.tip}"); else -> material(b.tip, true) } ?: builtinMask("tip:round")!!
+        val pts = s.points
+        val n = pts.size / 3
+        val seg = FloatArray(n).also { for (i in 1 until n) it[i] = it[i - 1] + hypot(pts[i * 3] - pts[i * 3 - 3], pts[i * 3 + 1] - pts[i * 3 - 2]) }
+        val length = seg[n - 1]
+        val reach = s.size * (1 + b.scatter + b.sizeJitter)
+        var (l, t, r, bt) = listOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (i in 0 until n) { l = minOf(l, pts[i * 3]); t = minOf(t, pts[i * 3 + 1]); r = maxOf(r, pts[i * 3]); bt = maxOf(bt, pts[i * 3 + 1]) }
+        val bounds = RectF(l - reach, t - reach, r + reach, bt + reach)
+        val argb = colorToArgb(s.color)
+        val save = c.saveLayer(bounds, Paint().apply {
+            alpha = ((if (s.erase) 255 else argb ushr 24) * s.opacity).roundToInt().coerceIn(0, 255)
+            if (s.erase) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        })
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(argb or (0xFF shl 24), PorterDuff.Mode.SRC_IN)
+        }
+        val rnd = kotlin.random.Random(s.id.hashCode())
+        val dst = RectF()
+        // never more than 20 000 stamps a stroke: very long, tightly spaced strokes space out a little
+        val minStep = maxOf(0.5f, length / 20_000f)
+        var d = 0f
+        var i = 1
+        while (true) {
+            while (i < n - 1 && seg[i] < d) i++
+            val k = if (n == 1) 0 else i
+            val span = if (n == 1) 0f else seg[k] - seg[k - 1]
+            val f = if (span > 0f) ((d - seg[k - 1]) / span).coerceIn(0f, 1f) else 1f
+            val (x0, y0, p0) = if (n == 1) Triple(pts[0], pts[1], pts[2]) else Triple(pts[k * 3 - 3], pts[k * 3 - 2], pts[k * 3 - 1])
+            val x = x0 + (pts[k * 3] - x0) * f
+            val y = y0 + (pts[k * 3 + 1] - y0) * f
+            val pressure = p0 + (pts[k * 3 + 2] - p0) * f
+            val at = if (length > 0f) d / length else 0.5f
+            var taper = 1f
+            if (b.taperStart > 0f) taper = minOf(taper, at / b.taperStart)
+            if (b.taperEnd > 0f) taper = minOf(taper, (1 - at) / b.taperEnd)
+            val size = s.size * (1 - b.pressureSize * (1 - pressure)) * taper.coerceIn(0.05f, 1f) * (1 - b.sizeJitter * rnd.nextFloat())
+            val scatterAngle = rnd.nextFloat() * 2 * Math.PI.toFloat()
+            val spread = b.scatter * s.size * rnd.nextFloat()
+            val dir = if (b.followStroke && n > 1) Math.toDegrees(kotlin.math.atan2((pts[k * 3 + 1] - y0).toDouble(), (pts[k * 3] - x0).toDouble())).toFloat() else 0f
+            paint.alpha = (255 * b.flow * (1 - b.pressureOpacity * (1 - pressure))).roundToInt().coerceIn(0, 255)
+            val half = maxOf(0.25f, size / 2)
+            c.save()
+            c.translate(x + cos(scatterAngle) * spread, y + sin(scatterAngle) * spread)
+            c.rotate(b.angle + dir + (rnd.nextFloat() - 0.5f) * 2 * b.angleJitter)
+            c.scale(1f, b.roundness)
+            dst.set(-half, -half, half, half)
+            c.drawBitmap(tip, null, dst, paint)
+            c.restore()
+            if (n == 1 || d >= length) break
+            d = minOf(length, d + maxOf(minStep, b.spacing * maxOf(size, s.size * 0.05f)))
+        }
+        b.texture?.let { material(it, false) }?.let { tex ->
+            val sh = android.graphics.BitmapShader(tex, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(MASK_SIZE * b.textureScale / tex.width, MASK_SIZE * b.textureScale / tex.width) })
+            c.drawRect(bounds, Paint().apply { shader = sh; xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        }
+        c.restoreToCount(save)
+    }
+
     /** One stroke onto [c]; fills need the layer's pixels and are painted by [drawLayerContent]. */
     internal fun drawStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
         if (n == 0 || s.brush == "fill") return
+        if (s.spec != null && s.brush != "gradient" && s.brush != "radial") return drawStamped(c, s, s.spec!!)
         if (s.brush == "gradient" || s.brush == "radial") {
             val from = colorToArgb(s.color).let { (((it ushr 24) * s.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
             val to = from and 0xFFFFFF
@@ -271,7 +366,23 @@ class Renderer(private val assets: AssetStore) {
             }
             is TextLayer -> {
                 c.translate(l.x, l.y)
-                textLayout(l).draw(c)
+                val layout = textLayout(l)
+                l.background?.let { bg ->
+                    val pad = l.fontSize * 0.25f
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorToArgb(bg) }
+                    for (i in 0 until layout.lineCount) if (layout.getLineEnd(i) > layout.getLineStart(i) && layout.getLineMax(i) > 0f) {
+                        c.drawRoundRect(layout.getLineLeft(i) - pad, layout.getLineTop(i) - pad / 3, layout.getLineRight(i) + pad, layout.getLineBottom(i) + pad / 3, l.backgroundRadius, l.backgroundRadius, p)
+                    }
+                }
+                if (l.outlineWidth > 0) {
+                    // the outline is a wide stroke under the letters, so it reads as outside them
+                    val paint = layout.paint
+                    val fill = paint.color
+                    paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = l.outlineWidth * 2; paint.color = colorToArgb(l.outlineColor)
+                    layout.draw(c)
+                    paint.style = Paint.Style.FILL; paint.color = fill; paint.clearShadowLayer()
+                }
+                layout.draw(c)
             }
             is ImageLayer -> image(l.assetId)?.let { bmp ->
                 val src = l.crop?.let { (cl, ct, cr, cb) -> Rect((bmp.width * cl).roundToInt(), (bmp.height * ct).roundToInt(), (bmp.width * (1 - cr)).roundToInt(), (bmp.height * (1 - cb)).roundToInt()) }
@@ -286,12 +397,28 @@ class Renderer(private val assets: AssetStore) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = l.fontSize
             color = colorToArgb(l.color)
-            val family = when (l.font) { "serif" -> Typeface.SERIF; "mono" -> Typeface.MONOSPACE; "condensed" -> Typeface.create("sans-serif-condensed", Typeface.NORMAL); else -> Typeface.SANS_SERIF }
-            typeface = Typeface.create(family, if (l.bold) Typeface.BOLD else Typeface.NORMAL)
+            val style = (if (l.bold) Typeface.BOLD else 0) or (if (l.italic) Typeface.ITALIC else 0)
+            // a missing style is synthesised (fake bold, slanted italic) by the text stack
+            typeface = Typeface.create(typeface(l.fontAsset, l.font), style)
+            letterSpacing = l.letterSpacing
+            isUnderlineText = l.underline
             if (l.shadow) setShadowLayer(l.fontSize * 0.08f, 0f, l.fontSize * 0.04f, 0x99000000.toInt())
         }
         val align = when (l.align) { "center" -> Layout.Alignment.ALIGN_CENTER; "end" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL }
-        return StaticLayout.Builder.obtain(l.text, 0, l.text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).setLineSpacing(0f, l.lineSpacing).build()
+        val text = if (l.caps) l.text.uppercase() else l.text
+        return StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, l.width.roundToInt())).setAlignment(align).setLineSpacing(0f, l.lineSpacing).build()
+    }
+
+    private val fonts = HashMap<String, Typeface?>()
+
+    /** The imported font [assetId] when it loads, else the built-in [font]. */
+    fun typeface(assetId: String?, font: String): Typeface = assetId?.let { id ->
+        synchronized(fonts) { fonts.getOrPut(id) { assets.get(id)?.let { runCatching { Typeface.createFromFile(assets.file(it)) }.getOrNull() } } }
+    } ?: when (font) {
+        "serif" -> Typeface.SERIF
+        "mono" -> Typeface.MONOSPACE
+        "sans" -> Typeface.SANS_SERIF
+        else -> Typeface.create(BUILTIN_FAMILIES[font] ?: "sans-serif", Typeface.NORMAL)
     }
 }
 
@@ -402,6 +529,68 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 private fun clipPaint(l: DrawingLayer) = Paint().apply { alpha = (l.opacity * 255).roundToInt(); xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
 
 private const val FILL_MAX = 2048
+
+/** Tile size of built-in masks, in document px at texture scale 1. */
+internal const val MASK_SIZE = 128f
+
+/** Where a fill changed [px] from [before], only as much of the fill as the [pattern] mask (tile [tile] px) lets through. */
+internal fun patterned(px: IntArray, before: IntArray, w: Int, pattern: Bitmap, tile: Float) {
+    val pw = pattern.width; val ph = pattern.height
+    val mask = IntArray(pw * ph).also { pattern.getPixels(it, 0, pw, 0, 0, pw, ph) }
+    val k = pw / maxOf(1f, tile)
+    for (i in px.indices) {
+        if (px[i] == before[i]) continue
+        val a = mask[((((i % w) * k).toInt() % pw) + (((i / w) * k).toInt() % ph) * pw)] ushr 24
+        val o = before[i]; val f = px[i]
+        px[i] = (0..3).fold(0) { acc, ch -> val sh = ch * 8; acc or ((((o shr sh) and 255) + (((f shr sh) and 255) - ((o shr sh) and 255)) * a / 255) shl sh) }
+    }
+}
+
+/** The masks the renderer draws itself: brush tips ("tip:round", "tip:soft", "tip:square") and the built-in materials. */
+internal fun builtinMask(id: String): Bitmap? {
+    val n = MASK_SIZE.toInt()
+    val bmp = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    val h = n / 2f
+    fun pixels(f: (Int, Int) -> Int) { val px = IntArray(n * n) { i -> (f(i % n, i / n).coerceIn(0, 255) shl 24) or 0xFFFFFF }; bmp.setPixels(px, 0, n, 0, 0, n, n) }
+    fun star(points: Int, inner: Float) = Path().apply {
+        for (i in 0 until points * 2) {
+            val a = Math.PI * i / points - Math.PI / 2
+            val r = if (i % 2 == 0) h * 0.98f else h * inner
+            if (i == 0) moveTo(h + (r * cos(a)).toFloat(), h + (r * sin(a)).toFloat()) else lineTo(h + (r * cos(a)).toFloat(), h + (r * sin(a)).toFloat())
+        }
+        close()
+    }
+    when (id) {
+        "tip:round" -> c.drawCircle(h, h, h - 1, p)
+        "tip:soft" -> c.drawCircle(h, h, h, p.apply { shader = RadialGradient(h, h, h, intArrayOf(-0x1, 0x80FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) })
+        "tip:square" -> c.drawRect(1f, 1f, n - 1f, n - 1f, p)
+        "builtin:star" -> c.drawPath(star(5, 0.42f), p)
+        "builtin:sparkle" -> c.drawPath(star(4, 0.18f), p)
+        "builtin:heart" -> c.drawPath(Path().apply {
+            moveTo(h, n * 0.9f)
+            cubicTo(n * -0.1f, n * 0.45f, n * 0.2f, n * 0.02f, h, n * 0.28f)
+            cubicTo(n * 0.8f, n * 0.02f, n * 1.1f, n * 0.45f, h, n * 0.9f)
+        }, p)
+        "builtin:leaf" -> c.drawPath(Path().apply { moveTo(h, 2f); quadTo(n * 1.05f, h, h, n - 2f); quadTo(n * -0.05f, h, h, 2f) }, p)
+        "builtin:grain" -> { val r = kotlin.random.Random(7); repeat(140) { val a = r.nextDouble() * 2 * Math.PI; val d = h * kotlin.math.sqrt(r.nextFloat()); p.alpha = 90 + r.nextInt(165); c.drawCircle(h + (d * cos(a)).toFloat(), h + (d * sin(a)).toFloat(), 2f + r.nextFloat() * 3, p) } }
+        "builtin:noise" -> { val r = kotlin.random.Random(1); pixels { _, _ -> 90 + r.nextInt(166) } }
+        "builtin:paper" -> {
+            val r = kotlin.random.Random(2)
+            val raw = IntArray(n * n) { r.nextInt(256) }
+            // a soft grain: each pixel the mean of its tileable 5×5 neighbourhood, stretched
+            pixels { x, y -> var sum = 0; for (dy in -2..2) for (dx in -2..2) sum += raw[((y + dy + n) % n) * n + (x + dx + n) % n]; 60 + (sum / 25 - 128) * 3 + 128 }
+        }
+        "builtin:canvas" -> pixels { x, y -> 150 + (52 * (sin(x * Math.PI / 4) * if ((y / 8) % 2 == 0) 1 else -1)).toInt() + (52 * sin(y * Math.PI / 4)).toInt() }
+        "builtin:dots" -> pixels { x, y -> val (dx, dy) = (x % 32 - 15.5f) to (y % 32 - 15.5f); ((10f - hypot(dx, dy)) * 255).toInt() }
+        "builtin:stripes" -> pixels { x, y -> if ((x + y) % 32 < 14) 255 else 0 }
+        "builtin:checker" -> pixels { x, y -> if ((x / 32 + y / 32) % 2 == 0) 255 else 0 }
+        "builtin:grid" -> pixels { x, y -> if (x % 32 < 3 || y % 32 < 3) 255 else 0 }
+        else -> return null
+    }
+    return bmp
+}
 
 private fun layerPaint(l: DrawingLayer) = Paint().apply { alpha = (l.opacity * 255).roundToInt(); if (l.blend != "normal") blend(l.blend) }
 

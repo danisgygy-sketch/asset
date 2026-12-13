@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import app.muse.app.ui.*
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -94,6 +95,25 @@ class ScreenGalleryTest {
         shot("09-studio-image")
         tap("Crop")
         shot("10-crop-sheet")
+
+        show { StudioScreen(poster, back = {}) }
+        rule.onNodeWithText("Select").performScrollTo().performClick()
+        tap("Group")
+        shot("22-studio-group")
+        val title = (app.muse.project(poster) as app.muse.core.DesignProject).layers.filterIsInstance<app.muse.core.TextLayer>().first()
+        show { FontSheet(title, onDismiss = {}) { _, _ -> } }
+        shot("25-font-sheet")
+        show { TextStyleSheet(title.copy(background = "#FF000000", outlineWidth = 4f), onDismiss = {}) { } }
+        shot("26-text-style-sheet")
+
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Brush").performClick()
+        rule.onNodeWithText("Edit brush").performScrollTo().performClick()
+        shot("23-brush-editor")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Brush").performClick()
+        rule.onNodeWithText("Library").performScrollTo().performClick()
+        shot("24-brush-library")
 
         show { StudioScreen(poster, back = {}) }
         dialogShot("11-add-text-dialog") { tap("Text") }

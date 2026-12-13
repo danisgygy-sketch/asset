@@ -61,6 +61,8 @@ import app.muse.core.mirrored
 import app.muse.core.DrawingProject
 import app.muse.core.Ruler
 import app.muse.core.Stroke as MuseStroke
+import app.muse.core.BrushSpec
+import app.muse.core.BrushPreset
 import app.muse.core.colorToArgb
 import app.muse.core.smooth
 import app.muse.core.snap
@@ -92,6 +94,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var opacity by remember { mutableFloatStateOf(1f) }
     var erase by remember { mutableStateOf(false) }
     var brush by remember { mutableStateOf("round") }
+    var spec by remember { mutableStateOf<BrushSpec?>(null) } // a custom brush (tip, taper, texture…), else null
+    var presetName by remember { mutableStateOf("Pen") }
+    var pattern by remember { mutableStateOf<String?>(null) } // fill bucket pattern material
+    var showBrushEditor by remember { mutableStateOf(false) }
+    var showBrushLibrary by remember { mutableStateOf(false) }
+    var libraryVersion by remember { mutableIntStateOf(0) }
+    fun usePreset(p: BrushPreset) { brush = p.brush; spec = p.spec; size = p.size; opacity = p.opacity; presetName = p.name }
     var steady by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(false) }
     var ruler by remember { mutableStateOf<Ruler?>(null) }
@@ -203,10 +212,18 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             FilterChip(!radial, { radial = false }, { Text("Linear") })
                             FilterChip(radial, { radial = true }, { Text("Radial") })
                         }
-                        panel == "brush" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("round" to "Round", "pencil" to "Pencil", "marker" to "Marker", "airbrush" to "Airbrush").forEach { (b, label) ->
-                                FilterChip(brush == b, { brush = b }, label = { Text(label) })
+                        special == "fill" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(pattern == null, { pattern = null }, { Text("Solid") })
+                            remember(libraryVersion) { app.muse.library.materials().filter { it.kind == "pattern" || it.kind == "texture" } }.forEach { m ->
+                                Box(Modifier.clip(RoundedCornerShape(10.dp)).then(if (pattern == m.id) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier).padding(3.dp)
+                                    .clickable { pattern = m.id }.semantics { contentDescription = "Pattern ${m.name}" }) { MaterialSwatch(m.id, false) }
                             }
+                        }
+                        panel == "brush" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AssistChip({ showBrushLibrary = true }, { Text("Library") }, leadingIcon = { Icon(MuseIcons.Swatches, null, Modifier.size(18.dp)) })
+                            AssistChip({ showBrushEditor = true }, { Text("Edit brush") }, leadingIcon = { Icon(MuseIcons.Sliders, null, Modifier.size(18.dp)) })
+                            val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().sortedBy { it.id !in l.favorites() } } }
+                            lib.forEach { p -> FilterChip(presetName == p.name && brush == p.brush && spec == p.spec, { usePreset(p) }, label = { Text(p.name) }) }
                             // steadies shaky lines by averaging neighbouring points
                             AssistChip({ steady = STEADY.next(steady) }, { Text(if (steady == 0) "Steady: off" else "Steady: $steady") })
                         }
@@ -261,7 +278,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         when (special) {
                             "lasso", "pick", "fill" -> emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
-                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush).let { s ->
+                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec).let { s ->
                                 if (mirror) listOf(s, s.copy(points = mirrored(s.points, project.width / 2f))) else listOf(s)
                             }
                         }
@@ -275,7 +292,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         "lasso" -> if (pts.size >= 9) selection = pts.chunked(3).flatMap { it.take(2) }
                         "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
                             "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear")
-                        "fill" -> ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity)
+                        "fill" -> ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *(pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()))
                         "pick" -> {
                             val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
                             color = "#%08X".format(px); special = null
@@ -283,7 +300,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
                             ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror)
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "mirror" to mirror, *specArgs(if (erase) null else spec))
                         }
                     }
                 }
@@ -302,6 +319,11 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     }
 
     if (showLayers) LayersSheet(project, layerId, { layerId = it }, onDismiss = { showLayers = false })
+    if (showBrushEditor) BrushEditorSheet(brush, spec, size, color, onDismiss = { showBrushEditor = false }, onChange = { spec = it; presetName = "Custom" }) { name ->
+        ctx.run("brushes_save_preset", "name" to name, "brush" to brush, "size" to size, "opacity" to opacity, *specArgs(spec ?: BrushSpec(spacing = 0.05f)))
+            ?.let { presetName = name; spec = spec ?: BrushSpec(spacing = 0.05f); libraryVersion++; ctx.toast("Saved “$name” to your brushes") }
+    }
+    if (showBrushLibrary) BrushLibrarySheet(onDismiss = { showBrushLibrary = false; libraryVersion++ }) { usePreset(it); showBrushLibrary = false; libraryVersion++ }
 }
 
 private val STEADY = listOf(0, 2, 4, 8)
@@ -608,7 +630,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
 
 /** A filter slider that commits once the finger lifts, so one drag is one undo step. */
 @Composable
-private fun FilterSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onDone: (Float) -> Unit) {
+internal fun FilterSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onDone: (Float) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$label $shown", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(148.dp))

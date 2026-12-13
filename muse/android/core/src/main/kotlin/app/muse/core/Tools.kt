@@ -3,6 +3,7 @@ package app.muse.core
 import kotlinx.serialization.json.*
 import java.util.Base64
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -94,6 +95,68 @@ private fun LayeredProject.layer(id: String) =
 private fun DrawingProject.withLayer(l: DrawingLayer) = copy(layers = layers.map { if (it.id == l.id) l else it })
 private fun LayeredProject.withLayer(l: DesignLayer) = withLayers(layers.map { if (it.id == l.id) l else it })
 
+/** Custom-brush arguments: any of them turns a stroke into a stamped brush (see [BrushSpec]). */
+private val specProps = arrayOf(
+    "tip" to sStr("Custom brush tip: round, soft, square, or a stamp material id (materials_list)."),
+    "spacing" to sNum("Gap between stamps as a fraction of size: 0.05 smooth, 1.5 dotted.", 0.01, 5),
+    "angle" to sNum("Tip angle in degrees.", -360, 360), "followStroke" to sBool("Turn the tip with the stroke's direction."),
+    "roundness" to sNum("Tip height / width: 1 round, 0.2 flat (calligraphy).", 0.05, 1),
+    "taperStart" to sNum("Share of the stroke that thins in at the start.", 0, 1), "taperEnd" to sNum("Share of the stroke that thins out at the end.", 0, 1),
+    "pressureSize" to sNum("How much pressure changes size, 0..1 (default 1).", 0, 1), "pressureOpacity" to sNum("How much pressure changes opacity, 0..1.", 0, 1),
+    "flow" to sNum("Paint per stamp, 0..1; low builds up softly.", 0.01, 1), "scatter" to sNum("Random offset per stamp, as a fraction of size.", 0, 5),
+    "sizeJitter" to sNum("Random size change per stamp, 0..1.", 0, 1), "angleJitter" to sNum("Random turn per stamp, degrees.", 0, 360),
+    "texture" to sStr("Texture or pattern material id masking the paint (materials_list)."), "textureScale" to sNum("Texture scale.", 0.1, 10),
+)
+private val SPEC_KEYS = specProps.map { it.first }
+
+/** The custom brush these arguments describe, on top of [base]; null when none is given and [base] is null. */
+private fun Muse.Ctx.spec(a: Args, base: BrushSpec?): BrushSpec? {
+    if (SPEC_KEYS.none { a.has(it) }) return base
+    val b = base ?: BrushSpec()
+    return BrushSpec(
+        tip = a.opt("tip") { str(it, 80) } ?: b.tip, spacing = a.opt("spacing") { float(it, 0.01f, 5f) } ?: b.spacing,
+        angle = a.opt("angle") { float(it, -360f, 360f) } ?: b.angle, followStroke = a.opt("followStroke") { bool(it) } ?: b.followStroke,
+        roundness = a.opt("roundness") { float(it, 0.05f, 1f) } ?: b.roundness,
+        taperStart = a.opt("taperStart") { float(it, 0f, 1f) } ?: b.taperStart, taperEnd = a.opt("taperEnd") { float(it, 0f, 1f) } ?: b.taperEnd,
+        pressureSize = a.opt("pressureSize") { float(it, 0f, 1f) } ?: b.pressureSize, pressureOpacity = a.opt("pressureOpacity") { float(it, 0f, 1f) } ?: b.pressureOpacity,
+        flow = a.opt("flow") { float(it, 0.01f, 1f) } ?: b.flow, scatter = a.opt("scatter") { float(it, 0f, 5f) } ?: b.scatter,
+        sizeJitter = a.opt("sizeJitter") { float(it, 0f, 1f) } ?: b.sizeJitter, angleJitter = a.opt("angleJitter") { float(it, 0f, 360f) } ?: b.angleJitter,
+        texture = a.opt("texture") { str(it, 80).ifEmpty { null } } ?: b.texture, textureScale = a.opt("textureScale") { float(it, 0.1f, 10f) } ?: b.textureScale,
+    ).also { muse.checkSpec(it) }
+}
+
+private fun presetJson(p: BrushPreset, fav: Set<String>) = buildJsonObject {
+    put("id", p.id); put("name", p.name); put("brush", p.brush); put("size", p.size); put("opacity", p.opacity)
+    put("builtin", p.builtin); put("favorite", p.id in fav)
+    p.spec?.let { put("spec", museJson.encodeToJsonElement(BrushSpec.serializer(), it)) }
+}
+
+private val layerIds = "layerIds" to buildJsonObject {
+    put("type", "array"); put("description", "Layer ids (from projects_get_state).")
+    putJsonObject("items") { put("type", "string") }
+}
+
+/** The layers named in 'layerIds', in stack order (bottom first); every id must exist. */
+private fun LayeredProject.layersOf(a: Args): List<DesignLayer> {
+    val ids = a.array("layerIds").map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: fail("'layerIds' must be strings.") }.toSet()
+    if (ids.isEmpty()) fail("'layerIds' must not be empty.")
+    ids.forEach { layer(it) }
+    return layers.filter { it.id in ids }
+}
+
+/** [l] with the typography arguments of this call applied. */
+private fun Muse.Ctx.textStyled(l: TextLayer, a: Args): TextLayer {
+    val font = a.opt("fontAsset") { str(it) }?.also { id -> muse.assets.get(id)?.takeIf { it.type == "font" } ?: fail("No font asset '$id'. Import a .ttf or .otf font first.") }
+    return l.copy(
+        italic = a.opt("italic") { bool(it) } ?: l.italic, underline = a.opt("underline") { bool(it) } ?: l.underline, caps = a.opt("caps") { bool(it) } ?: l.caps,
+        letterSpacing = a.opt("letterSpacing") { float(it, -0.5f, 2f) } ?: l.letterSpacing,
+        outlineColor = a.opt("outlineColor") { color(it) } ?: l.outlineColor, outlineWidth = a.opt("outlineWidth") { float(it, 0f, 200f) } ?: l.outlineWidth,
+        background = if (a.opt("removeBackground") { bool(it) } == true) null else a.opt("background") { color(it) } ?: l.background,
+        backgroundRadius = a.opt("backgroundRadius") { float(it, 0f, 1000f) } ?: l.backgroundRadius,
+        fontAsset = if (a.opt("removeFontAsset") { bool(it) } == true) null else font ?: l.fontAsset,
+    )
+}
+
 private fun <T> List<T>.moved(item: T, index: Int): List<T> =
     toMutableList().apply { remove(item); add(index.coerceIn(0, size), item) }
 
@@ -127,11 +190,21 @@ private fun Args.points(k: String = "points"): List<Float> {
 
 internal fun textHeight(text: String, fontSize: Float, lineSpacing: Float = 1f) = max(1, text.lines().size) * fontSize * 1.3f * lineSpacing
 
-private val FONTS = listOf("sans", "serif", "mono", "condensed")
+/** Built-in typefaces; an imported font (fontAsset) replaces them. */
+val FONTS = listOf("sans", "serif", "mono", "condensed", "light", "medium", "black", "cursive", "casual", "smallcaps")
+private val TEXT_KEYS = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow", "italic", "underline", "caps", "letterSpacing",
+    "outlineColor", "outlineWidth", "background", "removeBackground", "backgroundRadius", "fontAsset", "removeFontAsset")
 private val textStyle = arrayOf(
     "font" to sEnum("Typeface.", *FONTS.toTypedArray()),
     "lineSpacing" to sNum("Line height multiplier, default 1.", 0.5, 3),
     "shadow" to sBool("Soft drop shadow for legibility on photos."),
+    "italic" to sBool("Italic (slanted when the font has no italic)."), "underline" to sBool("Underline."),
+    "caps" to sBool("Show in capitals; the text is kept as typed."),
+    "letterSpacing" to sNum("Extra space between letters in ems, e.g. 0.1; negative tightens.", -0.5, 2),
+    "outlineColor" to sColor("Letter outline color."), "outlineWidth" to sNum("Letter outline width in px, 0 = none.", 0, 200),
+    "background" to sColor("A box behind the text in this color."), "removeBackground" to sBool("Remove the box behind the text."),
+    "backgroundRadius" to sNum("Rounded corners of the box behind the text, px.", 0, 1000),
+    "fontAsset" to sStr("An imported font: its asset id (assets_search with type font). Replaces 'font'."), "removeFontAsset" to sBool("Go back to the built-in 'font'."),
 )
 private val gradientProps = arrayOf(
     "gradient" to sColor("Turns the fill into a linear gradient from 'fill' to this color."),
@@ -325,9 +398,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
 
     // ------------------------------------------------ assets
     Tool("assets_search", "Find assets (imported images, published artwork) by name and type.", true,
-        objectSchema("query" to sStr("Text to match in the name; empty lists all."), "type" to sEnum("Asset type.", "image"))) { a ->
+        objectSchema("query" to sStr("Text to match in the name; empty lists all."), "type" to sEnum("Asset type.", "image", "video", "audio", "font"))) { a ->
         val q = a.opt("query") { str(it) }?.lowercase().orEmpty()
-        val type = a.opt("type") { choice(it, listOf("image")) }
+        val type = a.opt("type") { choice(it, listOf("image", "video", "audio", "font")) }
         buildJsonArray {
             muse.assets.list().filter { q in it.name.lowercase() && (type == null || it.type == type) }
                 .forEach { add(museJson.encodeToJsonElement(Asset.serializer(), it)) }
@@ -469,13 +542,15 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     Tool("drawing_fill", "Bucket fill: fill the area around (x, y) on a drawing layer with a colour. The area is bounded by what is already painted on that layer.", false,
         objectSchema(projectId, layerId, "x" to coord("Seed x."), "y" to coord("Seed y."), "color" to sColor("Fill colour, default black."), opacity,
+            "pattern" to sStr("Fill with a pattern or texture material (materials_list) in the colour instead of a flat colour."), "patternScale" to sNum("Pattern scale.", 0.1, 10),
             required = listOf("projectId", "layerId", "x", "y"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val x = a.float("x", 0f, p.width.toFloat())
         val y = a.float("y", 0f, p.height.toFloat())
-        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill", at = muse.clock())
+        val pattern = a.opt("pattern") { str(it, 80) }?.let { BrushSpec(texture = it, textureScale = a.opt("patternScale") { float(it, 0.1f, 10f) } ?: 1f).also { s -> muse.checkSpec(s) } }
+        val s = Stroke(muse.newId(), listOf(x, y, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, brush = "fill", at = muse.clock(), spec = pattern)
         muse.commit(this, "drawing_fill", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -491,13 +566,16 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "erase" to sBool("Erase instead of paint. Default false."),
             "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
+            "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
+            *specProps,
             required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
         val l = p.layer(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
         val s = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
-            a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f, a.opt("erase") { bool(it) } ?: false,
-            a.opt("brush") { choice(it, BRUSHES) } ?: "round", muse.clock())
+            a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
+            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec))
         val added = if (a.opt("mirror") { bool(it) } == true) listOf(s, s.copy(id = muse.newId(), points = mirrored(s.points, p.width / 2f))) else listOf(s)
         if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
@@ -580,7 +658,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             a.opt("width") { float(it, 1f, Limits.MAX_COORD) } ?: p.width * 0.8f,
             textHeight(text, fs, ls), text, fs, a.opt("color") { color(it) } ?: "#FF111111", a.opt("bold") { bool(it) } ?: false,
             a.opt("align") { choice(it, listOf("start", "center", "end")) } ?: "start",
-            a.opt("font") { choice(it, FONTS) } ?: "sans", ls, a.opt("shadow") { bool(it) } ?: false)
+            a.opt("font") { choice(it, FONTS) } ?: "sans", ls, a.opt("shadow") { bool(it) } ?: false).let { textStyled(it, a) }
         muse.commit(this, "studio_add_text_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
@@ -628,7 +706,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val p = layered(a)
         val l = p.layer(a.str("layerId"))
         val m = Limits.MAX_COORD
-        val textKeys = listOf("text", "fontSize", "color", "bold", "align", "font", "lineSpacing", "shadow")
+        val textKeys = TEXT_KEYS
         val shapeKeys = listOf("fill", "cornerRadius", "strokeColor", "strokeWidth", "gradient", "gradientAngle", "removeGradient")
         if (l !is ImageLayer) (listOf("crop") + ADJUST_KEYS).firstOrNull { a.has(it) }?.let { fail("'$it' only applies to image layers.") }
         if (a.has("blend") && p is VideoProject) fail("Blend modes work in design projects only; video overlays always draw normally.")
@@ -649,6 +727,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 align = a.opt("align") { choice(it, listOf("start", "center", "end")) } ?: n.align,
                 font = a.opt("font") { choice(it, FONTS) } ?: n.font, lineSpacing = ls, shadow = a.opt("shadow") { bool(it) } ?: n.shadow,
                 height = if (a.has("height")) n.height else if (a.has("text") || a.has("fontSize") || a.has("lineSpacing")) textHeight(text, fs, ls) else n.height)
+                .let { textStyled(it, a) }
         }
         if (n is ShapeLayer) n = n.copy(fill = a.opt("fill") { color(it) } ?: n.fill, cornerRadius = a.opt("cornerRadius") { float(it, 0f, m) } ?: n.cornerRadius,
             strokeColor = a.opt("strokeColor") { color(it) } ?: n.strokeColor, strokeWidth = a.opt("strokeWidth") { float(it, 0f, 1000f) } ?: n.strokeWidth,
@@ -664,6 +743,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         a.opt("blend") { choice(it, BLENDS) }?.let { b ->
             n = when (val x = n) { is TextLayer -> x.copy(blend = b); is ShapeLayer -> x.copy(blend = b); is ImageLayer -> x.copy(blend = b) }
         }
+        n = n.withCommon(group = n.group)
         var after = p.withLayer(n)
         if (a.has("startMs") || a.has("endMs")) {
             val v = after as? VideoProject ?: fail("'startMs'/'endMs' only apply to video projects.")
@@ -699,6 +779,156 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_delete_layer", p, p.withLayers(p.layers - l))
         buildJsonObject { put("deleted", l.id) }
     },
+    Tool("studio_group_layers", "Group design layers: they then select, move, resize, align and duplicate as one, and stay editable one by one. The members are gathered in the stack at the topmost one's place.", false,
+        objectSchema(projectId, layerIds, "name" to sStr("Group name (shown in the layer list)."), required = listOf("projectId", "layerIds"))) { a ->
+        val p = layered(a)
+        val ls = p.layersOf(a)
+        if (ls.size < 2) fail("A group needs at least 2 layers.")
+        val g = muse.newId()
+        val ids = ls.map { it.id }.toSet()
+        val top = p.layers.indexOfLast { it.id in ids }
+        val kept = p.layers.filterIndexed { i, l -> l.id !in ids && i < top }
+        val above = p.layers.filterIndexed { i, l -> l.id !in ids && i > top }
+        val members = p.layers.filter { it.id in ids }.map { it.withCommon(group = g) }
+        muse.commit(this, "studio_group_layers", p, p.withLayers(kept + members + above))
+        buildJsonObject { put("groupId", g); putJsonArray("layerIds") { members.forEach { add(it.id) } } }
+    },
+    Tool("studio_ungroup", "Ungroup: the layers of a group become separate again. Give groupId, or any member as layerId.", false,
+        objectSchema(projectId, "groupId" to sStr("The group's id."), "layerId" to sStr("Any layer of the group."), required = listOf("projectId"))) { a ->
+        val p = layered(a)
+        val g = a.opt("groupId") { str(it) } ?: a.opt("layerId") { p.layer(str(it)).group } ?: fail("Give 'groupId', or a 'layerId' that is in a group.")
+        if (p.layers.none { it.group == g }) fail("No group '$g' in this project.")
+        muse.commit(this, "studio_ungroup", p, p.withLayers(p.layers.map { if (it.group == g) it.withCommon(group = null) else it }))
+        buildJsonObject { put("ungrouped", g) }
+    },
+    Tool("studio_transform_layers", "Move, scale and/or turn several design layers together as one selection, around the centre of their combined box unless pivotX/pivotY are given. Text sizes scale with them.", false,
+        objectSchema(projectId, layerIds, "dx" to coord("Move right by this many px."), "dy" to coord("Move down by this many px."),
+            "scale" to sNum("Size factor, e.g. 0.5 or 2. Default 1.", 0.05, 20), "rotation" to sNum("Turn clockwise by this many degrees.", -360, 360),
+            "pivotX" to coord("Origin x for scale and turn."), "pivotY" to coord("Origin y for scale and turn."), required = listOf("projectId", "layerIds"))) { a ->
+        val p = layered(a)
+        val ls = p.layersOf(a)
+        val m = Limits.MAX_COORD
+        val (dx, dy) = (a.opt("dx") { float(it, -m, m) } ?: 0f) to (a.opt("dy") { float(it, -m, m) } ?: 0f)
+        val b = union(ls.map { it.box() })
+        val px = (a.opt("pivotX") { float(it, -m, m) } ?: (b[0] + b[2]) / 2) + dx
+        val py = (a.opt("pivotY") { float(it, -m, m) } ?: (b[1] + b[3]) / 2) + dy
+        val moved = ls.associate { it.id to it.transformedAbout(dx, dy, a.opt("scale") { float(it, 0.05f, 20f) } ?: 1f, a.opt("rotation") { float(it, -360f, 360f) } ?: 0f, px, py) }
+        if (moved.values.any { abs(it.x) > m || abs(it.y) > m }) fail("The result would be out of range.")
+        muse.commit(this, "studio_transform_layers", p, p.withLayers(p.layers.map { moved[it.id] ?: it }))
+        buildJsonObject { val nb = union(moved.values.map { it.box() }); putJsonArray("bounds") { nb.forEach { add(it) } } }
+    },
+    Tool("studio_align_layers", "Align design layers: left, center, right, top, middle or bottom. Several layers line up with each other (to: selection, the default) or with the canvas (to: canvas); one layer always aligns to the canvas. A group moves as one.", false,
+        objectSchema(projectId, layerIds, "edge" to sEnum("Which edge or centre line to line up.", *ALIGN_EDGES.toTypedArray()),
+            "to" to sEnum("selection (default for several layers) or canvas.", "selection", "canvas"), required = listOf("projectId", "layerIds", "edge"))) { a ->
+        val p = layered(a)
+        val units = arrangeUnits(p.layersOf(a))
+        val toCanvas = units.size == 1 || a.opt("to") { choice(it, listOf("selection", "canvas")) } == "canvas"
+        val target = if (toCanvas) floatArrayOf(0f, 0f, p.width.toFloat(), p.height.toFloat()) else union(units.flatten().map { it.box() })
+        val moves = alignMoves(units, a.choice("edge", ALIGN_EDGES), target)
+        muse.commit(this, "studio_align_layers", p, p.withLayers(p.layers.map { l -> moves[l.id]?.let { (dx, dy) -> l.withCommon(x = l.x + dx, y = l.y + dy) } ?: l }))
+        buildJsonObject { put("moved", moves.count { it.value != 0f to 0f }) }
+    },
+    Tool("studio_distribute_layers", "Space 3 or more design layers (or groups) evenly, horizontally or vertically: the outermost stay, the gaps between neighbours become equal.", false,
+        objectSchema(projectId, layerIds, "axis" to sEnum("horizontal or vertical.", "horizontal", "vertical"), required = listOf("projectId", "layerIds", "axis"))) { a ->
+        val p = layered(a)
+        val units = arrangeUnits(p.layersOf(a))
+        if (units.size < 3) fail("Distributing needs at least 3 layers or groups.")
+        val moves = distributeMoves(units, a.choice("axis", listOf("horizontal", "vertical")) == "horizontal")
+        muse.commit(this, "studio_distribute_layers", p, p.withLayers(p.layers.map { l -> moves[l.id]?.let { (dx, dy) -> l.withCommon(x = l.x + dx, y = l.y + dy) } ?: l }))
+        buildJsonObject { put("moved", moves.size) }
+    },
+    Tool("studio_duplicate_layers", "Copy several design layers at once (groups stay groups, as new groups), placed above the topmost and offset by 24 px.", false,
+        objectSchema(projectId, layerIds, required = listOf("projectId", "layerIds"))) { a ->
+        val p = layered(a)
+        val ls = p.layersOf(a)
+        if (p.layers.size + ls.size > Limits.MAX_LAYERS) fail("A project can have at most ${Limits.MAX_LAYERS} layers.")
+        val groups = ls.mapNotNull { it.group }.distinct().associateWith { muse.newId() }
+        val copies = ls.map { it to it.withCommon(id = muse.newId(), name = "${it.name} copy".take(100), x = it.x + 24, y = it.y + 24, group = it.group?.let(groups::get)) }
+        val top = p.layers.indexOfLast { l -> ls.any { it.id == l.id } }
+        var after = p.withLayers(p.layers.take(top + 1) + copies.map { it.second } + p.layers.drop(top + 1))
+        if (after is VideoProject) after = (after as VideoProject).let { v ->
+            v.copy(timing = v.timing + copies.mapNotNull { (o, c) -> v.timing[o.id]?.let { c.id to it } }, keyframes = v.keyframes + copies.mapNotNull { (o, c) -> v.keyframes[o.id]?.let { c.id to it } })
+        }
+        muse.commit(this, "studio_duplicate_layers", p, after)
+        buildJsonObject { putJsonArray("layerIds") { copies.forEach { add(it.second.id) } } }
+    },
+    Tool("studio_delete_layers", "Delete several design layers at once (one undo step).", false,
+        objectSchema(projectId, layerIds, required = listOf("projectId", "layerIds"))) { a ->
+        val p = layered(a)
+        val ids = p.layersOf(a).map { it.id }.toSet()
+        var after = p.withLayers(p.layers.filter { it.id !in ids })
+        if (after is VideoProject) after = (after as VideoProject).let { v -> v.copy(timing = v.timing - ids, keyframes = v.keyframes - ids) }
+        muse.commit(this, "studio_delete_layers", p, after)
+        buildJsonObject { putJsonArray("deleted") { ids.forEach { add(it) } } }
+    },
+    // ------------------------------------------------ Brush & material library
+
+    Tool("brushes_list", "List brush presets (built-in and saved), favourites first. Paint with one by passing its id as 'preset' to drawing_draw_stroke.", true,
+        objectSchema("favoritesOnly" to sBool("Only favourites."))) { a ->
+        val fav = muse.library.favorites()
+        val ps = muse.library.presets().filter { a.opt("favoritesOnly") { bool(it) } != true || it.id in fav }.sortedBy { it.id !in fav }
+        buildJsonArray { ps.forEach { add(presetJson(it, fav)) } }
+    },
+    Tool("brushes_save_preset", "Save a custom brush preset (or overwrite a saved one by id). Built-in presets cannot be changed; start from one with 'from'.", false,
+        objectSchema("name" to sStr("Preset name."), "id" to sStr("A saved preset to overwrite."), "from" to sStr("A preset to start from."),
+            "brush" to sEnum("Base brush when no custom tip is set.", *BRUSHES.toTypedArray()), "size" to sNum("Default size px.", 0.5, 1000), opacity,
+            *specProps, required = listOf("name"))) { a ->
+        val lib = muse.library
+        val old = a.opt("id") { lib.preset(str(it)) ?: fail("No brush preset '${str(it)}'.") }
+        if (old?.builtin == true) fail("Built-in presets cannot be changed; save a copy with 'from' instead.")
+        val base = old ?: a.opt("from") { lib.preset(str(it)) ?: fail("No brush preset '${str(it)}'.") }
+        if (old == null && lib.presets().count { !it.builtin } >= 500) fail("The library can hold at most 500 saved brushes.")
+        val p = BrushPreset(old?.id ?: muse.newId(), a.name(), a.opt("brush") { choice(it, BRUSHES) } ?: base?.brush ?: "round",
+            a.opt("size") { float(it, 0.5f, 1000f) } ?: base?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: base?.opacity ?: 1f, spec(a, base?.spec))
+        lib.savePreset(p)
+        presetJson(p, lib.favorites())
+    },
+    Tool("brushes_delete_preset", "Delete a saved brush preset.", false, objectSchema("id" to sStr("Preset id."), required = listOf("id"))) { a ->
+        val p = muse.library.preset(a.str("id")) ?: fail("No brush preset '${a.str("id")}'.")
+        if (p.builtin) fail("Built-in presets cannot be deleted.")
+        muse.library.deletePreset(p.id)
+        buildJsonObject { put("deleted", p.id) }
+    },
+    Tool("brushes_set_favorite", "Mark or unmark a brush preset as a favourite; favourites are listed first.", false,
+        objectSchema("id" to sStr("Preset id."), "favorite" to sBool("true to mark, false to unmark."), required = listOf("id", "favorite"))) { a ->
+        val p = muse.library.preset(a.str("id")) ?: fail("No brush preset '${a.str("id")}'.")
+        muse.library.setFavorite(p.id, a.bool("favorite"))
+        buildJsonObject { put("id", p.id); put("favorite", a.bool("favorite")) }
+    },
+    Tool("brushes_export", "Export brush presets as a .musebrush document (JSON text, with the images of the materials they use) to share or keep.", true,
+        objectSchema("ids" to buildJsonObject { put("type", "array"); put("description", "Preset ids; default all saved presets."); putJsonObject("items") { put("type", "string") } })) { a ->
+        val ps = a.opt("ids") { array(it).map { e -> muse.library.preset((e as? JsonPrimitive)?.content ?: fail("'ids' must be strings.")) ?: fail("No brush preset '$e'.") } }
+            ?: muse.library.presets().filter { !it.builtin }
+        if (ps.isEmpty()) fail("There are no saved brushes to export.")
+        buildJsonObject { put("fileName", "muse-brushes.musebrush"); put("count", ps.size); put("data", muse.exportPresets(ps)) }
+    },
+    Tool("brushes_import", "Import the presets of a .musebrush document (from brushes_export) as new saved presets, with their materials.", false,
+        objectSchema("data" to sStr("The .musebrush JSON text."), required = listOf("data"))) { a ->
+        val ids = muse.importPresets(a.str("data", 64 * 1024 * 1024))
+        buildJsonObject { putJsonArray("presetIds") { ids.forEach { add(it) } } }
+    },
+    Tool("materials_list", "List materials: stamps (brush tips), textures (grain in brush paint) and patterns (bucket fills), built-in and imported.", true,
+        objectSchema("kind" to sEnum("Only this kind.", *MATERIAL_KINDS.toTypedArray()))) { a ->
+        val kind = a.opt("kind") { choice(it, MATERIAL_KINDS) }
+        buildJsonArray { muse.library.materials().filter { kind == null || it.kind == kind }.forEach { m -> addJsonObject { put("id", m.id); put("name", m.name); put("kind", m.kind); put("builtin", m.builtin) } } }
+    },
+    Tool("materials_add", "Make an image asset a material: a stamp (its shape tints with the brush colour), a texture or a pattern (its light parts take paint).", false,
+        objectSchema("assetId" to sStr("Image asset id."), "kind" to sEnum("What it is for.", *MATERIAL_KINDS.toTypedArray()), "name" to sStr("Name."),
+            required = listOf("assetId", "kind"))) { a ->
+        val asset = muse.assets.get(a.str("assetId"))?.takeIf { it.type == "image" } ?: fail("No image asset '${a.str("assetId")}'.")
+        if (muse.library.materials().count { !it.builtin } >= 500) fail("The library can hold at most 500 materials.")
+        val m = Material(asset.id, a.opt("name") { name(it) } ?: asset.name, a.choice("kind", MATERIAL_KINDS))
+        muse.library.addMaterial(m)
+        buildJsonObject { put("id", m.id); put("kind", m.kind) }
+    },
+    Tool("materials_remove", "Remove an imported material from the library (the image stays in the Asset Library; strokes already painted keep it).", false,
+        objectSchema("id" to sStr("Material id."), required = listOf("id"))) { a ->
+        val m = muse.library.material(a.str("id")) ?: fail("No material '${a.str("id")}'.")
+        if (m.builtin) fail("Built-in materials cannot be removed.")
+        muse.library.removeMaterial(m.id)
+        buildJsonObject { put("removed", m.id) }
+    },
+
     // ------------------------------------------------ Creative Studio (video)
     Tool("studio_create_video_project", "Create a short-video project. Add clips with studio_add_video_clip, overlays with the studio_add_*_layer tools (with startMs/endMs) and music with studio_add_audio_track.", false,
         objectSchema("name" to sStr("Project name."), *presetOrSize, "fps" to sInt("Frames per second: 24, 25, 30 (default) or 60.", 24, 60), required = listOf("name"))) { a ->

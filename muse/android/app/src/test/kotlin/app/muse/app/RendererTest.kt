@@ -6,6 +6,7 @@ import android.graphics.Color
 import app.muse.core.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -92,12 +93,58 @@ class RendererTest {
         assertTrue(Color.red(back.getPixel(150, 150)) > 240) // transparent area becomes white, not black
     }
 
-    @Test fun snapPullsALayerToTheCanvasCentre() {
-        val p = DesignProject("p", "P", 1000, 1000, layers = listOf(ShapeLayer("s", "s", 0f, 0f, 200f, 100f)))
+    @Test fun snapPullsALayerToTheCanvasCentreAndOtherLayers() {
+        val p = DesignProject("p", "P", 1000, 1000, layers = listOf(ShapeLayer("s", "s", 0f, 0f, 200f, 100f), ShapeLayer("o", "o", 700f, 620f, 100f, 100f)))
         val s = app.muse.app.ui.snap(p, p.layers[0], androidx.compose.ui.geometry.Offset(395f, 300f))
-        assertEquals(400f, s.offset.x) // centre 495 → 500
-        assertEquals(listOf(500f), s.guidesX)
-        assertEquals(300f, s.offset.y); assertTrue(s.guidesY.isEmpty())
+        assertEquals(400f, s.dx) // centre 495 → 500
+        assertEquals(listOf(500f), s.xs)
+        assertEquals(300f, s.dy); assertTrue(s.ys.isEmpty())
+        val o = app.muse.app.ui.snap(p, p.layers[0], androidx.compose.ui.geometry.Offset(10f, 615f))
+        assertEquals(620f, o.dy); assertTrue(620f in o.ys) // top edge onto the other layer's top
+    }
+
+    @Test fun typographyDrawsBackgroundOutlineAndSurvivesABadFont() {
+        assets.add("bad", "Bad.ttf", byteArrayOf(0, 1, 0, 0, 9, 9), "font/ttf", 0, 0, null, 1L)
+        fun text(vararg mods: (TextLayer) -> TextLayer) = mods.fold(TextLayer("t", "t", 0f, 0f, 200f, 100f, "HH", fontSize = 60f, color = "#FFFFFFFF", align = "center")) { t, m -> m(t) }
+        fun draw(t: TextLayer) = r.bitmap(DesignProject("p", "P", 200, 100, "#FF0000FF", layers = listOf(t)), 200)
+        val plain = draw(text())
+        val boxed = draw(text({ it.copy(background = "#FFFF0000", backgroundRadius = 8f) }))
+        fun count(b: android.graphics.Bitmap, c: Int) = (0 until 200).sumOf { x -> (0 until 100).count { y -> b.getPixel(x, y) == c } }
+        assertEquals(0, count(plain, Color.RED))
+        assertTrue("a red box behind the letters", count(boxed, Color.RED) > 1500)
+        assertEquals(Color.BLUE, boxed.getPixel(2, 2)) // only behind the line, not the whole layer
+        val outlined = draw(text({ it.copy(outlineWidth = 6f, outlineColor = "#FF000000") }))
+        val black = count(outlined, Color.BLACK)
+        assertTrue("outline around the letters ($black px)", black > 50)
+        val spaced = draw(text({ it.copy(letterSpacing = 0.5f) }))
+        fun inkWidth(b: android.graphics.Bitmap) = (0 until 200).filter { x -> (0 until 100).any { y -> Color.green(b.getPixel(x, y)) > 128 } }.let { it.last() - it.first() }
+        assertTrue("letter spacing widens the line", inkWidth(spaced) > inkWidth(plain))
+        draw(text({ it.copy(fontAsset = "bad", italic = true, underline = true, caps = true) })) // a broken font falls back, no crash
+        draw(text({ it.copy(fontAsset = "missing", font = "cursive") }))
+    }
+
+    @Test fun customBrushesStampTaperTextureAndPatternFill() {
+        fun paint(vararg strokes: Stroke) = r.bitmap(DrawingProject("d", "D", 200, 100, "#FFFFFFFF", layers = listOf(DrawingLayer("l", "L", strokes = strokes.toList()))), 200)
+        fun ink(b: Bitmap, x0: Int = 0, x1: Int = 200) = (x0 until x1).sumOf { x -> (0 until 100).count { y -> Color.red(b.getPixel(x, y)) < 128 } }
+        val line = listOf(10f, 50f, 1f, 190f, 50f, 1f)
+        val solid = paint(Stroke("a", line, "#FF000000", 16f, spec = BrushSpec(spacing = 0.05f)))
+        val dotted = paint(Stroke("a", line, "#FF000000", 16f, spec = BrushSpec(spacing = 2f)))
+        assertTrue("a close-spaced round tip makes a line", ink(solid) > 180 * 12)
+        assertTrue("wide spacing leaves gaps", ink(dotted) < ink(solid) * 0.7)
+        val tapered = paint(Stroke("a", line, "#FF000000", 16f, spec = BrushSpec(spacing = 0.05f, taperStart = 0.5f, taperEnd = 0.5f)))
+        assertTrue("taper thins the ends", ink(tapered, 10, 40) < ink(tapered, 85, 115))
+        val textured = paint(Stroke("a", line, "#FF000000", 16f, spec = BrushSpec(spacing = 0.05f, texture = "builtin:dots")))
+        assertTrue("a texture lets only part of the paint through", ink(textured) < ink(solid) * 0.8 && ink(textured) > 0)
+        val star = paint(Stroke("a", listOf(100f, 50f, 1f), "#FF000000", 80f, spec = BrushSpec("builtin:star")))
+        assertTrue("a stamp tip is its shape, not a disc", ink(star) in 600..3000)
+        val erased = paint(Stroke("a", line, "#FF000000", 16f), Stroke("b", line, "#FF000000", 16f, erase = true, spec = BrushSpec("square", 0.05f)))
+        assertEquals(0, ink(erased))
+        // a pattern fill: dots of colour inside the area, the rest stays as it was
+        val box = Stroke("o", listOf(20f, 10f, 1f, 180f, 10f, 1f, 180f, 90f, 1f, 20f, 90f, 1f, 20f, 10f, 1f), "#FF000000", 4f)
+        val flat = paint(box, Stroke("f", listOf(100f, 50f, 1f), "#FF000000", 1f, brush = "fill"))
+        val dots = paint(box, Stroke("f", listOf(100f, 50f, 1f), "#FF000000", 1f, brush = "fill", spec = BrushSpec(texture = "builtin:dots", textureScale = 0.5f)))
+        assertTrue("pattern fill covers part of the area", ink(dots) in (ink(box.let { paint(it) }) + 200) until ink(flat) - 2000)
+        listOf("star", "heart", "sparkle", "leaf", "grain", "noise", "paper", "canvas", "dots", "stripes", "checker", "grid").forEach { assertNotNull(it, builtinMask("builtin:$it")) }
     }
 
     @Test fun videoFrameShowsTheClipAndOverlaysAtThatTime() {

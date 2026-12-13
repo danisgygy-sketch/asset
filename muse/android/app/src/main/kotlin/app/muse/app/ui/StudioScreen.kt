@@ -15,7 +15,14 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -65,11 +72,14 @@ fun StudioScreen(id: String, back: () -> Unit) {
     val canUndo = remember(tick) { app.muse.canUndo(id) }
     val canRedo = remember(tick) { app.muse.canRedo(id) }
 
-    var selectedId by remember { mutableStateOf<String?>(null) }
-    val selected = project.layers.firstOrNull { it.id == selectedId }
-    var drag by remember { mutableStateOf<Pair<String, Offset>?>(null) }
-    /** Two-finger edit in progress: layer id, scale factor, added degrees. */
-    var pinch by remember { mutableStateOf<Triple<String, Float, Float>?>(null) }
+    /** Selected layer ids; a group selects as a whole until one of its members is tapped again. */
+    var sel by remember { mutableStateOf(emptySet<String>()) }
+    val chosen = project.layers.filter { it.id in sel }
+    val selected = chosen.singleOrNull()
+    /** One-finger move in progress: the moving layers and how far, in document px. */
+    var drag by remember { mutableStateOf<Pair<Set<String>, Offset>?>(null) }
+    /** Two-finger edit of the selection in progress: scale factor and added degrees. */
+    var pinch by remember { mutableStateOf<Pair<Float, Float>?>(null) }
     var editText by remember { mutableStateOf<TextLayer?>(null) }
     var addingText by remember { mutableStateOf(false) }
     var showImages by remember { mutableStateOf(false) }
@@ -77,53 +87,83 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var showCrop by remember { mutableStateOf(false) }
     var showAdjust by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
+    var showFonts by remember { mutableStateOf(false) }
+    var showTextStyle by remember { mutableStateOf(false) }
 
-    // while dragging, render the layer at its moved (and snapped) position; commit once on release
-    val snapped = drag?.let { (lid, d) -> project.layers.firstOrNull { it.id == lid }?.let { snap(project, it, d) } }
+    // while dragging, render the layers at their moved (and snapped) place; commit once on release
+    val guides = drag?.let { (ids, d) -> project.snapMove(ids, d.x, d.y, maxOf(project.width, project.height) * 0.015f) }
     val display = when {
-        drag != null && snapped != null -> project.copy(layers = project.layers.map { if (it.id == drag!!.first) it.withCommon(x = it.x + snapped.offset.x, y = it.y + snapped.offset.y) else it })
-        pinch != null -> pinch!!.let { (lid, f, r) -> project.copy(layers = project.layers.map { if (it.id == lid) pinched(it, f, r) else it }) }
+        drag != null && guides != null -> project.copy(layers = project.layers.map { if (it.id in drag!!.first) it.withCommon(x = it.x + guides.dx, y = it.y + guides.dy) else it })
+        pinch != null && chosen.isNotEmpty() -> pinch!!.let { (f, r) -> project.copy(layers = project.layers.map { if (it.id in sel) transformed(chosen, it, f, r) else it }) }
         else -> project
     }
-    val currentSnap by rememberUpdatedState(snapped)
+    val currentGuides by rememberUpdatedState(guides)
     val bitmap = remember(display) { app.renderer.bitmap(display, 1600).asImageBitmap() }
+    var alignToPage by remember { mutableStateOf(false) }
 
+    fun ids(ls: Collection<String>) = JsonArray(ls.map(::JsonPrimitive))
+    fun transform(vararg p: Pair<String, Any?>) { if (sel.isNotEmpty()) ctx.run("studio_transform_layers", "projectId" to id, "layerIds" to ids(sel), *p) }
     fun update(vararg p: Pair<String, Any?>) = selected?.let { ctx.run("studio_update_layer", "projectId" to id, "layerId" to it.id, *p) }
 
     val wide = isWide()
     val tools: @Composable ColumnScope.() -> Unit = {
-                    if (selected == null) {
+                    if (chosen.isEmpty()) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
                             ToolItem(MuseIcons.TextFields, "Text") { addingText = true }
-                            ToolItem(MuseIcons.CropSquare, "Rectangle") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "rect")?.let { selectedId = it.str("layerId") } }
-                            ToolItem(MuseIcons.RadioButtonUnchecked, "Ellipse") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "ellipse")?.let { selectedId = it.str("layerId") } }
+                            ToolItem(MuseIcons.CropSquare, "Rectangle") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "rect")?.let { sel = setOf(it.str("layerId")) } }
+                            ToolItem(MuseIcons.RadioButtonUnchecked, "Ellipse") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "ellipse")?.let { sel = setOf(it.str("layerId")) } }
                             ToolItem(MuseIcons.Image, "Image") { showImages = true }
                             ToolItem(MuseIcons.FormatColorFill, "Background") { showBackground = true }
+                            ToolItem(MuseIcons.SelectAll, "Select", project.layers.size > 1) { sel = project.layers.filter { it.visible }.map { it.id }.toSet() }
                         }
-                        Text("Tap a layer to select it, drag to move it, pinch to resize and turn it.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Tap a layer to select it, long-press to add more. Drag to move, pinch to resize and turn.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
+                        val groups = chosen.mapNotNull { it.group }.toSet()
+                        val oneGroup = groups.size == 1 && chosen.all { it.group != null } && project.layers.count { it.group in groups } == chosen.size
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(selected.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { selectedId = null }) { Text("Done") }
+                            Text(selected?.name ?: if (oneGroup) "Group · ${chosen.size} layers" else "${chosen.size} layers", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { sel = emptySet() }) { Text("Done") }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             if (selected is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { editText = selected }
-                            ToolItem(MuseIcons.ZoomOut, "Smaller") { grow(selected, 1 / 1.1f).let { update(*it) } }
-                            ToolItem(MuseIcons.ZoomIn, "Bigger") { grow(selected, 1.1f).let { update(*it) } }
-                            ToolItem(MuseIcons.RotateLeft, "−15°") { update("rotation" to selected.rotation - 15) }
-                            ToolItem(MuseIcons.RotateRight, "+15°") { update("rotation" to selected.rotation + 15) }
-                            val index = project.layers.indexOf(selected)
-                            ToolItem(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }
-                            ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
-                            ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
-                            ToolItem(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layer", "projectId" to id, "layerId" to selected.id)?.let { selectedId = it.str("layerId") } }
-                            ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layer", "projectId" to id, "layerId" to selected.id); selectedId = null }
+                            if (chosen.size > 1 && !oneGroup) ToolItem(MuseIcons.Group, "Group") { ctx.run("studio_group_layers", "projectId" to id, "layerIds" to ids(sel)) }
+                            if (groups.isNotEmpty()) ToolItem(MuseIcons.Ungroup, "Ungroup") { groups.forEach { g -> ctx.run("studio_ungroup", "projectId" to id, "groupId" to g) } }
+                            ToolItem(MuseIcons.ZoomOut, "Smaller") { transform("scale" to 1 / 1.1f) }
+                            ToolItem(MuseIcons.ZoomIn, "Bigger") { transform("scale" to 1.1f) }
+                            ToolItem(MuseIcons.RotateLeft, "−15°") { transform("rotation" to -15) }
+                            ToolItem(MuseIcons.RotateRight, "+15°") { transform("rotation" to 15) }
+                            if (selected != null) {
+                                val index = project.layers.indexOf(selected)
+                                ToolItem(MuseIcons.FlipToFront, "Forward", index < project.layers.size - 1) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index + 1) }
+                                ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
+                                ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
+                            }
+                            ToolItem(MuseIcons.ContentCopy, "Duplicate") { ctx.run("studio_duplicate_layers", "projectId" to id, "layerIds" to ids(sel))?.let { r -> sel = r.jsonObject["layerIds"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet() } }
+                            ToolItem(MuseIcons.Delete, "Delete") { ctx.run("studio_delete_layers", "projectId" to id, "layerIds" to ids(sel)); sel = emptySet() }
+                        }
+                        val units = arrangeUnits(chosen).size
+                        val toPage = units == 1 || alignToPage
+                        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            ALIGN_EDGES.zip(listOf(MuseIcons.AlignLeft, MuseIcons.AlignCenterH, MuseIcons.AlignRight, MuseIcons.AlignTop, MuseIcons.AlignMiddle, MuseIcons.AlignBottom)).forEach { (edge, icon) ->
+                                ToolItem(icon, edge.replaceFirstChar { it.uppercase() }) { ctx.run("studio_align_layers", "projectId" to id, "layerIds" to ids(sel), "edge" to edge, "to" to if (toPage) "canvas" else "selection") }
+                            }
+                            if (units > 1) FilterChip(alignToPage, { alignToPage = !alignToPage }, { Text("To page") })
+                            if (units > 2) {
+                                ToolItem(MuseIcons.DistributeH, "Space across") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "horizontal") }
+                                ToolItem(MuseIcons.DistributeV, "Space down") { ctx.run("studio_distribute_layers", "projectId" to id, "layerIds" to ids(sel), "axis" to "vertical") }
+                            }
                         }
                         when (selected) {
+                            null -> {}
                             is TextLayer -> {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    AssistChip({ update("font" to FONTS.next(selected.font)) }, { Text("Font: ${selected.font}") })
+                                    val fontName = selected.fontAsset?.let { app.muse.assets.get(it)?.name } ?: selected.font
+                                    AssistChip({ showFonts = true }, { Text("Font: $fontName", maxLines = 1) }, leadingIcon = { Icon(MuseIcons.TextAa, null, Modifier.size(18.dp)) })
+                                    AssistChip({ showTextStyle = true }, { Text("Style") }, leadingIcon = { Icon(MuseIcons.TextStyle, null, Modifier.size(18.dp)) })
                                     FilterChip(selected.bold, { update("bold" to !selected.bold) }, { Text("Bold") })
+                                    FilterChip(selected.italic, { update("italic" to !selected.italic) }, { Text("Italic") })
+                                    FilterChip(selected.underline, { update("underline" to !selected.underline) }, { Text("Underline") })
+                                    FilterChip(selected.caps, { update("caps" to !selected.caps) }, { Text("CAPS") })
                                     FilterChip(selected.shadow, { update("shadow" to !selected.shadow) }, { Text("Shadow") })
                                     AssistChip({ update("align" to ALIGNS.next(selected.align)) }, { Text("Align: ${selected.align}") })
                                     AssistChip({ update("lineSpacing" to SPACINGS.next(selected.lineSpacing)) }, { Text("Line spacing ${selected.lineSpacing}×") })
@@ -145,10 +185,12 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                 ToolItem(MuseIcons.Tune, if (selected.adjust == null) "Adjust" else "Adjust (on)") { showAdjust = true }
                             }
                         }
-                        var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Opacity ${(op * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
-                            Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("opacity" to op) })
+                        if (selected != null) {
+                            var op by remember(selected.id, selected.opacity) { mutableFloatStateOf(selected.opacity) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Opacity ${(op * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
+                                Slider(op, { op = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("opacity" to op) })
+                            }
                         }
                     }
     }
@@ -183,14 +225,23 @@ fun StudioScreen(id: String, back: () -> Unit) {
         val origin = Offset((box.width - project.width * fit) / 2, (box.height - project.height * fit) / 2)
         val toDoc by rememberUpdatedState { p: Offset -> (p - origin) / fit }
         val current by rememberUpdatedState(project)
-        val currentSelected by rememberUpdatedState(selectedId)
         val currentPinch by rememberUpdatedState(pinch)
+        fun withGroup(p: DesignProject, l: DesignLayer) = l.group?.let { g -> p.layers.filter { it.group == g }.map { it.id }.toSet() } ?: setOf(l.id)
 
         Canvas(
             Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceDim).clipToBounds().onSizeChanged { box = it }
-                .pointerInput(id) { detectTapGestures { selectedId = hitTest(current, toDoc(it))?.id } }
                 .pointerInput(id) {
-                    // one finger drags a layer (with snapping); two fingers scale and rotate the selected one
+                    detectTapGestures(
+                        onTap = { pt ->
+                            val hit = hitTest(current, toDoc(pt))
+                            // a second tap on a selected group selects just the tapped member
+                            sel = when { hit == null -> emptySet(); hit.group != null && sel == withGroup(current, hit) -> setOf(hit.id); else -> withGroup(current, hit) }
+                        },
+                        onLongPress = { pt -> hitTest(current, toDoc(pt))?.let { hit -> val g = withGroup(current, hit); sel = if (hit.id in sel) sel - g else sel + g } },
+                    )
+                }
+                .pointerInput(id) {
+                    // one finger drags the selection (or the layer under it), with smart guides; two fingers scale and turn the selection
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var dragging = false
@@ -199,33 +250,24 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             val ev = awaitPointerEvent()
                             val pressed = ev.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
-                            val sel = currentSelected
-                            if (pressed.size > 1 && sel != null) {
-                                if (!pinching) { pinching = true; drag = null; pinch = Triple(sel, 1f, 0f) }
-                                pinch = pinch?.let { (lid, f, r) -> Triple(lid, f * ev.calculateZoom(), r + ev.calculateRotation()) }
+                            if (pressed.size > 1 && sel.isNotEmpty()) {
+                                if (!pinching) { pinching = true; drag = null; pinch = 1f to 0f }
+                                pinch = pinch?.let { (f, r) -> f * ev.calculateZoom() to r + ev.calculateRotation() }
                                 ev.changes.forEach { it.consume() }
                             } else if (!pinching) {
                                 val c = pressed[0]
                                 if (!dragging && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                                     dragging = true
                                     val hit = hitTest(current, toDoc(down.position))
-                                    if (hit != null) selectedId = hit.id
-                                    drag = (hit?.id ?: sel)?.let { it to Offset.Zero }
+                                    if (hit != null && hit.id !in sel) sel = withGroup(current, hit)
+                                    drag = sel.takeIf { it.isNotEmpty() }?.let { it to Offset.Zero }
                                 }
-                                if (dragging) { drag = drag?.let { (lid, d) -> lid to d + (c.position - c.previousPosition) / fit }; c.consume() }
+                                if (dragging) { drag = drag?.let { (ls, d) -> ls to d + (c.position - c.previousPosition) / fit }; c.consume() }
                             }
                         }
-                        val d = currentSnap?.offset
-                        drag?.let { (lid, _) ->
-                            current.layers.firstOrNull { it.id == lid }?.let { l ->
-                                if (d != null && d != Offset.Zero) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, "x" to l.x + d.x, "y" to l.y + d.y)
-                            }
-                        }
-                        currentPinch?.let { (lid, f, r) ->
-                            current.layers.firstOrNull { it.id == lid }?.let { l ->
-                                if (f != 1f || r != 0f) ctx.run("studio_update_layer", "projectId" to id, "layerId" to lid, *layerArgs(pinched(l, f, r)))
-                            }
-                        }
+                        val g = currentGuides
+                        drag?.let { (ls, _) -> if (g != null && (g.dx != 0f || g.dy != 0f)) ctx.run("studio_transform_layers", "projectId" to id, "layerIds" to ids(ls), "dx" to g.dx, "dy" to g.dy) }
+                        currentPinch?.let { (f, r) -> if (f != 1f || r != 0f) transform("scale" to f.coerceIn(0.05f, 20f), "rotation" to r.coerceIn(-360f, 360f)) }
                         drag = null
                         pinch = null
                     }
@@ -233,15 +275,20 @@ fun StudioScreen(id: String, back: () -> Unit) {
         ) {
                 withTransform({ translate(origin.x, origin.y); scale(fit, fit, pivot = Offset.Zero) }) {
                 drawImage(bitmap, dstSize = IntSize(project.width, project.height), filterQuality = FilterQuality.Medium)
-                display.layers.firstOrNull { it.id == selectedId }?.let { l ->
+                val blue = Color(0xFF2B7CFF)
+                val shown = display.layers.filter { it.id in sel }
+                shown.forEach { l ->
                     rotate(l.rotation, Offset(l.x + l.width / 2, l.y + l.height / 2)) {
-                        drawRect(Color(0xFF2B7CFF), Offset(l.x, l.y), Size(l.width, l.height), style = Stroke(width = 3f / fit))
+                        drawRect(blue, Offset(l.x, l.y), Size(l.width, l.height), style = Stroke(width = (if (shown.size > 1) 2f else 3f) / fit))
                     }
                 }
-                snapped?.let { s ->
+                if (shown.size > 1) union(shown.map { it.box() }).let { b ->
+                    drawRect(blue, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width = 2f / fit, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / fit, 8f / fit))))
+                }
+                guides?.let { s ->
                     val guide = Color(0xFFFF3EA5)
-                    s.guidesX.forEach { x -> drawLine(guide, Offset(x, 0f), Offset(x, project.height.toFloat()), strokeWidth = 2f / fit) }
-                    s.guidesY.forEach { y -> drawLine(guide, Offset(0f, y), Offset(project.width.toFloat(), y), strokeWidth = 2f / fit) }
+                    s.xs.forEach { x -> drawLine(guide, Offset(x, 0f), Offset(x, project.height.toFloat()), strokeWidth = 2f / fit) }
+                    s.ys.forEach { y -> drawLine(guide, Offset(0f, y), Offset(project.width.toFloat(), y), strokeWidth = 2f / fit) }
                 }
             }
         }
@@ -250,7 +297,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
     }
 
     if (addingText) TextDialog("Add text", "Your title", singleLine = false, onDismiss = { addingText = false }) {
-        ctx.run("studio_add_text_layer", "projectId" to id, "text" to it, "fontSize" to (project.width / 12f).roundToInt(), "align" to "center")?.let { r -> selectedId = r.str("layerId") }
+        ctx.run("studio_add_text_layer", "projectId" to id, "text" to it, "fontSize" to (project.width / 12f).roundToInt(), "align" to "center")?.let { r -> sel = setOf(r.str("layerId")) }
         addingText = false
     }
     editText?.let { t ->
@@ -266,36 +313,87 @@ fun StudioScreen(id: String, back: () -> Unit) {
     )
     if (showAdjust && selected is ImageLayer) AdjustSheet(selected.adjust, onDismiss = { showAdjust = false }) { update(*it) }
     if (showCrop && selected is ImageLayer) CropSheet(selected, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
+    if (showFonts && selected is TextLayer) FontSheet(selected, onDismiss = { showFonts = false }) { asset, font ->
+        if (asset != null) update("fontAsset" to asset) else update("font" to font, "removeFontAsset" to true)
+    }
+    if (showTextStyle && selected is TextLayer) TextStyleSheet(selected, onDismiss = { showTextStyle = false }) { update(*it) }
     if (showImages) AssetPickerSheet(onDismiss = { showImages = false }) { assetId ->
-        ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId)?.let { selectedId = it.str("layerId") }
+        ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId)?.let { sel = setOf(it.str("layerId")) }
         showImages = false
     }
 }
 
-private val FONTS = listOf("sans", "serif", "mono", "condensed")
 private val ALIGNS = listOf("start", "center", "end")
 private val SPACINGS = listOf(1f, 1.3f, 1.6f, 0.8f)
 private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
 
-class Snap(val offset: Offset, val guidesX: List<Float>, val guidesY: List<Float>)
-
-/**
- * Snaps a dragged layer's left/centre/right (top/middle/bottom) to the canvas edges and centre
- * when within 1.5% of the canvas. Uses the unrotated box.
- */
-internal fun snap(p: DesignProject, l: DesignLayer, d: Offset): Snap {
-    val tol = maxOf(p.width, p.height) * 0.015f
-    fun axis(start: Float, size: Float, canvas: Float): Pair<Float, Float?> {
-        for (target in listOf(0f, canvas / 2, canvas)) for (edge in listOf(0f, size / 2, size)) {
-            val delta = target - (start + edge)
-            if (kotlin.math.abs(delta) <= tol) return delta to target
-        }
-        return 0f to null
-    }
-    val (sx, gx) = axis(l.x + d.x, l.width, p.width.toFloat())
-    val (sy, gy) = axis(l.y + d.y, l.height, p.height.toFloat())
-    return Snap(Offset(d.x + sx, d.y + sy), listOfNotNull(gx), listOfNotNull(gy))
+/** [l], one of [chosen], scaled by [f] and turned by [degrees] around the centre of the whole selection. */
+private fun transformed(chosen: List<DesignLayer>, l: DesignLayer, f: Float, degrees: Float): DesignLayer {
+    val b = union(chosen.map { it.box() })
+    return l.transformedAbout(0f, 0f, f, degrees, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 }
+
+/** Built-in fonts, then imported ones, each shown in its own face; [onPick] gets (font asset id, built-in font). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FontSheet(t: TextLayer, onDismiss: () -> Unit, onPick: (String?, String) -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.museApp
+    val tick = rememberTick()
+    val fonts = remember(tick) { app.muse.assets.list().filter { it.type == "font" }.reversed() }
+    val (importing, import) = rememberImporter { a -> if (a.type == "font") onPick(a.id, t.font) else ctx.toast("That is not a font. Pick a .ttf or .otf file.") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Fonts", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(enabled = !importing, onClick = { import(AssetKind.FONT) }) { Icon(MuseIcons.Upload, null); Spacer(Modifier.width(8.dp)); Text("Import font (.ttf, .otf)") }
+                if (importing) CircularProgressIndicator(Modifier.size(24.dp))
+            }
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(fonts, key = { it.id }) { a -> FontRow(a.name, app.renderer.typeface(a.id, "sans"), t.fontAsset == a.id) { onPick(a.id, t.font) } }
+                items(FONTS) { f -> FontRow(f.replaceFirstChar { it.uppercase() }, app.renderer.typeface(null, f), t.fontAsset == null && t.font == f) { onPick(null, f) } }
+            }
+            if (fonts.isEmpty()) Text("Imported fonts stay with your projects and backups.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FontRow(name: String, face: android.graphics.Typeface, chosen: Boolean, onClick: () -> Unit) {
+    val family = remember(face) { FontFamily(androidx.compose.ui.text.font.Typeface(face)) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+        .then(if (chosen) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(name, fontFamily = family, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text("Aa Bb 123", fontFamily = family, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Letter spacing, outline and the box behind the text; [onApply] gets the tool arguments. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TextStyleSheet(t: TextLayer, onDismiss: () -> Unit, onApply: (Array<Pair<String, Any?>>) -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Text style", style = MaterialTheme.typography.titleMedium)
+            FilterSlider("Letter spacing", t.letterSpacing, -0.2f..1f, "%.2f".format(t.letterSpacing)) { onApply(arrayOf("letterSpacing" to it)) }
+            Text("Outline", style = MaterialTheme.typography.titleSmall)
+            FilterSlider("Width", t.outlineWidth, 0f..maxOf(4f, t.fontSize * 0.2f), "${t.outlineWidth.roundToInt()} px") { onApply(arrayOf("outlineWidth" to it)) }
+            ColorRow(t.outlineColor, { onApply(arrayOf("outlineColor" to it, "outlineWidth" to if (t.outlineWidth > 0) t.outlineWidth else maxOf(1f, t.fontSize * 0.05f))) })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Background", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Switch(t.background != null, { on -> onApply(if (on) arrayOf("background" to "#FF000000") else arrayOf("removeBackground" to true)) })
+            }
+            if (t.background != null) {
+                ColorRow(t.background, { onApply(arrayOf("background" to it)) })
+                FilterSlider("Corners", t.backgroundRadius, 0f..t.fontSize, "${t.backgroundRadius.roundToInt()} px") { onApply(arrayOf("backgroundRadius" to it)) }
+            }
+        }
+    }
+}
+
+/** Smart-guide snapping of one layer dragged by [d] (as in Studio); see [snapMove]. */
+internal fun snap(p: DesignProject, l: DesignLayer, d: Offset): Guides = p.snapMove(setOf(l.id), d.x, d.y, maxOf(p.width, p.height) * 0.015f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -353,25 +451,12 @@ private fun hitTest(p: DesignProject, pt: Offset): DesignLayer? = p.layers.lastO
     kotlin.math.abs(lx) <= l.width / 2 && kotlin.math.abs(ly) <= l.height / 2
 }
 
-/** Scales a layer about its centre; text also scales its font. */
-private fun grow(l: DesignLayer, f: Float) = layerArgs(pinched(l, f, 0f))
-
 /** [l] scaled by [f] around its centre and turned by [degrees]; text also scales its font. */
-internal fun pinched(l: DesignLayer, f: Float, degrees: Float): DesignLayer {
-    val w = (l.width * f).coerceIn(1f, Limits.MAX_COORD)
-    val h = (l.height * f).coerceIn(1f, Limits.MAX_COORD)
-    val n = l.withCommon(x = l.x - (w - l.width) / 2, y = l.y - (h - l.height) / 2, width = w, height = h, rotation = (l.rotation + degrees) % 360)
-    return if (n is TextLayer) n.copy(fontSize = (n.fontSize * f).coerceIn(1f, 1000f)) else n
-}
-
-private fun layerArgs(l: DesignLayer): Array<Pair<String, Any?>> {
-    val base = arrayOf<Pair<String, Any?>>("x" to l.x, "y" to l.y, "width" to l.width, "height" to l.height, "rotation" to l.rotation)
-    return if (l is TextLayer) base + ("fontSize" to l.fontSize) else base
-}
+internal fun pinched(l: DesignLayer, f: Float, degrees: Float) = l.transformedAbout(0f, 0f, f, degrees, l.x + l.width / 2, l.y + l.height / 2)
 
 /** Which files an [AssetPickerSheet] offers: images, images and videos (clips), or audio. */
 enum class AssetKind(val types: Set<String>, val title: String) {
-    IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), AUDIO(setOf("audio"), "Audio")
+    IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), AUDIO(setOf("audio"), "Audio"), FONT(setOf("font"), "Fonts")
 }
 
 /** Import from the phone: returns whether an import is running and a launcher for [AssetKind]. */
@@ -395,11 +480,14 @@ fun rememberImporter(onImported: (Asset) -> Unit): Pair<Boolean, (AssetKind) -> 
     }
     val visual = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), onUri)
     val audio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onUri)
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), onUri)
     return importing to { kind ->
         when (kind) {
             AssetKind.IMAGE -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             AssetKind.CLIP -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             AssetKind.AUDIO -> audio.launch("audio/*")
+            // font MIME types vary by app, so any file is offered and importAsset checks it is a font
+            AssetKind.FONT -> document.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream"))
         }
     }
 }
@@ -409,9 +497,10 @@ fun rememberImporter(onImported: (Asset) -> Unit): Pair<Boolean, (AssetKind) -> 
 fun AssetTile(a: Asset, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val app = LocalContext.current.museApp
     Column(modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
-        val bmp = remember(a.id) { if (a.type == "audio") null else app.renderer.frame(a.id, 0)?.asImageBitmap() }
+        val bmp = remember(a.id) { if (a.type == "audio" || a.type == "font") null else app.renderer.frame(a.id, 0)?.asImageBitmap() }
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             if (bmp != null) Image(bmp, a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (a.type == "font") Text("Aa", fontFamily = remember(a.id) { FontFamily(androidx.compose.ui.text.font.Typeface(app.renderer.typeface(a.id, "sans"))) }, style = MaterialTheme.typography.headlineMedium)
             else Icon(MuseIcons.MusicNote, a.name, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

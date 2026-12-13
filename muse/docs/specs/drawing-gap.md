@@ -51,3 +51,14 @@ Known limits:
 - A layer with filters or fills is redrawn in full on each new stroke.
 - Each time-lapse frame renders the drawing from scratch.
 - A lasso cuts strokes, not the picture placed on a layer.
+
+## Batch 1 (v1.0 road): core design and brush system
+
+Done:
+- Poster layers: multi-select (long-press adds), Select all, Group/Ungroup without rasterising, multi-move/scale/turn, Duplicate/Delete of a selection.
+- Align (left/center/right/top/middle/bottom, to the selection or the page), Distribute (3+), smart guides to the page and to other layers' edges and centres.
+- Typography: import .ttf/.otf (stored as assets, so they reopen and travel in backups), 10 built-in faces, italic, underline, caps, letter spacing, outline, background box with rounded corners.
+- Brush engine: stamp tips (round/soft/square/stamps), spacing, angle and follow-stroke, roundness, taper in/out, pressure → size/opacity, flow, scatter and jitter, textures.
+- Library: 11 built-in presets, saved presets, favourites, stamps/textures/patterns (12 built-in plus images), pattern fills, .musebrush import/export, library in backups.
+
+Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts' italic in the picker; group naming in a layer list (Studio has no layer panel yet).

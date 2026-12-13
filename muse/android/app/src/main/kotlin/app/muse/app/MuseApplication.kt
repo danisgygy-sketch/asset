@@ -28,7 +28,7 @@ class MuseApplication : Application() {
         val assets = AssetStore(File(filesDir, "assets"))
         renderer = Renderer(assets)
         exporter = VideoExporter(this, assets, renderer)
-        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter))
+        muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
         if (agent.enabled) agent.setEnabled(true) // resume after a restart

@@ -39,6 +39,8 @@ class Muse(
     internal val platform: Platform,
     internal val newId: () -> String = { UUID.randomUUID().toString().replace("-", "").take(12) },
     internal val clock: () -> Long = System::currentTimeMillis,
+    /** Brush presets, favourites and materials; in memory unless given a file. */
+    val library: BrushLibrary = BrushLibrary(null),
 ) {
     /** [tx] groups an agent's changes made between begin and end of a transaction. */
     private class Entry(val projectId: String, val tool: String, val actor: String, val before: Project?, val after: Project?, val tx: Tx?)

@@ -146,6 +146,50 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Flip view").assertExists()
     }
 
+    @Test fun studioSelectsAllGroupsAlignsAndSpaces() {
+        val pid = f.poster()
+        show { StudioScreen(pid, back = {}) }
+        fun layers() = (app.muse.project(pid) as DesignProject).layers
+        rule.onNodeWithText("Select").performScrollTo().performClick()
+        rule.onNodeWithText("3 layers").assertExists()
+        rule.onNodeWithText("Group").performClick()
+        rule.onNodeWithText("Group · 3 layers").assertExists()
+        assertEquals(1, layers().map { it.group }.distinct().size)
+        val bandY = layers()[0].y
+        rule.onNodeWithText("Top").performScrollTo().performClick() // one group: aligns to the page as a whole
+        assertEquals(bandY - 120f, layers()[0].y, 0.5f)
+        rule.onNodeWithText("Ungroup").performClick()
+        assertTrue(layers().all { it.group == null })
+        rule.onNodeWithText("Space down").performScrollTo().performClick()
+        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Select").assertExists()
+    }
+
+    @Test fun drawingUsesPresetsAndOpensTheBrushEditorAndLibrary() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Brush").performClick() // the active brush: opens its options
+        rule.onNodeWithText("Calligraphy").performScrollTo().performClick()
+        rule.onRoot().performTouchInput { down(center); moveTo(center + Offset(150f, 60f)); up() }
+        val st = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last()
+        assertEquals(0.2f, st.spec!!.roundness)
+        rule.onNodeWithText("Edit brush").performScrollTo().performClick()
+        rule.onNodeWithText("Brush settings").assertExists()
+        rule.onNodeWithContentDescription("Brush preview").assertExists()
+    }
+
+    @Test fun drawingBrushLibraryShowsPresetsAndMaterials() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Brush").performClick()
+        rule.onNodeWithText("Library").performScrollTo().performClick()
+        rule.onNodeWithText("Brush library").assertExists()
+        rule.onAllNodesWithContentDescription("Add to favourites")[1].performClick()
+        assertEquals(setOf("pencil"), app.muse.library.favorites())
+        rule.onNodeWithText("Materials").performClick()
+        rule.onNodeWithText("Patterns (fill)").assertExists()
+    }
+
     @Test fun agentScreenShowsPairingAndUndoesAgentWork() {
         val pid = f.poster()
         show { AgentScreen(back = {}) }

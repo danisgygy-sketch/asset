@@ -16,7 +16,7 @@ object Bundle {
     const val FORMAT = 1
     const val MAX_FILE = 1L shl 30   // 1 GiB per entry
     const val MAX_TOTAL = 8L shl 30  // 8 GiB per backup
-    private val NAME = Regex("^(muse-bundle\\.json|assets/index\\.json|projects/[A-Za-z0-9_-]{1,64}\\.json|assets/[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9]{1,8})$")
+    private val NAME = Regex("^(muse-bundle\\.json|library\\.json|assets/index\\.json|projects/[A-Za-z0-9_-]{1,64}\\.json|assets/[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9]{1,8})$")
     internal fun allowed(name: String) = NAME.matches(name)
 }
 
@@ -28,6 +28,7 @@ fun Muse.exportBundle(out: OutputStream) {
         put("muse-bundle.json") { it.write("""{"format":${Bundle.FORMAT}}""".toByteArray()) }
         projectList().forEach { p -> put("projects/${p.id}.json") { it.write(museJson.encodeToString(Project.serializer(), p).toByteArray()) } }
         val list = assets.list(all = true).filter { assets.file(it).exists() }
+        put("library.json") { it.write(library.exportJson().toByteArray()) }
         put("assets/index.json") { it.write(museJson.encodeToString(ListSerializer(Asset.serializer()), list).toByteArray()) }
         list.forEach { a -> put("assets/${a.fileName}") { o -> assets.file(a).inputStream().use { it.copyTo(o) } } }
     }
@@ -71,10 +72,13 @@ fun Muse.importBundle(input: InputStream, scratch: File): ImportResult {
         }.orEmpty()
         index.forEach { a -> if (!Bundle.allowed("assets/${a.fileName}") || !File(tmp, "assets/${a.fileName}").isFile) fail("The backup is missing the file of asset '${a.name.take(40)}'.") }
 
+        val lib = File(tmp, "library.json").takeIf { it.exists() }?.readText()?.also { BrushLibrary(null).mergeJson(it) } // checked on a scratch library first
+
         // everything checked: now change the library
         val added = index.filter { assets.get(it.id) == null }.onEach { a ->
             assets.add(a.id, a.name, a.mimeType, a.width, a.height, a.sourceProjectId, a.createdAt, a.durationMs, a.hidden) { o -> File(tmp, "assets/${a.fileName}").inputStream().use { it.copyTo(o) } }
         }
+        lib?.let { library.mergeJson(it) }
         val renamed = addImported(projects)
         return ImportResult(projects.size, added.size, renamed)
     } finally {

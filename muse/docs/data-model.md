@@ -9,7 +9,8 @@ This page explains that code and the rules around it. It does not replace it.
 <app files dir>/
   projects/<projectId>.json     one file per project, written atomically (temp file, then rename)
   assets/index.json             the Asset Library index (list of Asset records)
-  assets/<assetId>.<png|jpg|webp>
+  assets/<assetId>.<png|jpg|webp|mp4|…|ttf|otf>
+  library.json                  saved brush presets, favourites and imported materials (built-ins are not stored)
 ```
 
 Exports go to `Pictures/Muse/` through MediaStore (Android 10+) and to the app's own Pictures folder on older versions.
@@ -40,7 +41,8 @@ Projects never embed image bytes; they point at assets by ID (architecture revie
 DrawingLayer: `id, name, visible, opacity (0–1), strokes: Stroke[], image: PlacedImage?`
 
 - `image` is an imported picture drawn under the strokes, for example for tracing. The eraser erases it too, but only on its own layer.
-- Stroke: `id, points, color, size, opacity, erase`.
+- Stroke: `id, points, color, size, opacity, erase, brush, at, spec`.
+  - `spec` (BrushSpec, optional) makes the stroke a custom brush drawn as stamps: `tip` (round/soft/square or a stamp material id), `spacing`, `angle`, `followStroke`, `roundness`, `taperStart`, `taperEnd`, `pressureSize`, `pressureOpacity`, `flow`, `scatter`, `sizeJitter`, `angleJitter`, `texture` (material id), `textureScale`. On a `fill` stroke, `texture` is the fill pattern.
   - `points` is a flat list `x0, y0, p0, x1, y1, p1, …`, where `p` is pressure from 0 to 1.
   - At most 10,000 points per stroke and 20,000 strokes per layer.
 - Drawings are stored as vectors, not pixels (ADR-003, Proposed). That makes undo and agent edits cheap and exact.
@@ -50,11 +52,11 @@ DrawingLayer: `id, name, visible, opacity (0–1), strokes: Stroke[], image: Pla
 
 `layers: DesignLayer[]` is ordered bottom to top, holds up to 100 layers, and may be empty.
 
-Every design layer has `id, name, visible, opacity, x, y, width, height, rotation`. `x, y` is the top-left corner, and rotation is in degrees around the center.
+Every design layer has `id, name, visible, opacity, x, y, width, height, rotation, blend, group`. Layers that share a `group` id select, move, align and copy together; the members of a group stay next to each other in the stack. `x, y` is the top-left corner, and rotation is in degrees around the center.
 
 | kind | extra fields |
 |---|---|
-| text | `text` (≤2000 chars), `fontSize`, `color`, `bold`, `align` (start/center/end), `font` (sans/serif/mono/condensed), `lineSpacing` (0.5–3), `shadow`. Height follows the text: lines × fontSize × 1.3 × lineSpacing |
+| text | `text` (≤2000 chars), `fontSize`, `color`, `bold`, `align` (start/center/end), `font` (sans/serif/mono/condensed/light/medium/black/cursive/casual/smallcaps), `fontAsset` (an imported font asset; overrides `font`), `lineSpacing` (0.5–3), `shadow`, `italic`, `underline`, `caps`, `letterSpacing` (em), `outlineColor`, `outlineWidth`, `background` (box colour or null), `backgroundRadius`. Height follows the text: lines × fontSize × 1.3 × lineSpacing |
 | shape | `shape` (rect/ellipse), `fill`, `cornerRadius`, `strokeColor`, `strokeWidth`, `gradient` (end color or null), `gradientAngle` (degrees, 90 = top to bottom) |
 | image | `assetId`, `crop` ([left, top, right, bottom] fractions cut away, or null) |
 
@@ -109,3 +111,7 @@ When the format changes:
 - `adjust: {brightness, contrast, saturation}` on image layers and video clips. Each value is -1..1, with 0 meaning unchanged and saturation -1 meaning grey. A missing value means no adjustment. The preview and the export use the same color matrix (`core/Effects.kt`).
 - `blend` on every design layer: `normal` (the default), `multiply`, `screen` or `overlay`. It applies in design projects only. Video overlays always draw normally, because the export composites them over the video as one picture.
 - Strokes have `brush`: `round` (the default), `pencil`, `marker` or `airbrush`. Eraser strokes are always round.
+
+## Brush library (Batch 1)
+
+`library.json`: `presets: BrushPreset[]` (`id, name, brush, size, opacity, spec`), `materials: Material[]` (`id, name, kind` = stamp/texture/pattern; the id is an image asset id) and `favorites: string[]`. Built-in presets and `builtin:*` materials live in code. Backups carry `library.json`; restoring merges it. A `.musebrush` file (`format: "muse-brushes"`, `version: 1`) holds presets plus the images of the materials they use, base64; importing gives them new ids and stores the images as hidden assets.

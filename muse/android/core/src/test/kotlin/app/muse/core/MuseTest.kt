@@ -540,4 +540,123 @@ class MuseTest {
         assertEquals(4, b.projectList().size)
         assertTrue(dir2.listFiles()!!.none { it.name.startsWith("import-") }) // scratch cleaned up
     }
+
+    @Test fun `groups move, align, distribute and copy as one, typography is validated and kept`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "Arrange", "preset" to "1:1").s("projectId")
+        fun shape(x: Int, y: Int, w: Int = 100) = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect", "x" to x, "y" to y, "width" to w, "height" to 100).s("layerId")
+        val a = shape(0, 0); val b = shape(500, 300); val c = shape(900, 900, 50); val d = shape(200, 600)
+        fun ids(vararg i: String) = JsonArray(i.map(::JsonPrimitive))
+        fun doc() = m.project(pid) as DesignProject
+        fun l(id: String) = doc().layers.first { it.id == id }
+
+        assertContains(m.err("studio_group_layers", "projectId" to pid, "layerIds" to ids(a)), "at least 2")
+        assertContains(m.err("studio_group_layers", "projectId" to pid, "layerIds" to ids(a, "nope")), "nope")
+        val g = m.ok("studio_group_layers", "projectId" to pid, "layerIds" to ids(a, c)).s("groupId")
+        assertEquals(listOf(b, a, c, d), doc().layers.map { it.id }) // gathered at the topmost member
+        assertEquals(g, l(a).group); assertEquals(null, l(b).group)
+
+        // a group aligns as one unit: its box's left edge goes to the canvas edge
+        m.ok("studio_align_layers", "projectId" to pid, "layerIds" to ids(a, c, b), "edge" to "right", "to" to "canvas")
+        assertEquals(1080f - 950f, l(a).x); assertEquals(1030f, l(c).x); assertEquals(980f, l(b).x)
+        m.ok("studio_align_layers", "projectId" to pid, "layerIds" to ids(b, d), "edge" to "top")
+        assertEquals(300f, l(d).y)
+
+        // distribute: outermost stay, equal gaps
+        val e = shape(0, 0); val f = shape(100, 0); val h = shape(980, 0)
+        m.ok("studio_distribute_layers", "projectId" to pid, "layerIds" to ids(e, f, h), "axis" to "horizontal")
+        assertEquals(0f, l(e).x); assertEquals(490f, l(f).x); assertEquals(980f, l(h).x)
+        assertContains(m.err("studio_distribute_layers", "projectId" to pid, "layerIds" to ids(e, f), "axis" to "vertical"), "at least 3")
+
+        // scale 2 around the selection centre
+        m.ok("studio_transform_layers", "projectId" to pid, "layerIds" to ids(e, f), "scale" to 2)
+        assertEquals(200f, l(e).width); assertEquals(-295f, l(e).x) // centre 50 is 245 left of the pair centre 295, doubled
+
+        val copies = m.ok("studio_duplicate_layers", "projectId" to pid, "layerIds" to ids(a, c)).jsonObject["layerIds"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(2, copies.size)
+        val ng = l(copies[0]).group
+        assertTrue(ng != null && ng != g && l(copies[1]).group == ng)
+        m.ok("studio_ungroup", "projectId" to pid, "layerId" to a)
+        assertEquals(null, l(c).group); assertEquals(ng, l(copies[1]).group)
+        m.ok("studio_delete_layers", "projectId" to pid, "layerIds" to ids(*copies.toTypedArray()))
+        assertEquals(7, doc().layers.size)
+        m.ok("projects_undo", "projectId" to pid)
+        assertEquals(9, doc().layers.size)
+
+        // snapping to canvas centre and to another layer's edge
+        val s = doc().snapMove(setOf(b), 3f, 0f, 8f)
+        assertEquals(0f, s.dx) // b's right edge (1080) already on the canvas edge; small drags hold
+        val moved = doc().snapMove(setOf(d), -195f, 0f, 8f) // d at x=200 -> left edge 5 snaps to 0
+        assertEquals(-200f, moved.dx); assertTrue(0f in moved.xs)
+
+        // typography
+        val t = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "Hi", "letterSpacing" to 0.1, "italic" to true, "outlineWidth" to 4, "outlineColor" to "#000000", "background" to "#FFCC00", "font" to "cursive").s("layerId")
+        var tl = l(t) as TextLayer
+        assertEquals(0.1f, tl.letterSpacing); assertTrue(tl.italic); assertEquals("#FFFFCC00", tl.background); assertEquals("cursive", tl.font)
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to t, "fontAsset" to "x"), "No font asset")
+        val font = m.assets.add("fnt", "Brand.ttf", byteArrayOf(0, 1, 0, 0), "font/ttf", 0, 0, null, 1L)
+        assertEquals("font", font.type)
+        assertEquals("font/otf", fontMime("OTTO".toByteArray())); assertEquals("font/ttf", fontMime(byteArrayOf(0, 1, 0, 0))); assertEquals(null, fontMime("\u0089PNG".toByteArray(Charsets.ISO_8859_1)))
+        assertEquals(1, m.ok("assets_search", "type" to "font").jsonArray.size)
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to t, "fontAsset" to "fnt", "removeBackground" to true, "caps" to true)
+        tl = l(t) as TextLayer
+        assertEquals("fnt", tl.fontAsset); assertEquals(null, tl.background); assertTrue(tl.caps); assertTrue(tl.italic)
+        val group2 = m.ok("studio_group_layers", "projectId" to pid, "layerIds" to ids(t, b)).s("groupId")
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to t, "fontSize" to 80)
+        assertEquals(group2, l(t).group) // editing a member keeps it in its group
+        val m2 = Muse(ProjectStore(File(dir, "projects")), AssetStore(File(dir, "assets")), FakePlatform())
+        assertEquals("fnt", ((m2.project(pid) as DesignProject).layers.first { it.id == t } as TextLayer).fontAsset)
+    }
+
+    @Test fun `custom brushes, presets, favourites, materials and brush files`() {
+        val m = Muse(ProjectStore(File(dir, "projects")), AssetStore(File(dir, "assets")), FakePlatform(), newId = { "id${++n}" }, clock = { 1000L }, library = BrushLibrary(File(dir, "library.json")))
+        val id = m.ok("drawing_create_document", "name" to "B", "width" to 400, "height" to 400).s("projectId")
+        val layer = (m.project(id) as DrawingProject).layers.last().id
+        m.ok("drawing_draw_stroke", "projectId" to id, "layerId" to layer, "points" to pts(10f, 10f, 200f, 200f), "tip" to "builtin:star", "spacing" to 0.8, "taperEnd" to 0.5, "texture" to "builtin:paper")
+        val st = (m.project(id) as DrawingProject).layers.last().strokes.last()
+        assertEquals("builtin:star", st.spec!!.tip); assertEquals(0.5f, st.spec!!.taperEnd); assertEquals("builtin:paper", st.spec!!.texture)
+        assertContains(m.err("drawing_draw_stroke", "projectId" to id, "layerId" to layer, "points" to pts(1f, 1f), "tip" to "nope"), "No stamp material")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to id, "layerId" to layer, "points" to pts(1f, 1f), "texture" to "builtin:star"), "No texture")
+        // a preset sets the brush; arguments override it
+        m.ok("drawing_draw_stroke", "projectId" to id, "layerId" to layer, "points" to pts(1f, 1f, 5f, 5f), "preset" to "chisel", "size" to 3)
+        val ch = (m.project(id) as DrawingProject).layers.last().strokes.last()
+        assertEquals(0.2f, ch.spec!!.roundness); assertEquals(3f, ch.size)
+        m.ok("drawing_fill", "projectId" to id, "layerId" to layer, "x" to 300, "y" to 50, "pattern" to "builtin:dots")
+        assertEquals("builtin:dots", (m.project(id) as DrawingProject).layers.last().strokes.last().spec!!.texture)
+
+        val saved = m.ok("brushes_save_preset", "name" to "My ink", "from" to "ink", "taperStart" to 0.4, "size" to 14).s("id")
+        assertContains(m.err("brushes_save_preset", "name" to "x", "id" to "pen"), "Built-in")
+        assertContains(m.err("brushes_delete_preset", "id" to "pen"), "Built-in")
+        m.ok("brushes_set_favorite", "id" to saved, "favorite" to true)
+        val list = m.ok("brushes_list").jsonArray
+        assertEquals(saved, list[0].s("id")) // favourites first
+        assertEquals(0.4f, m.library.preset(saved)!!.spec!!.taperStart); assertEquals(0.3f, m.library.preset(saved)!!.spec!!.taperEnd) // kept from 'ink'
+
+        val png = m.assets.add("stampimg", "Splat", byteArrayOf(1, 2, 3), "image/png", 10, 10, null, 1L)
+        m.ok("materials_add", "assetId" to png.id, "kind" to "stamp", "name" to "Splat")
+        m.ok("brushes_save_preset", "name" to "Splatter", "tip" to "stampimg", "scatter" to 1)
+        assertEquals(1, m.ok("materials_list", "kind" to "stamp").jsonArray.count { !it.jsonObject["builtin"]!!.jsonPrimitive.boolean })
+
+        val file = m.ok("brushes_export").s("data")
+        assertTrue("\"muse-brushes\"" in file && "AQID" in file) // the stamp image travels with it
+        // a fresh install imports them as new presets with their own material
+        val dir2 = File(dir, "other").apply { mkdirs() }
+        val m2 = Muse(ProjectStore(File(dir2, "p")), AssetStore(File(dir2, "a")), FakePlatform(), newId = { "x${++n}" }, library = BrushLibrary(null))
+        val ids = m2.ok("brushes_import", "data" to file).jsonObject["presetIds"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(2, ids.size)
+        val splat = ids.map { m2.library.preset(it)!! }.first { it.name == "Splatter" }
+        val mat = m2.library.material(splat.spec!!.tip)!!
+        assertEquals("stamp", mat.kind); assertTrue(m2.assets.get(mat.id)!!.hidden)
+        assertContains(m2.err("brushes_import", "data" to "{\"format\":\"other\"}"), "not a Muse brush file")
+        assertContains(m2.err("brushes_import", "data" to file.replace("\"stamp\"", "\"bogus\"")), "damaged")
+
+        // the library survives a restart and travels in backups
+        assertEquals(true, BrushLibrary(File(dir, "library.json")).favorites().contains(saved))
+        val zip = java.io.ByteArrayOutputStream().also { m.exportBundle(it) }.toByteArray()
+        val m3 = Muse(ProjectStore(File(dir2, "p3")), AssetStore(File(dir2, "a3")), FakePlatform(), library = BrushLibrary(null))
+        m3.importBundle(zip.inputStream(), dir2)
+        assertTrue(m3.library.presets().any { it.name == "My ink" }); assertTrue(saved in m3.library.favorites())
+        m.ok("materials_remove", "id" to "stampimg")
+        assertContains(m.err("materials_remove", "id" to "builtin:star"), "Built-in")
+    }
 }
