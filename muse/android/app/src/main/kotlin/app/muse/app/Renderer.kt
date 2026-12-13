@@ -235,6 +235,20 @@ class Renderer(private val assets: AssetStore) {
 
     /** The layer at full opacity onto [c], which must be (or sit on) a layer of its own; [p] is the document it belongs to. */
     internal fun drawLayerContent(c: Canvas, l: DrawingLayer, p: DrawingProject) {
+        drawUnmasked(c, l, p)
+        val m = l.mask?.takeIf { it.enabled } ?: return
+        // the mask's paint hides the layer (shows it, inverted): drawn apart, then cut out of what is already on [c]
+        val (w, h) = p.width to p.height
+        val s = minOf(1f, FILL_MAX / maxOf(w, h).toFloat())
+        val bmp = Bitmap.createBitmap(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()), Bitmap.Config.ARGB_8888)
+        Canvas(bmp).apply { scale(s, s) }.let { mc -> m.strokes.forEach { drawStroke(mc, it, w, h) } }
+        c.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(if (m.invert) PorterDuff.Mode.DST_IN else PorterDuff.Mode.DST_OUT)
+        })
+        bmp.recycle()
+    }
+
+    private fun drawUnmasked(c: Canvas, l: DrawingLayer, p: DrawingProject) {
         val (w, h) = p.width to p.height
         fun content(c: Canvas) = l.image?.let { im ->
             image(im.assetId)?.let {
@@ -728,7 +742,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         if (i == g0) base = l
 
         val old = activeLayer
-        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f &&
+        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.mask?.enabled != true && old.mask == l.mask &&
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" }
         if (appended) {
             val c = canvas(active!!)

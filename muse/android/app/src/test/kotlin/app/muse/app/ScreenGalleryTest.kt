@@ -230,5 +230,25 @@ class ScreenGalleryTest {
         rule.onNodeWithContentDescription("Select").performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(0f, -height * 0.1f)) } // inside the ring, off the red line
         shot("48-magic-wand")
+
+        // batch 6: markers and the magnetic timeline, layer masks, moving several layers
+        // markers outside the picture-in-picture (1–4 s): its preview frame arrives at its own pace, which made this shot flaky
+        f.call("studio_add_marker", "projectId" to video, "atMs" to 300, "name" to "Intro")
+        f.call("studio_add_marker", "projectId" to video, "atMs" to 4200, "name" to "Drop", "color" to "#FFE53935")
+        show { VideoScreen(video, back = {}) }
+        rule.onNodeWithText("Drop").performClick()
+        shot("49-video-markers")
+        val maskLayer = (app.muse.project(drawing) as app.muse.core.DrawingProject).layers.last().id // the one the screen opens on
+        fun line(vararg xy: Float) = kotlinx.serialization.json.JsonArray(xy.toList().chunked(2).map { kotlinx.serialization.json.JsonArray(it.map { v -> kotlinx.serialization.json.JsonPrimitive(v) }) })
+        f.call("drawing_draw_stroke", "projectId" to drawing, "layerId" to maskLayer, "size" to 160, "color" to "#FF43A047", "points" to line(300f, 1500f, 1750f, 1500f))
+        f.call("drawing_set_layer_mask", "projectId" to drawing, "layerId" to maskLayer, "action" to "add")
+        f.call("drawing_draw_stroke", "projectId" to drawing, "layerId" to maskLayer, "target" to "mask", "size" to 300, "points" to line(1024f, 1200f, 1024f, 1800f))
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Edit mask").performClick()
+        shot("50-drawing-mask")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Move layer").performClick()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("+ ", substring = true))[0].performScrollTo().performClick()
+        shot("51-move-layers")
     }
 }

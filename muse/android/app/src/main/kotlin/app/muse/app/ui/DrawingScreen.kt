@@ -95,6 +95,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
 
     var layerId by remember { mutableStateOf(project.layers.last().id) }
     if (project.layers.none { it.id == layerId }) layerId = project.layers.last().id
+    var maskEdit by remember { mutableStateOf(false) } // painting goes on the current layer's mask
+    var alsoMove by remember(id) { mutableStateOf(emptySet<String>()) } // move mode: other layers that move with this one
+    val target: Array<Pair<String, Any?>> = if (maskEdit) arrayOf("target" to "mask") else emptyArray()
     var color by remember { mutableStateOf("#FF111111") }
     var size by remember { mutableFloatStateOf(12f) }
     var opacity by remember { mutableFloatStateOf(1f) }
@@ -112,7 +115,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var wholeFolder by remember { mutableStateOf(false) } // move mode: the current layer's whole folder (group transform)
     fun transform(vararg a: Pair<String, Any?>) = project.layers.firstOrNull { it.id == layerId }?.folder?.takeIf { wholeFolder }
         ?.let { f -> ctx.run("drawing_transform_folder", "projectId" to id, "folderId" to f, *a) }
-        ?: ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, *a)
+        ?: if (alsoMove.isNotEmpty()) ctx.run("drawing_transform_layers", "projectId" to id, "layerIds" to JsonArray((alsoMove + layerId).map(::JsonPrimitive)), *a)
+        else ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, *a)
     // the ruler and symmetry live on the drawing: they load with it, follow undo, and are saved a moment after they change
     var ruler by remember(id) { mutableStateOf(project.guides?.ruler) }
     var symmetry by remember(id) { mutableStateOf(project.guides?.symmetry) }
@@ -134,7 +138,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     fun selectPixels(vararg a: Pair<String, Any?>) = ctx.run("drawing_select", "projectId" to id, *a)?.let { pixelSel = it.str("selectionId") }
     fun refine(vararg a: Pair<String, Any?>) = pixelSel?.let { selectPixels("from" to it, *a) }
     fun pixelAction(action: String) = pixelSel?.let { m ->
-        ctx.run("drawing_selection", "projectId" to id, "layerId" to layerId, "selection" to m, "action" to action, "color" to color, "opacity" to opacity)
+        ctx.run("drawing_selection", "projectId" to id, "layerId" to layerId, "selection" to m, "action" to action, "color" to color, "opacity" to opacity,
+            *(if (action == "fill" || action == "delete") target else emptyArray()))
             ?.also { r -> r.jsonObject["layerId"]?.let { layerId = it.jsonPrimitive.content } }
     }
     var rulerMenu by remember { mutableStateOf(false) }
@@ -165,6 +170,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     val bitmap = remember(rendered) { rendered.asImageBitmap() }
     if (selection != null && special != "lasso") selection = null
     val layer = project.layers.first { it.id == layerId }
+    if (maskEdit && layer.mask == null) maskEdit = false
+    alsoMove = alsoMove.filter { o -> o != layerId && project.layers.any { it.id == o } }.toSet()
+    fun mask(vararg a: Pair<String, Any?>) = ctx.run("drawing_set_layer_mask", "projectId" to id, "layerId" to layerId, *a)
     if (special == "path" && !layer.vector) special = null
     val editing = layer.strokes.firstOrNull { it.id == pathStroke && special == "path" }
     fun editPath(vararg a: Pair<String, Any?>) = editing?.let { ctx.run("drawing_edit_path", "projectId" to id, "layerId" to layerId, "strokeId" to it.id, *a) }
@@ -181,8 +189,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         }
     }
     // in Move mode the active layer (or the selection) is drawn separately so it can follow the finger before the change is committed
-    val split = remember(project, layerId, moving, selection) {
-        selection?.let { splitAt(app.renderer, project, layerId, it) } ?: if (moving) splitAt(app.renderer, project, layerId) else null
+    val split = remember(project, layerId, moving, selection, alsoMove) {
+        selection?.let { splitAt(app.renderer, project, layerId, it) } ?: if (!moving) null
+        else if (alsoMove.isEmpty()) splitAt(app.renderer, project, layerId) else splitAt(app.renderer, project, alsoMove + layerId)
     }
     fun select(action: String, vararg extra: Pair<String, Any?>) = selection?.let { poly ->
         val lasso = JsonArray(poly.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) })
@@ -244,6 +253,16 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.navigationBarsPadding()) {
+                    if (maskEdit && !moving) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val m = layer.mask!!
+                        Icon(MuseIcons.Mask, null, Modifier.size(18.dp))
+                        Text("Mask: paint hides, eraser shows", style = MaterialTheme.typography.labelMedium)
+                        FilterChip(!m.enabled, { mask("enabled" to !m.enabled) }, { Text("Turn off") })
+                        FilterChip(m.invert, { mask("invert" to !m.invert) }, { Text("Invert") })
+                        AssistChip({ mask("action" to "apply")?.let { maskEdit = false } }, { Text("Apply") })
+                        AssistChip({ mask("action" to "remove")?.let { maskEdit = false } }, { Text("Delete mask") })
+                        TextButton({ maskEdit = false }) { Text("Done") }
+                    }
                     when {
                         moving -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val folder = project.layers.firstOrNull { it.id == layerId }?.folder
@@ -253,6 +272,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             AssistChip({ transform("scale" to 1.1f) }, { Text("Bigger") })
                             AssistChip({ transform("flipX" to true) }, { Text("Flip") })
                             AssistChip({ transform("rotation" to 90) }, { Text("Turn 90°") })
+                            // multi-layer transform: tick the other layers that move along
+                            if (!wholeFolder) project.layers.asReversed().filter { it.id != layerId && !project.isLocked(it) }.forEach { o ->
+                                FilterChip(o.id in alsoMove, { alsoMove = if (o.id in alsoMove) alsoMove - o.id else alsoMove + o.id }, { Text("+ ${o.name}") })
+                            }
                         }
                         selection != null -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Drag to move", style = MaterialTheme.typography.labelMedium)
@@ -382,6 +405,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     ToolButton(MuseIcons.Lasso, "Lasso", special == "lasso") { tool(false, false, null); special = "lasso" }
                     ToolButton(MuseIcons.MagicWand, "Select", special == "wand") { tool(false, false, null); special = "wand" }
                     ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
+                    if (layer.mask != null) ToolButton(MuseIcons.Mask, if (maskEdit) "Stop editing the mask" else "Edit mask", maskEdit) { maskEdit = !maskEdit; if (special == "fill") special = null }
                     Box {
                         ToolButton(when { ruler?.perspective == true -> MuseIcons.Perspective; symmetry != null -> MuseIcons.Symmetry; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
                             "Rulers and symmetry", ruler != null || symmetry != null) { rulerMenu = true }
@@ -420,7 +444,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             // a drag with the fill tool is a lasso fill: show the shape filling in
                             "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
-                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel).let { s ->
+                            // on the mask the paint shows as a red tint (hide) or green (show again) until it lands
+                            else -> (if (maskEdit) MuseStroke("live", shape(pts), if (erase) "#8834C759" else "#88FF3B30", size, 1f, brush = brush, within = pixelSel)
+                                else MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel)).let { s ->
                                 symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
                             }
                         }
@@ -437,13 +463,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             selectPixels("color" to "#%08X".format(px), "tolerance" to selTolerance, *pixelSel.combine(selMode))
                         } else selectPixels("wand" to JsonArray(listOf(JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))))), "tolerance" to selTolerance, *pixelSel.combine(selMode))
                         "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
-                            "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear", *within)
+                            "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear", *within, *target)
                         "fill" -> {
                             val pat = pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()
                             val far = pts.chunked(3).any { hypot(it[0] - pts[0], it[1] - pts[1]) > 12f * project.width / 1000f }
-                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat, *within,
+                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat, *within, *target,
                                 "lasso" to JsonArray(pts.chunked(3).map { JsonArray(it.take(2).map(::JsonPrimitive)) }))
-                            else if (layer.vector) ctx.toast("Draw around the area: vector layers fill by lasso")
+                            else if (layer.vector || maskEdit) ctx.toast(if (maskEdit) "Draw around the area: masks fill by lasso" else "Draw around the area: vector layers fill by lasso")
                             else ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat, *within,
                                 "reference" to (fillRef?.takeIf { r -> r == "all" || project.layers.any { it.id == r } } ?: "layer"), "gap" to fillGap, "tolerance" to fillTolerance, "expand" to fillExpand)
                         }
@@ -455,9 +481,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
-                            if (erase && layer.vector && wholeErase) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
+                            if (erase && layer.vector && wholeErase && !maskEdit) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
                             else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within)
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within, *target)
                         }
                     }
                 }
@@ -476,7 +502,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         }
     }
 
-    if (showLayers) LayersSheet(project, layerId, { layerId = it }, onDismiss = { showLayers = false })
+    if (showLayers) LayersSheet(project, layerId, { layerId = it }, onEditMask = { maskEdit = true; showLayers = false }, onDismiss = { showLayers = false })
     if (showBrushEditor) BrushEditorSheet(brush, spec, size, color, onDismiss = { showBrushEditor = false }, onChange = { spec = it; presetName = "Custom" }) { name ->
         ctx.run("brushes_save_preset", "name" to name, "brush" to brush, "size" to size, "opacity" to opacity, *specArgs(spec ?: BrushSpec(spacing = 0.05f)))
             ?.let { presetName = name; spec = spec ?: BrushSpec(spacing = 0.05f); libraryVersion++; ctx.toast("Saved “$name” to your brushes") }
@@ -533,6 +559,13 @@ private fun splitAt(r: Renderer, p: DrawingProject, layerId: String): Split {
         r.bitmap(p.copy(background = "#00000000", layers = p.layers.drop(i + 1)), 2048).asImageBitmap(),
     )
 }
+
+/** Several layers lifted out together. shortcut: while dragging they show above the layers between them; fine for a preview. */
+private fun splitAt(r: Renderer, p: DrawingProject, ids: Set<String>): Split = Split(
+    r.bitmap(p.copy(layers = p.layers.filter { it.id !in ids }), 2048).asImageBitmap(),
+    r.bitmap(p.copy(background = "#00000000", layers = p.layers.filter { it.id in ids }), 2048).asImageBitmap(),
+    r.bitmap(p.copy(background = "#00000000", layers = emptyList()), 2048).asImageBitmap(),
+)
 
 /** Like [splitAt], with only what is inside [lasso] on the active layer lifted out. */
 private fun splitAt(r: Renderer, p: DrawingProject, layerId: String, lasso: List<Float>): Split {
@@ -760,7 +793,7 @@ private fun DrawingCanvas(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (String) -> Unit, onEditMask: () -> Unit = {}, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val id = project.id
     var dragId by remember { mutableStateOf<String?>(null) }
@@ -827,6 +860,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     Thumb(project, l.id, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Text((if (l.clip) "↳ " else "") + l.name + (if (l.image != null) " · image" else "") + if (l.vector) " · vector" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    l.mask?.let { m -> Icon(MuseIcons.Mask, if (m.enabled) "Masked" else "Mask off", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (m.enabled) 1f else 0.4f)) }
                     if (l.alphaLock) Icon(MuseIcons.AlphaLock, "Alpha locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (project.isLocked(l)) Icon(MuseIcons.Lock, "Locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index + 1) }, enabled = index < project.layers.size - 1) { Icon(MuseIcons.ExpandLess, "Move ${l.name} up") }
@@ -867,6 +901,15 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     AssistChip({ ctx.run("drawing_merge_down", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
                         { Text("Merge down") }, enabled = below, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
                     FilterChip(filters, { filters = !filters }, { Text("Filters") }, leadingIcon = { Icon(MuseIcons.Tune, null, Modifier.size(18.dp)) })
+                    // a mask hides parts without erasing them; "Hide all" starts hidden, then paint shows what you want
+                    fun mask(vararg a: Pair<String, Any?>) = ctx.run("drawing_set_layer_mask", "projectId" to id, "layerId" to l.id, *a)
+                    if (l.mask == null) {
+                        AssistChip({ mask("action" to "add")?.let { onEditMask() } }, { Text("Add mask") }, enabled = !project.isLocked(l), leadingIcon = { Icon(MuseIcons.Mask, null, Modifier.size(18.dp)) })
+                        AssistChip({ mask("action" to "add", "fill" to "hide")?.let { onEditMask() } }, { Text("Mask: hide all") }, enabled = !project.isLocked(l))
+                    } else {
+                        AssistChip({ onEditMask() }, { Text("Edit mask") }, enabled = !project.isLocked(l), leadingIcon = { Icon(MuseIcons.Mask, null, Modifier.size(18.dp)) })
+                        l.mask?.let { m -> FilterChip(m.enabled, { mask("enabled" to !m.enabled) }, { Text("Mask on") }) }
+                    }
                     TextButton(onClick = { ctx.run("drawing_clear_layer", "projectId" to id, "layerId" to l.id) }) { Text("Clear this layer") }
                 }
                 if (filters) {

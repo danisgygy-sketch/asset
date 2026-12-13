@@ -103,6 +103,19 @@ class ScreensTest {
         assertEquals(false, (app.muse.project(pid) as DrawingProject).guides?.ruler?.circle) // kept with the drawing
     }
 
+    @Test fun markersAndMagneticRippleDelete() {
+        val pid = f.video()
+        show { VideoScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Add marker").performClick()
+        assertEquals(1, (app.muse.project(pid) as app.muse.core.VideoProject).markers.size)
+        rule.onNodeWithText("Delete").assertExists() // the new marker's panel
+        // ripple delete of the first (2 s) clip, magnet on by default: a caption over the second clip moves 2 s earlier with it
+        val caption = f.call("studio_add_text_layer", "projectId" to pid, "text" to "Later", "startMs" to 3000, "endMs" to 4000).str("layerId")
+        rule.onAllNodes(androidx.compose.ui.test.hasText("sky.png"))[0].performClick()
+        rule.onNodeWithText("Delete").performScrollTo().performClick()
+        assertEquals(1000L, (app.muse.project(pid) as app.muse.core.VideoProject).timing[caption]!!.startMs)
+    }
+
     @Test fun magicWandSelectionKeepsPaintInside() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }

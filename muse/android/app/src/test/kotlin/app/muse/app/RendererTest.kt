@@ -555,4 +555,22 @@ class RendererTest {
         val fx = composition(p, assets, r).sequences.first().editedMediaItems.first().effects.audioProcessors
         assertTrue(fx.any { it.javaClass.simpleName == "GainEnvelope" })
     }
+
+    @Test fun layerMaskHidesWithoutErasingAndTheCacheAgrees() {
+        val ink = Stroke("s", listOf(10f, 50f, 1f, 90f, 50f, 1f), "#FF0000FF", 20f)
+        val hide = Stroke("m", listOf(50f, 20f, 1f, 50f, 80f, 1f), "#FF000000", 30f) // hides the middle
+        val back = Stroke("e", listOf(50f, 20f, 1f, 50f, 45f, 1f), "#FF000000", 30f, erase = true) // shows part of it again (y < 45)
+        fun p(m: LayerMask?) = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l", strokes = listOf(ink), mask = m)))
+        val b = r.bitmap(p(LayerMask(listOf(hide))), 100)
+        assertEquals(0xFFFFFF, b.rgb(50, 50)); assertEquals(0x0000FF, b.rgb(20, 50))
+        assertEquals(0x0000FF, r.bitmap(p(LayerMask(listOf(hide), enabled = false)), 100).rgb(50, 50)) // off: whole again
+        r.bitmap(p(LayerMask(listOf(hide), invert = true)), 100).let { assertEquals(0x0000FF, it.rgb(50, 50)); assertEquals(0xFFFFFF, it.rgb(20, 50)) }
+        assertEquals(0x0000FF, r.bitmap(p(LayerMask(listOf(hide, back))), 100).rgb(50, 42))
+        // the drawing cache shows the same, also after a stroke is added to the masked layer
+        val cache = DrawingCache(r, 100)
+        assertEquals(0xFFFFFF, cache.render(p(LayerMask(listOf(hide))), "l").getPixel(50, 50) and 0xFFFFFF)
+        val more = p(LayerMask(listOf(hide))).let { it.copy(layers = listOf(it.layers[0].copy(strokes = listOf(ink, ink.copy(id = "t", points = listOf(50f, 60f, 1f, 50f, 60f, 1f)))))) }
+        assertEquals(0xFFFFFF, cache.render(more, "l").getPixel(50, 60) and 0xFFFFFF)
+    }
 }
+

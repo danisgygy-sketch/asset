@@ -1320,4 +1320,93 @@ class MuseTest {
         m.ok("studio_set_mask", "projectId" to vid, "clipId" to c, "shape" to "alpha", "source" to t)
         assertEquals(t, (m.project(vid) as VideoProject).clips[0].mask!!.source)
     }
+
+    @Test fun `ripple edits, snapping, markers and closing audio gaps`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val song = m.assets.add("s", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 2000)
+        val vid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        fun v() = m.project(vid) as VideoProject
+        val a = m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clip.id, "trimEndMs" to 3000).s("clipId")
+        m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clip.id, "trimEndMs" to 4000)
+        val t = m.ok("studio_add_text_layer", "projectId" to vid, "text" to "Hi", "startMs" to 4000, "endMs" to 5000).s("layerId")
+        val early = m.ok("studio_add_text_layer", "projectId" to vid, "text" to "Intro", "startMs" to 500, "endMs" to 1500).s("layerId")
+        val music = m.ok("studio_add_audio_track", "projectId" to vid, "assetId" to song.id, "startMs" to 3500).s("clipId")
+        val mk = m.ok("studio_add_marker", "projectId" to vid, "atMs" to 6000, "name" to "Drop").s("markerId")
+        m.ok("studio_add_marker", "projectId" to vid, "atMs" to 1000)
+        assertEquals(listOf(1000L, 6000L), v().markers.map { it.atMs })
+
+        // ripple delete of the first clip: what followed moves 3 s earlier; the intro (inside the removed clip) stays
+        m.ok("studio_delete_clip", "projectId" to vid, "clipId" to a, "ripple" to true)
+        assertEquals(TimeRange(1000, 2000), v().timing[t]); assertEquals(TimeRange(500, 1500), v().timing[early])
+        assertEquals(500L, v().audio[0].startMs); assertEquals(3000L, v().markers.first { it.id == mk }.atMs)
+        m.ok("projects_undo", "projectId" to vid)
+        // without ripple nothing else moves
+        m.ok("studio_delete_clip", "projectId" to vid, "clipId" to a)
+        assertEquals(TimeRange(4000, 5000), v().timing[t])
+        m.ok("projects_undo", "projectId" to vid)
+        // ripple insert at the front pushes everything after 0 along by the new clip
+        m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clip.id, "trimEndMs" to 2000, "index" to 0, "ripple" to true)
+        assertEquals(TimeRange(6000, 7000), v().timing[t]); assertEquals(5500L, v().audio[0].startMs); assertEquals(8000L, v().markers.last().atMs)
+        // ripple trim: the clip at 2..5 s gets 1 s shorter, so what starts at or after its old end comes 1 s earlier
+        val second = v().clips[1].id
+        m.ok("studio_trim_clip", "projectId" to vid, "clipId" to second, "trimEndMs" to 2000, "ripple" to true)
+        assertEquals(TimeRange(5000, 6000), v().timing[t]); assertEquals(7000L, v().markers.last().atMs)
+
+        // snapping finds the nearest edit point within range
+        assertEquals(5000L, v().snap(5080, 100)); assertNull(v().snap(5300, 100))
+        assertEquals(4000L, v().snap(4040, 100, exclude = t)) // its own edges left out: the clip edge at 4 s
+        assertTrue(7000L in v().editPoints())
+
+        // markers: rename, move, delete
+        m.ok("studio_update_marker", "projectId" to vid, "markerId" to mk, "name" to "Chorus", "atMs" to 100)
+        assertEquals("Chorus", v().markers.first().name)
+        m.ok("studio_update_marker", "projectId" to vid, "markerId" to mk, "delete" to true)
+        assertEquals(1, v().markers.size)
+        assertContains(m.err("studio_update_marker", "projectId" to vid, "markerId" to "zz"), "No marker")
+
+        // closing audio gaps, and ripple delete on the audio track
+        val second2 = m.ok("studio_add_audio_track", "projectId" to vid, "assetId" to song.id, "startMs" to 9000).s("clipId")
+        m.ok("studio_close_gaps", "projectId" to vid)
+        assertEquals(listOf(0L, 2000L), v().audio.sortedBy { it.startMs }.map { it.startMs })
+        m.ok("studio_delete_clip", "projectId" to vid, "clipId" to music, "ripple" to true)
+        assertEquals(0L, v().audio.first { it.id == second2 }.startMs)
+    }
+
+    @Test fun `layer masks hide without erasing and several layers transform together`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 200, "height" to 200)
+        val pid = d.s("projectId"); val l = d.s("layerId")
+        fun layer(id: String) = (m.project(pid) as DrawingProject).layers.first { it.id == id }
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l, "points" to pts(20f, 20f, 80f, 20f))
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to l, "points" to pts(20f, 50f, 80f, 50f), "target" to "mask"), "no mask")
+        m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "add")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l, "points" to pts(20f, 20f, 40f, 20f), "target" to "mask")
+        m.ok("drawing_gradient", "projectId" to pid, "layerId" to l, "x1" to 0, "y1" to 0, "x2" to 0, "y2" to 100, "target" to "mask")
+        m.ok("drawing_fill", "projectId" to pid, "layerId" to l, "lasso" to pts(0f, 0f, 10f, 0f, 10f, 10f), "target" to "mask")
+        assertContains(m.err("drawing_fill", "projectId" to pid, "layerId" to l, "x" to 5, "y" to 5, "target" to "mask"), "lasso")
+        assertEquals(1, layer(l).strokes.size); assertEquals(3, layer(l).mask!!.strokes.size) // the artwork is untouched
+        m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "enabled" to false, "invert" to true)
+        assertEquals(LayerMask(layer(l).mask!!.strokes, enabled = false, invert = true), layer(l).mask)
+        assertContains(m.err("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "add"), "already")
+        // moving the layer moves its mask with it
+        m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to l, "dx" to 10, "dy" to 0)
+        assertEquals(30f, layer(l).mask!!.strokes[0].points[0], 0.01f)
+        // apply bakes it into a picture; remove drops it
+        m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "apply")
+        assertNull(layer(l).mask); assertNotNull(layer(l).image); assertTrue(layer(l).strokes.isEmpty())
+        m.ok("projects_undo", "projectId" to pid)
+        m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "remove")
+        assertNull(layer(l).mask)
+        m.ok("drawing_set_layer_mask", "projectId" to pid, "layerId" to l, "action" to "add", "fill" to "hide")
+        assertEquals("selection", layer(l).mask!!.strokes.single().brush)
+
+        // two layers scaled together around the centre of both
+        val l2 = m.ok("drawing_add_layer", "projectId" to pid).s("layerId")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l2, "points" to pts(100f, 100f, 130f, 100f))
+        m.ok("drawing_transform_layers", "projectId" to pid, "layerIds" to buildJsonArray { add(l); add(l2) }, "dx" to 5, "dy" to 7)
+        assertEquals(105f, layer(l2).strokes[0].points[0], 0.01f); assertEquals(35f, layer(l).strokes[0].points[0], 0.01f)
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l2, "locked" to true)
+        assertContains(m.err("drawing_transform_layers", "projectId" to pid, "layerIds" to buildJsonArray { add(l); add(l2) }, "dx" to 5), "locked")
+    }
 }

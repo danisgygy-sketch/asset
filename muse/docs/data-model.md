@@ -187,3 +187,21 @@ All new fields have defaults, so older files load unchanged (no format bump).
   `erase`, clears) the whole selection. Selections are frozen when made, so later painting does not move them. They are not
   cleaned up when no stroke uses them.
 - `VideoClip.fadeInMs`, `fadeOutMs`, `volumeKeys`: the clip's own sound, shaped like an `AudioClip`'s.
+
+## Timeline editing and layer masks (Batch 6)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `VideoProject.markers: [Marker{id, atMs, name, color}]`, sorted by time: bookmarks on the timeline.
+- Ripple (`ripple: true` on `studio_delete_clip`, `studio_add_video_clip` and `studio_trim_clip`): overlay timings, audio
+  starts and markers at or after the edited clip's old end (or the insert point) move by the change in video length.
+  Nothing moves to before the edit point, and overlays without a timing (shown the whole video) stay as they are. Items that
+  started inside a removed clip stay where they were. Ripple-deleting an audio clip moves the later audio clips back by its length.
+- Snapping (app only): a dragged overlay or audio clip snaps its start or end to the nearest edit point, which is one of: the
+  start or end of the video, a clip edge, an overlay or audio edge, or a marker.
+- `studio_close_gaps` moves audio clips back to where the one before them ends; overlaps (crossfades) are kept.
+- `DrawingLayer.mask: LayerMask{strokes, enabled, invert}`: a non-destructive mask. Its strokes are painted like a layer's.
+  Where they have paint the layer is hidden; with `invert` it shows only there. Erase strokes give the layer back. The layer's
+  own strokes are never changed. Tools paint the mask with `target: "mask"`. Transforms move the mask with the layer.
+  "Apply" bakes it into a picture layer, and merging a layer down bakes it too.
+- `drawing_transform_layers` moves, scales, turns or mirrors several layers as one, around the box of all their content.

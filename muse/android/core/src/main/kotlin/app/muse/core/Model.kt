@@ -89,7 +89,16 @@ data class DrawingLayer(
     val alphaLock: Boolean = false,
     /** A vector layer holds lines only, kept as editable paths: recolour, resize, reshape and erase parts of them later. */
     val vector: Boolean = false,
+    /** A non-destructive mask: hides parts of the layer without touching its strokes. */
+    val mask: LayerMask? = null,
 )
+
+/**
+ * A drawing layer's mask. Its [strokes] are painted like a layer's, and where they have paint the layer is hidden (erase
+ * strokes give it back). [invert]: the paint shows the layer instead. [enabled] false shows the layer whole for a while.
+ */
+@Serializable
+data class LayerMask(val strokes: List<Stroke> = emptyList(), val enabled: Boolean = true, val invert: Boolean = false)
 
 @Serializable
 data class PlacedImage(
@@ -387,6 +396,8 @@ data class VideoProject(
     val keyframes: Map<String, List<Keyframe>> = emptyMap(),
     override val formatVersion: Int = FORMAT_VERSION,
     override val guides: LayoutGuides? = null,
+    /** Named points in time, sorted by [Marker.atMs]. */
+    val markers: List<Marker> = emptyList(),
 ) : LayeredProject {
     /** Also drops the timing and keyframes of overlays that no longer exist. */
     override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
@@ -412,6 +423,10 @@ data class Adjust(val brightness: Float = 0f, val contrast: Float = 0f, val satu
 
 @Serializable
 data class TimeRange(val startMs: Long, val endMs: Long)
+
+/** A bookmark on the video timeline. */
+@Serializable
+data class Marker(val id: String, val atMs: Long, val name: String = "", val color: String = "#FFFFC107")
 
 /**
  * One animation key of an overlay, [atMs] after the overlay appears. Values are relative to the layer, so moving or
