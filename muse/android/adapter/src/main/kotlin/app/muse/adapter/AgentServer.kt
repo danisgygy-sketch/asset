@@ -38,11 +38,13 @@ class AgentServer(
 
     val connections: Int get() = clients.size
     val isRunning: Boolean get() = server?.isClosed == false
+    internal val address: InetAddress? get() = server?.inetAddress
 
     @Synchronized
     fun start() {
         if (isRunning) return
-        val s = ServerSocket(port, 8, InetAddress.getLoopbackAddress()) // never 0.0.0.0
+        // IPv4 127.0.0.1 exactly, never 0.0.0.0: Android's getLoopbackAddress() is ::1, which refuses the bridge's 127.0.0.1
+        val s = ServerSocket(port, 8, LOOPBACK)
         server = s
         Thread({ acceptLoop(s) }, "muse-agent-accept").apply { isDaemon = true }.start()
     }
@@ -134,6 +136,7 @@ class AgentServer(
 
     companion object {
         const val DEFAULT_PORT = 47615
+        val LOOPBACK: InetAddress = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
         const val MAX_LINE = 1 shl 20 // 1 MiB per request
         const val MAX_SOCKETS = 16
 

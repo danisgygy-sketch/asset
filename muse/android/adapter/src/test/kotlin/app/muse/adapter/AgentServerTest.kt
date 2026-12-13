@@ -82,6 +82,7 @@ class AgentServerTest {
     }
 
     @Test fun `listens on loopback only and reports connections`() {
+        assertEquals("127.0.0.1", server.address!!.hostAddress) // IPv4, which the bridge and curl use (not ::1)
         Client(17699).use { c -> c.send("""{"type":"hello","token":"$token"}"""); c.recv(); assertEquals(1, server.connections) }
         Thread.sleep(200)
         assertEquals(0, server.connections)

@@ -16,8 +16,8 @@ android {
         applicationId = "app.muse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "1.0.1"
     }
 
     // The release key lives outside the repo (docs/release.md): MUSE_KEYSTORE_PROPERTIES or ~/.muse/keystore.properties
