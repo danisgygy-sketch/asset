@@ -106,7 +106,7 @@ class Renderer(private val assets: AssetStore) {
     fun draw(c: Canvas, p: Project, onlyLayer: String? = null, timeMs: Long = 0) {
         if (onlyLayer == null) c.drawColor(colorToArgb(p.background))
         when (p) {
-            is DrawingProject -> if (onlyLayer != null) p.layers.filter { it.id == onlyLayer }.forEach { drawLayer(c, it, p) } else drawLayers(c, p)
+            is DrawingProject -> p.effective().let { e -> if (onlyLayer != null) e.layers.filter { it.id == onlyLayer }.forEach { drawLayer(c, it, e) } else drawLayers(c, e) }
             is DesignProject -> p.layers.filter { it.visible }.forEach { drawLayer(c, it) }
             is VideoProject -> {
                 val starts = p.clipStarts()
@@ -115,14 +115,19 @@ class Renderer(private val assets: AssetStore) {
                 if (i >= 0) {
                     val clip = p.clips[i]
                     val inClip = (timeMs - starts[i]).coerceIn(0, clip.lengthMs - 1)
-                    frame(clip.assetId, clip.trimStartMs + inClip)?.let { f ->
-                        val s = minOf(p.width.toFloat() / f.width, p.height.toFloat() / f.height)
-                        val (w, h) = f.width * s to f.height * s
-                        c.drawBitmap(f, null, RectF((p.width - w) / 2, (p.height - h) / 2, (p.width + w) / 2, (p.height + h) / 2),
-                            Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) })
+                    frame(clip.assetId, clip.trimStartMs + clip.sourceAt(inClip))?.let { f ->
+                        // as the export: crop, fit or fill the frame, then the clip's move, scale and turn around the centre
+                        val (w, h) = p.width.toFloat() to p.height.toFloat()
+                        c.save()
+                        c.translate(w / 2 + clip.x, h / 2 + clip.y); c.rotate(clip.rotation); c.scale(clip.scale, clip.scale); c.translate(-w / 2, -h / 2)
+                        drawFrame(c, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter(colorMatrix(clip.adjust, p.fadeAt(i, inClip))) })
+                        c.restore()
                     }
                 }
-                overlaysAt(p, timeMs).forEach { drawLayer(c, it) }
+                // picture-in-picture tracks sit under titles and stickers, as in the export where the compositor draws them first
+                val shown = overlaysAt(p, timeMs)
+                shown.filterIsInstance<VideoLayer>().forEach { v -> drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0))) }
+                shown.filter { it !is VideoLayer }.forEach { drawLayer(c, it) }
             }
         }
     }
@@ -178,8 +183,10 @@ class Renderer(private val assets: AssetStore) {
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             val argb = colorToArgb(st.color).let { (((it ushr 24) * st.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
             val before = st.spec?.texture?.let { px.copyOf() }
+            val locked = if (st.alphaLock) px.copyOf() else null
             floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb)
             if (before != null) material(st.spec!!.texture!!, false)?.let { m -> patterned(px, before, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) }
+            if (st.alphaLock) locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
         if (l.blur > 0f) {
@@ -300,6 +307,14 @@ class Renderer(private val assets: AssetStore) {
 
     /** One stroke onto [c]; fills need the layer's pixels and are painted by [drawLayerContent]. */
     internal fun drawStroke(c: Canvas, s: Stroke) {
+        if (!s.alphaLock || s.erase || s.brush == "fill") return paintStroke(c, s)
+        // alpha lock: the paint only lands on what the layer (the canvas layer under it) already has
+        val save = c.saveLayer(null, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) })
+        paintStroke(c, s)
+        c.restoreToCount(save)
+    }
+
+    private fun paintStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
         if (n == 0 || s.brush == "fill") return
@@ -340,7 +355,18 @@ class Renderer(private val assets: AssetStore) {
 
     // ------------------------------------------------ design layers
 
-    private fun drawLayer(c: Canvas, l: DesignLayer) {
+    /** [f] cropped by [crop] into [box]: whole inside it (fit) or covering it, cut at its edges (fill). */
+    private fun drawFrame(c: Canvas, f: Bitmap, crop: List<Float>?, fit: String, box: RectF, paint: Paint = Paint(Paint.FILTER_BITMAP_FLAG)) {
+        val src = crop?.let { (l, t, r, b) -> Rect((f.width * l).roundToInt(), (f.height * t).roundToInt(), (f.width * (1 - r)).roundToInt(), (f.height * (1 - b)).roundToInt()) } ?: Rect(0, 0, f.width, f.height)
+        val k = if (fit == "fill") maxOf(box.width() / src.width(), box.height() / src.height()) else minOf(box.width() / src.width(), box.height() / src.height())
+        val (w, h) = src.width() * k to src.height() * k
+        c.save()
+        c.clipRect(box)
+        c.drawBitmap(f, src, RectF(box.centerX() - w / 2, box.centerY() - h / 2, box.centerX() + w / 2, box.centerY() + h / 2), paint)
+        c.restore()
+    }
+
+    private fun drawLayer(c: Canvas, l: DesignLayer, sourceMs: Long = 0) {
         val save = when {
             l.blend != "normal" -> c.saveLayer(null, Paint().apply { alpha = (l.opacity * 255).roundToInt(); blend(l.blend) })
             l.opacity < 1f -> c.saveLayerAlpha(null, (l.opacity * 255).roundToInt())
@@ -384,6 +410,7 @@ class Renderer(private val assets: AssetStore) {
                 }
                 layout.draw(c)
             }
+            is VideoLayer -> frame(l.assetId, l.trimStartMs + sourceMs)?.let { drawFrame(c, it, l.crop, l.fit, box) } ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
             is ImageLayer -> image(l.assetId)?.let { bmp ->
                 val src = l.crop?.let { (cl, ct, cr, cb) -> Rect((bmp.width * cl).roundToInt(), (bmp.height * ct).roundToInt(), (bmp.width * (1 - cr)).roundToInt(), (bmp.height * (1 - cb)).roundToInt()) }
                 c.drawBitmap(bmp, src, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { colorFilter = filter(colorMatrix(l.adjust)) })
@@ -441,7 +468,8 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
     /** Strokes rasterized so far; tests use it to prove appends are incremental. */
     var strokesDrawn = 0; private set
 
-    fun render(p: DrawingProject, activeId: String): Bitmap {
+    fun render(doc: DrawingProject, activeId: String): Bitmap {
+        val p = doc.effective()
         val i = p.layers.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: p.layers.lastIndex
         val l = p.layers[i]
         val s = minOf(1f, maxSize.toFloat() / maxOf(p.width, p.height))
@@ -455,7 +483,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
 
         val newFrame = listOf(p.id, p.width, p.height, p.background, l.id, i, maxSize)
         val sameOthers = newFrame == frame && others.size == p.layers.size - 1 &&
-            p.layers.filterIndexed { j, _ -> j != i }.withIndex().all { (j, o) -> o === others[j] }
+            p.layers.filterIndexed { j, _ -> j != i }.withIndex().all { (j, o) -> o === others[j] || o == others[j] } // folders hand out equal copies
         if (!sameOthers) {
             below = blank().also { b -> canvas(b).let { c -> r.draw(c, p.copy(layers = p.layers.take(g0))) } }
             // the group's own blend is applied when composing, so it is drawn normally here

@@ -115,3 +115,17 @@ When the format changes:
 ## Brush library (Batch 1)
 
 `library.json`: `presets: BrushPreset[]` (`id, name, brush, size, opacity, spec`), `materials: Material[]` (`id, name, kind` = stamp/texture/pattern; the id is an image asset id) and `favorites: string[]`. Built-in presets and `builtin:*` materials live in code. Backups carry `library.json`; restoring merges it. A `.musebrush` file (`format: "muse-brushes"`, `version: 1`) holds presets plus the images of the materials they use, base64; importing gives them new ids and stores the images as hidden assets.
+
+## Video composition, speed and folders (Batch 2)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `VideoClip` adds `speed` (0.1–10), `ramp` (`[{at 0–1, speed}]`, 2–20 points; replaces `speed`), `keepPitch`,
+  and a placement inside the frame: `x`, `y` (px from centre), `scale`, `rotation` (° clockwise), `crop` ([l, t, r, b] fractions), `fit` (`fit`|`fill`).
+  `lengthMs` is the played length: the source part is stepped every 50 ms at the curve's speed (`Speed.kt`, the same steps Media3 is given).
+- `VideoLayer` (`kind: "video"`): picture-in-picture on its own track — `assetId`, trims, `volume`, speed fields, `crop`, `fit`.
+  Its `timing` end is always start + played length. At most 4 per project. In export each becomes its own Media3 sequence
+  (topmost first, gaps around its window) placed by `VideoCompositorSettings` with the layer's keyframed box and opacity.
+- `DrawingProject.folders: [LayerFolder{id, name, visible, opacity, locked, collapsed}]`; `DrawingLayer` adds `folder`, `locked`, `alphaLock`.
+  A folder's layers sit together in the stack; a folder with no layers is dropped. A folder's visibility and opacity multiply into its layers when drawn.
+- `Stroke.alphaLock`: painted only where the layer already had paint (set from the layer's alpha lock when the stroke is made; erasing ignores it).

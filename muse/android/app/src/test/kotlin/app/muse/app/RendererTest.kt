@@ -328,4 +328,70 @@ class RendererTest {
         assertTrue(Color.red(air.getPixel(50, 64)) < 255)      // and spreads past the brush edge
         assertTrue(!pencil.sameAs(round) && Color.red(pencil.getPixel(50, 50)) > 0)
     }
+
+    private fun solid(id: String, c: Int, w: Int = 32, h: Int = 18) = assets.add(id, id, java.io.ByteArrayOutputStream().also {
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(c) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+    }.toByteArray(), "image/png", w, h, null, 0)
+
+    @Test fun clipTransformCropFillAndPictureInPicture() {
+        val red = solid("red", Color.RED); val blue = solid("blue", Color.BLUE)
+        // half size, moved right by a quarter: the 100x56 fitted picture becomes 50x28 centred at (75, 50)
+        val moved = VideoClip("c", red.id, 0, 2000, scale = 0.5f, x = 25f)
+        val pip = VideoLayer("p", "cam", 60f, 0f, 30f, 30f, blue.id, 0, 1000)
+        val p = VideoProject("v", "V", 100, 100, "#FF000000", clips = listOf(moved), layers = listOf(pip), timing = mapOf("p" to TimeRange(0, 1000)))
+        val a = r.bitmap(p, 100, timeMs = 500)
+        assertEquals(0x000000, a.rgb(40, 50)); assertEquals(0xFF0000, a.rgb(80, 50)); assertEquals(0x000000, a.rgb(80, 30))
+        assertEquals(0x0000FF, a.rgb(75, 15)) // the picture-in-picture box, on top
+        assertEquals(0x000000, r.bitmap(p, 100, timeMs = 1500).rgb(75, 15)) // after its window
+        // turned a quarter: now taller than wide
+        val turned = r.bitmap(p.copy(clips = listOf(VideoClip("c", red.id, 0, 2000, rotation = 90f)), layers = emptyList()), 100)
+        assertEquals(0xFF0000, turned.rgb(50, 10)); assertEquals(0x000000, turned.rgb(10, 50))
+        // fill covers the frame; a crop keeps only part of the picture
+        assertEquals(0xFF0000, r.bitmap(p.copy(clips = listOf(VideoClip("c", red.id, 0, 2000, fit = "fill")), layers = emptyList()), 100).rgb(50, 5))
+        // left half red, right half blue (wide enough that smoothing does not mix them)
+        val src = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED); for (x in 20 until 40) for (y in 0 until 20) setPixel(x, y, Color.BLUE) }
+        val lr = assets.add("lr2", "lr", java.io.ByteArrayOutputStream().also { src.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(), "image/png", 40, 20, null, 0)
+        val cropped = r.bitmap(p.copy(clips = listOf(VideoClip("c", lr.id, 0, 2000, fit = "fill", crop = listOf(0.5f, 0f, 0f, 0f))), layers = emptyList()), 100)
+        assertEquals(0x0000FF, cropped.rgb(10, 50)); assertEquals(0x0000FF, cropped.rgb(90, 50))
+    }
+
+    @Test fun alphaLockPaintsOnlyOverPaintAndFoldersHideAndFade() {
+        val base = Stroke("b", listOf(0f, 50f, 1f, 100f, 50f, 1f), "#FF0000FF", 20f)
+        val over = Stroke("o", listOf(50f, 0f, 1f, 50f, 100f, 1f), "#FFFF0000", 20f, alphaLock = true)
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l", strokes = listOf(base, over), alphaLock = true)))
+        val b = r.bitmap(p, 100)
+        assertEquals(0xFF0000, b.rgb(50, 50)) // red where blue was
+        assertEquals(0xFFFFFF, b.rgb(50, 20)) // nothing where the layer was empty
+        assertEquals(0x0000FF, b.rgb(20, 50))
+        // the cache draws the same as a full render
+        assertEquals(0xFF0000, DrawingCache(r, 100).render(p, "l").getPixel(50, 50) and 0xFFFFFF)
+        // a hidden folder hides its layers; a faded one fades them
+        val f = p.copy(layers = p.layers.map { it.copy(folder = "f") }, folders = listOf(LayerFolder("f", "F", visible = false)))
+        assertEquals(0xFFFFFF, r.bitmap(f, 100).rgb(20, 50))
+        val faded = r.bitmap(f.copy(folders = listOf(LayerFolder("f", "F", opacity = 0.5f))), 100).rgb(20, 50)
+        assertTrue(Color.blue(faded) == 255 && Color.red(faded) in 120..135)
+    }
+
+    @Test fun compositionStacksPictureInPictureTracksWithSpeedAndTimedVisibility() {
+        val v = assets.add("v", "v", byteArrayOf(0), "video/mp4", 16, 16, null, 0, durationMs = 8000)
+        val clip = VideoClip("c", v.id, 0, 4000, speed = 2f, scale = 0.5f, crop = listOf(0.1f, 0f, 0f, 0f))
+        val top = VideoLayer("top", "top", 10f, 10f, 200f, 200f, v.id, 0, 1000)
+        val under = VideoLayer("under", "under", 300f, 10f, 200f, 200f, v.id, 0, 3000, ramp = SPEED_CURVES["bullet"])
+        val p = VideoProject("p", "P", 1080, 1920, clips = listOf(clip), layers = listOf(under, top),
+            timing = mapOf("top" to TimeRange(500, 1500), "under" to TimeRange(0, 1800)))
+        val c = composition(p, assets, r)
+        // topmost first (the compositor draws input 0 on top), then the main track
+        assertEquals(3, c.sequences.size)
+        assertEquals(3, c.sequences[0].editedMediaItems.size) // gap, the clip, gap up to the end (2000 ms)
+        assertEquals(1, c.sequences[1].editedMediaItems.size) // starts at 0 and, slowed down, outlasts the video: no gaps
+        val settings = c.videoCompositorSettings
+        fun alpha(input: Int, ms: Long) = settings.getOverlaySettings(input, ms * 1000).let { (it as androidx.media3.effect.StaticOverlaySettings).alphaScale }
+        assertEquals(0f, alpha(0, 200)); assertEquals(1f, alpha(0, 800)); assertEquals(0f, alpha(0, 1600))
+        assertEquals(1f, alpha(1, 100))
+        val ramp = speedOf(under)
+        assertEquals(3f, ramp.getSpeed(0)); assertEquals(SPEED_STEP_MS * 1000, ramp.getNextSpeedChangeTimeUs(0))
+        assertEquals(androidx.media3.common.C.TIME_UNSET, speedOf(clip).getNextSpeedChangeTimeUs(0)); assertEquals(2f, speedOf(clip).getSpeed(123))
+        // no picture-in-picture: no compositor settings needed
+        assertEquals(1, composition(p.copy(layers = emptyList()), assets, r).sequences.size)
+    }
 }

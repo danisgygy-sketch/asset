@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,6 +108,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 ToolItem(MuseIcons.Movie, "Clip") { picker = AssetKind.CLIP }
                                 ToolItem(MuseIcons.TextFields, "Text", duration > 0) { addingText = true }
+                                ToolItem(MuseIcons.PictureInPicture, "Overlay", duration > 0 && project.layers.count { it is VideoLayer } < Limits.MAX_VIDEO_TRACKS) { picker = AssetKind.VIDEO }
                                 ToolItem(MuseIcons.EmojiEmotions, "Sticker", duration > 0) { picker = AssetKind.IMAGE }
                                 ToolItem(MuseIcons.MusicNote, "Audio", duration > 0) { picker = AssetKind.AUDIO }
                             }
@@ -174,6 +180,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 AssetKind.CLIP -> ctx.run("studio_add_video_clip", "projectId" to id, "assetId" to assetId)?.let { selected = Track.CLIP to it.str("clipId") }
                 AssetKind.IMAGE -> ctx.run("studio_add_image_layer", "projectId" to id, "assetId" to assetId, "startMs" to playhead,
                     "endMs" to minOf(duration, playhead + 3000).coerceAtLeast(playhead + Limits.MIN_CLIP_MS))?.let { selected = Track.OVERLAY to it.str("layerId") }
+                AssetKind.VIDEO -> ctx.run("studio_add_video_layer", "projectId" to id, "assetId" to assetId, "startMs" to playhead)?.let { selected = Track.OVERLAY to it.str("layerId") }
                 AssetKind.AUDIO -> ctx.run("studio_add_audio_track", "projectId" to id, "assetId" to assetId)?.let { selected = Track.AUDIO to it.str("clipId") }
                 AssetKind.FONT -> {}
             }
@@ -211,7 +218,8 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
         // only a finger on the timeline moves the playhead: our own scrollTo above lands exactly on the target, so it never feeds back
         snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (v, moving) -> if (moving && v != target) scrub((v / pxPerMs).roundToLong()) }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // many overlay tracks scroll up and down; the playhead spans them all
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
         val half = maxWidth / 2
         Box(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = half, vertical = 4.dp)) {
             Column(Modifier.width(total.dp() + 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -233,11 +241,14 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
                         contentAlignment = Alignment.Center,
                     ) { Icon(MuseIcons.Add, "Add clip", tint = MaterialTheme.colorScheme.onPrimary) }
                 }
-                TrackRow {
-                    p.layers.forEach { l ->
+                // one track per overlay, the topmost first, as layered editors show them
+                if (p.layers.isEmpty()) TrackRow {}
+                p.layers.asReversed().forEach { l ->
+                    TrackRow {
                         val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
                         val label = if (l is TextLayer) "T " + l.text.lineSequence().first() else l.name
-                        Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, Color(0xFFC43E00), selected == Track.OVERLAY to l.id) { onSelect(Track.OVERLAY to l.id) }
+                        val thumb = if (l is VideoLayer) remember(l.assetId, l.trimStartMs) { app.renderer.frame(l.assetId, l.trimStartMs)?.asImageBitmap() } else null
+                        Bar(t.startMs.dp(), (t.endMs - t.startMs).dp(), label, if (l is VideoLayer) Color(0xFF6A1B9A) else Color(0xFFC43E00), selected == Track.OVERLAY to l.id, thumb) { onSelect(Track.OVERLAY to l.id) }
                     }
                 }
                 TrackRow {
@@ -248,7 +259,7 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
             }
         }
         // the playhead stays put; the tracks move under it
-        Box(Modifier.align(Alignment.TopCenter).width(2.dp).height(20.dp + 48.dp + 32.dp * 2 + 20.dp).background(MaterialTheme.colorScheme.onSurface))
+        Box(Modifier.matchParentSize()) { Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface)) }
     }
 }
 
@@ -289,7 +300,11 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
     val index = p.clips.indexOf(c)
     PanelHeader("${asset?.name ?: "Clip"} · ${formatMs(c.lengthMs)}", onDone)
     var adjusting by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
+        ToolItem(MuseIcons.Move, if (c.placed) "Transform (on)" else "Transform") { sheet = "transform" }
+        ToolItem(MuseIcons.Crop, "Crop") { sheet = "crop" }
+        if (asset?.type == "video") ToolItem(MuseIcons.Gauge, speedLabel(c)) { sheet = "speed" }
         ToolItem(MuseIcons.Scissors, "Split") { ctx.run("studio_split_clip", "projectId" to p.id, "clipId" to c.id, "atMs" to playhead) }
         ToolItem(MuseIcons.ChevronLeft, "Earlier", index > 0) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index - 1) }
         ToolItem(MuseIcons.ChevronRight, "Later", index < p.clips.size - 1) { ctx.run("studio_move_clip", "projectId" to p.id, "clipId" to c.id, "index" to index + 1) }
@@ -301,6 +316,11 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
             { Text("Fade in from previous") }, enabled = index > 0)
     }
     if (adjusting) AdjustSheet(c.adjust, onDismiss = { adjusting = false }) { ctx.run("studio_set_clip_look", "projectId" to p.id, "clipId" to c.id, *it) }
+    when (sheet) {
+        "transform" -> TransformSheet(p, c) { sheet = null }
+        "crop" -> CropSheet(c.crop, c.id, onDismiss = { sheet = null }) { v -> ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, "crop" to JsonArray(v.map(::JsonPrimitive))) }
+        "speed" -> SpeedSheet(p.id, "clipId" to c.id, c) { sheet = null }
+    }
     if (asset?.type == "video") {
         val len = (asset.durationMs ?: c.trimEndMs).toFloat()
         var range by remember(c) { mutableStateOf(c.trimStartMs.toFloat()..c.trimEndMs.toFloat()) }
@@ -327,9 +347,19 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
 private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer) -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     fun update(vararg a: Pair<String, Any?>) = ctx.run("studio_update_layer", "projectId" to p.id, "layerId" to l.id, *a)
-    PanelHeader(if (l is TextLayer) "Text overlay" else l.name, onDone)
+    PanelHeader(if (l is TextLayer) "Text overlay" else if (l is VideoLayer) "${l.name} · ${formatMs(l.lengthMs)}" else l.name, onDone)
+    var sheet by remember { mutableStateOf<String?>(null) }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         if (l is TextLayer) ToolItem(MuseIcons.Edit, "Edit text") { onEditText(l) }
+        if (l is VideoLayer) {
+            ToolItem(MuseIcons.Gauge, speedLabel(l)) { sheet = "speed" }
+            ToolItem(MuseIcons.Crop, "Crop") { sheet = "crop" }
+            ToolItem(MuseIcons.FrameCorners, if (l.fit == "fill") "Fill" else "Fit") { update("fit" to if (l.fit == "fill") "fit" else "fill") }
+            // picture-in-picture corners, a small margin in from the edges
+            val m = minOf(p.width, p.height) * 0.04f
+            listOf("Top left" to (m to m), "Top right" to (p.width - l.width - m to m), "Bottom left" to (m to p.height - l.height - m), "Bottom right" to (p.width - l.width - m to p.height - l.height - m))
+                .forEach { (label, xy) -> ToolItem(MuseIcons.PictureInPicture, label) { update("x" to xy.first, "y" to xy.second) } }
+        }
         listOf(Triple("Top", 0.08f, MuseIcons.AlignTop), Triple("Middle", 0.5f, MuseIcons.AlignMiddle), Triple("Bottom", 0.85f, MuseIcons.AlignBottom)).forEach { (label, f, icon) ->
             ToolItem(icon, label) { update("y" to (p.height * f - if (f == 0.5f) l.height / 2 else if (f > 0.5f) l.height else 0f), "x" to (p.width - l.width) / 2) }
         }
@@ -343,6 +373,26 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, onEditText: (TextLayer
         AssistChip({ ctx.run("studio_clear_keyframes", "projectId" to p.id, "layerId" to l.id) }, { Text("None") }, enabled = p.keyframes[l.id] != null)
     }
     val t = p.timing[l.id] ?: TimeRange(0, p.durationMs)
+    if (l is VideoLayer) {
+        when (sheet) {
+            "speed" -> SpeedSheet(p.id, "layerId" to l.id, l) { sheet = null }
+            "crop" -> CropSheet(l.crop, l.id, onDismiss = { sheet = null }) { v -> update("crop" to JsonArray(v.map(::JsonPrimitive))) }
+        }
+        // a video layer lasts as long as its video plays: it gets a start, a trim and a size, not an end
+        FilterSlider("Starts", t.startMs.toFloat(), 0f..maxOf(1f, p.durationMs.toFloat()), formatMs(t.startMs)) { update("startMs" to it.roundToLong()) }
+        FilterSlider("Size", l.width / p.width, 0.1f..1f, "${(l.width / p.width * 100).roundToInt()}%") { f ->
+            val w = p.width * f; val h = l.height * w / l.width
+            update("x" to l.x + (l.width - w) / 2, "y" to l.y + (l.height - h) / 2, "width" to w, "height" to h)
+        }
+        val asset = LocalContext.current.museApp.muse.assets.get(l.assetId)
+        var trim by remember(l) { mutableStateOf(l.trimStartMs.toFloat()..l.trimEndMs.toFloat()) }
+        Text("Trim ${formatMs(trim.start.toLong())} – ${formatMs(trim.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
+        RangeSlider(trim, { trim = it }, valueRange = 0f..(asset?.durationMs ?: l.trimEndMs).toFloat(), onValueChangeFinished = {
+            update("trimStartMs" to trim.start.roundToLong(), "trimEndMs" to trim.endInclusive.roundToLong())
+        })
+        FilterSlider("Volume", l.volume, 0f..2f, "${(l.volume * 100).roundToInt()}%") { update("volume" to it) }
+        return
+    }
     var range by remember(l.id, t) { mutableStateOf(t.startMs.toFloat()..t.endMs.toFloat()) }
     Text("Shown ${formatMs(range.start.toLong())} – ${formatMs(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelMedium)
     RangeSlider(range, { range = it }, valueRange = 0f..maxOf(p.durationMs, t.endMs).toFloat(), onValueChangeFinished = {
@@ -373,5 +423,67 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, onDone: () -> Unit) {
         Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
         Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { update("volume" to vol) })
         IconButton({ ctx.run("studio_delete_clip", "projectId" to p.id, "clipId" to a.id); onDone() }) { Icon(MuseIcons.Delete, "Delete") }
+    }
+}
+
+private fun speedLabel(t: Timed) = when {
+    t.ramp != null -> "Speed (curve)"
+    t.speed != 1f -> "Speed %s×".format(trimmed(t.speed))
+    else -> "Speed"
+}
+private fun trimmed(f: Float) = "%.2f".format(f).trimEnd('0').trimEnd('.', ',')
+
+/** Move, scale and turn a main-track clip inside the frame; each slider is one undo step. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TransformSheet(p: VideoProject, c: VideoClip, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    fun set(vararg a: Pair<String, Any?>) = ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, *a)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Transform", style = MaterialTheme.typography.titleMedium)
+            FilterSlider("X", c.x, -p.width.toFloat()..p.width.toFloat(), "${c.x.roundToInt()} px") { set("x" to it) }
+            FilterSlider("Y", c.y, -p.height.toFloat()..p.height.toFloat(), "${c.y.roundToInt()} px") { set("y" to it) }
+            FilterSlider("Scale", c.scale, 0.1f..4f, "${trimmed(c.scale)}×") { set("scale" to it) }
+            FilterSlider("Rotation", c.rotation, -180f..180f, "${c.rotation.roundToInt()}°") { set("rotation" to it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(c.fit == "fit", { set("fit" to "fit") }, { Text("Fit") })
+                FilterChip(c.fit == "fill", { set("fit" to "fill") }, { Text("Fill") })
+                Spacer(Modifier.weight(1f))
+                TextButton({ set("reset" to true) }) { Text("Reset") }
+            }
+        }
+    }
+}
+
+/** A constant speed (on a log scale, so 0.1× and 10× are equally far from 1×), or a ready-made speed curve. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedSheet(projectId: String, target: Pair<String, String>, t: Timed, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    fun set(vararg a: Pair<String, Any?>) = ctx.run("studio_set_speed", "projectId" to projectId, target, *a)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Speed", style = MaterialTheme.typography.titleMedium)
+            var v by remember(t.speed, t.ramp) { mutableFloatStateOf(kotlin.math.log10(t.speed)) }
+            val speed = Math.pow(10.0, v.toDouble()).toFloat()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (t.ramp != null) "Curve" else "${trimmed(speed)}×", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(64.dp))
+                Slider(v, { v = it }, valueRange = -1f..1f, modifier = Modifier.weight(1f).semantics { contentDescription = "Speed" },
+                    onValueChangeFinished = { set("speed" to (speed * 100).roundToInt() / 100f) })
+            }
+            Text("Curves", style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(t.ramp == null, { set("curve" to "none") }, { Text("None") })
+                SPEED_CURVES.forEach { (k, ramp) ->
+                    FilterChip(t.ramp == ramp, { set("curve" to k) }, { Text(k.replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Keep voice pitch", Modifier.weight(1f))
+                Switch((t as? VideoClip)?.keepPitch ?: (t as? VideoLayer)?.keepPitch ?: true, { set("keepPitch" to it) })
+            }
+            Text("Plays for ${formatMs(t.playedMs())} of ${formatMs(t.spanMs)} of video.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

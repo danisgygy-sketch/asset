@@ -659,4 +659,197 @@ class MuseTest {
         m.ok("materials_remove", "id" to "stampimg")
         assertContains(m.err("materials_remove", "id" to "builtin:star"), "Built-in")
     }
+
+    @Test fun `speed - constant, curves, source mapping and split ramps`() {
+        val c = VideoClip("c", "a", 0, 4000, speed = 2f)
+        assertEquals(2000, c.lengthMs); assertEquals(2000, c.sourceAt(1000))
+        val slow = c.copy(speed = 0.5f)
+        assertEquals(8000, slow.lengthMs)
+        val r = c.copy(ramp = SPEED_CURVES["flash_in"])
+        // 4x for the first quarter-ish, then normal: shorter than the source, longer than all-fast
+        assertTrue(r.lengthMs in 1001 until 4000, "${r.lengthMs}")
+        assertEquals(4f, r.speedAt(0)); assertEquals(1f, r.speedAt(3999))
+        // the timeline-to-source map runs end to end and never goes back
+        val src = (0..r.lengthMs step 100).map { r.sourceAt(it) }
+        assertEquals(0, src.first()); assertEquals(4000, r.sourceAt(r.lengthMs))
+        assertTrue(src.zipWithNext().all { (x, y) -> y >= x })
+        val left = subRamp(r, 0f, 0.5f)!!; val right = subRamp(r, 0.5f, 1f)!!
+        assertEquals(0f, left.first().at); assertEquals(1f, left.last().at); assertEquals(4f, left.first().speed)
+        assertEquals(1f, right.last().speed)
+        assertNull(subRamp(c, 0f, 0.5f))
+    }
+
+    @Test fun `video speed tool - clips and layers, curves, validation and split`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val still = m.assets.add("im", "logo", byteArrayOf(0), "image/png", 500, 500, null, 0)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        val c = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to clip.id).s("clipId")
+        val img = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to still.id, "durationMs" to 2000).s("clipId")
+        assertEquals("4000", m.ok("studio_set_speed", "projectId" to pid, "clipId" to c, "speed" to 2).s("videoDurationMs").let { (it.toLong() - 2000).toString() })
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "clipId" to img, "speed" to 2), "Still images")
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "clipId" to c, "speed" to 2, "curve" to "hero"), "one of")
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "clipId" to c, "speed" to 50), "speed")
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "speed" to 2), "either")
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "clipId" to c, "ramp" to JsonArray(listOf(pts(0.2f, 1f)))), "'ramp' points")
+        assertContains(m.err("studio_set_speed", "projectId" to pid, "clipId" to c, "ramp" to pts(0.2f, 1f)), "2 to 20 points")
+        m.ok("studio_set_speed", "projectId" to pid, "clipId" to c, "curve" to "montage", "keepPitch" to false)
+        var v = m.project(pid) as VideoProject
+        val curved = v.clips[0]
+        assertEquals(1f, curved.speed); assertEquals(SPEED_CURVES["montage"], curved.ramp); assertFalse(curved.keepPitch)
+        // a custom ramp: slow start, fast end
+        m.ok("studio_set_speed", "projectId" to pid, "clipId" to c, "ramp" to pts(0f, 0.5f, 1f, 4f))
+        v = m.project(pid) as VideoProject
+        val ramped = v.clips[0]
+        assertEquals(listOf(SpeedKey(0f, 0.5f), SpeedKey(1f, 4f)), ramped.ramp)
+        // splitting keeps the played length (to within a speed step each side) and the source cut matches the timeline time
+        m.ok("studio_split_clip", "projectId" to pid, "clipId" to c, "atMs" to ramped.lengthMs / 2)
+        v = m.project(pid) as VideoProject
+        val (a, b) = v.clips[0] to v.clips[1]
+        assertEquals(a.trimEndMs, b.trimStartMs); assertEquals(ramped.sourceAt(ramped.lengthMs / 2), a.trimEndMs)
+        assertTrue(kotlin.math.abs(a.lengthMs + b.lengthMs - ramped.lengthMs) <= 2 * SPEED_STEP_MS, "${a.lengthMs}+${b.lengthMs} vs ${ramped.lengthMs}")
+        assertEquals(0.5f, a.ramp!!.first().speed); assertEquals(4f, b.ramp!!.last().speed); assertEquals("cut", b.transition)
+        m.ok("studio_set_speed", "projectId" to pid, "clipId" to a.id, "curve" to "none")
+        assertNull((m.project(pid) as VideoProject).clips[0].ramp)
+    }
+
+    @Test fun `picture in picture - video layers, timing, limits and transform`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val cam = m.assets.add("vb", "face.mp4", byteArrayOf(0), "video/mp4", 1080, 1920, null, 0, durationMs = 3000)
+        val pid = m.ok("studio_create_video_project", "name" to "Reel", "width" to 1920, "height" to 1080).s("projectId")
+        assertContains(m.err("studio_add_video_layer", "projectId" to pid, "assetId" to cam.id), "clip") // nothing to overlay yet
+        val c = m.ok("studio_add_video_clip", "projectId" to pid, "assetId" to clip.id).s("clipId")
+        val l = m.ok("studio_add_video_layer", "projectId" to pid, "assetId" to cam.id, "startMs" to 1000).s("layerId")
+        var v = m.project(pid) as VideoProject
+        var pip = v.layers.single() as VideoLayer
+        assertEquals(TimeRange(1000, 4000), v.timing[l])
+        // default: 40% of the width, the video's shape, top right
+        assertEquals(1920 * 0.4f, pip.width, 0.5f); assertEquals(pip.width * 1920 / 1080, pip.height, 0.5f); assertTrue(pip.x > 1920 / 2)
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to l, "endMs" to 5000), "trim it")
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to l, "fit" to "stretch"), "fit")
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to l, "trimStartMs" to 1000, "volume" to 0.5, "fit" to "fit", "crop" to JsonArray(listOf(0.1f, 0f, 0.1f, 0f).map(::JsonPrimitive)))
+        v = m.project(pid) as VideoProject; pip = v.layers.single() as VideoLayer
+        assertEquals(TimeRange(1000, 3000), v.timing[l]); assertEquals(0.5f, pip.volume); assertEquals("fit", pip.fit); assertEquals(0.1f, pip.crop!![0])
+        m.ok("studio_set_speed", "projectId" to pid, "layerId" to l, "speed" to 0.5)
+        assertEquals(TimeRange(1000, 5000), (m.project(pid) as VideoProject).timing[l])
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to l, "fontSize" to 20), "")
+        repeat(3) { m.ok("studio_add_video_layer", "projectId" to pid, "assetId" to cam.id) }
+        assertContains(m.err("studio_add_video_layer", "projectId" to pid, "assetId" to cam.id), "at most")
+        assertContains(m.err("studio_add_video_layer", "projectId" to pid, "assetId" to clip.id, "trimEndMs" to 9000), "")
+
+        // per-clip transform on the main track
+        m.ok("studio_set_clip_transform", "projectId" to pid, "clipId" to c, "x" to 100, "y" to -50, "scale" to 1.5, "rotation" to 15, "fit" to "fill",
+            "crop" to JsonArray(listOf(0f, 0.2f, 0f, 0.2f).map(::JsonPrimitive)))
+        var mc = (m.project(pid) as VideoProject).clips.single()
+        assertEquals(listOf(100f, -50f, 1.5f, 15f), listOf(mc.x, mc.y, mc.scale, mc.rotation)); assertEquals("fill", mc.fit); assertTrue(mc.placed)
+        assertContains(m.err("studio_set_clip_transform", "projectId" to pid, "clipId" to c, "scale" to 20), "scale")
+        assertContains(m.err("studio_set_clip_transform", "projectId" to pid, "clipId" to c, "crop" to JsonArray(listOf(0.6f, 0f, 0.6f, 0f).map(::JsonPrimitive))), "")
+        m.ok("studio_set_clip_transform", "projectId" to pid, "clipId" to c, "reset" to true)
+        mc = (m.project(pid) as VideoProject).clips.single()
+        assertFalse(mc.placed); assertNull(mc.crop); assertEquals("fit", mc.fit)
+        // old files without the new fields still load
+        val old = museJson.decodeFromString(Project.serializer(), """{"kind":"video","id":"o","name":"o","width":100,"height":100,"clips":[{"id":"c","assetId":"a","trimStartMs":0,"trimEndMs":1000}]}""") as VideoProject
+        assertEquals(1f, old.clips[0].speed); assertEquals(1000, old.durationMs)
+    }
+
+    @Test fun `drawing folders - create, join, leave, transform, duplicate, merge, ungroup, delete`() {
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "D", "width" to 400, "height" to 400).s("projectId")
+        val l1 = (m.project(pid) as DrawingProject).layers[0].id
+        val l2 = m.ok("drawing_add_layer", "projectId" to pid).s("layerId")
+        val l3 = m.ok("drawing_add_layer", "projectId" to pid).s("layerId")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l1, "points" to pts(10f, 10f, 50f, 50f))
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l3, "points" to pts(100f, 100f, 150f, 150f))
+        fun d() = m.project(pid) as DrawingProject
+        fun order() = d().layers.map { it.id }
+        // l1 and l3 gathered where l3 (the topmost) was
+        val f = m.ok("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(listOf(l1, l3).map(::JsonPrimitive)), "name" to "Face").s("folderId")
+        assertEquals(listOf(l2, l1, l3), order()); assertEquals(listOf(null, f, f), d().layers.map { it.folder })
+        assertContains(m.err("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(listOf(JsonPrimitive("nope")))), "nope")
+        // a new layer in the folder goes on its top
+        val l4 = m.ok("drawing_add_layer", "projectId" to pid, "folderId" to f).s("layerId")
+        assertEquals(listOf(l2, l1, l3, l4), order()); assertEquals(f, d().layers.last().folder)
+        // reorder: between two folder layers joins; away from them leaves
+        m.ok("drawing_reorder_layer", "projectId" to pid, "layerId" to l2, "index" to 1)
+        assertEquals(listOf(l1, l2, l3, l4), order()); assertEquals(f, d().layers[1].folder)
+        m.ok("drawing_move_to_folder", "projectId" to pid, "layerId" to l2, "folderId" to null)
+        assertEquals(listOf(l1, l3, l4, l2), order()); assertNull(d().layers.last().folder)
+        m.ok("drawing_move_to_folder", "projectId" to pid, "layerId" to l2, "folderId" to f)
+        assertEquals(f, d().layers.last().folder)
+        m.ok("drawing_move_to_folder", "projectId" to pid, "layerId" to l2, "folderId" to null)
+        // group transform: every layer moves together
+        val before = d().layers.associate { it.id to it.bounds() }
+        m.ok("drawing_transform_folder", "projectId" to pid, "folderId" to f, "dx" to 20, "dy" to 5)
+        assertEquals(before[l1]!![0] + 20, d().layers.first { it.id == l1 }.bounds()!![0], 0.01f)
+        assertEquals(before[l3]!![1] + 5, d().layers.first { it.id == l3 }.bounds()!![1], 0.01f)
+        assertContains(m.err("drawing_transform_folder", "projectId" to pid, "folderId" to "x", "dx" to 1), "No folder")
+        // the folder's look: visibility and opacity fold into its layers when drawn
+        m.ok("drawing_update_folder", "projectId" to pid, "folderId" to f, "opacity" to 0.5, "visible" to false, "collapsed" to true)
+        val eff = d().effective()
+        assertEquals(listOf(false, false, false, true), eff.layers.map { it.visible }); assertEquals(0.5f, eff.layers[0].opacity); assertTrue(eff.folders.isEmpty())
+        m.ok("drawing_update_folder", "projectId" to pid, "folderId" to f, "visible" to true)
+        // duplicate goes above, with new ids
+        val f2 = m.ok("drawing_duplicate_folder", "projectId" to pid, "folderId" to f).s("folderId")
+        assertEquals(7, d().layers.size); assertEquals(listOf(f, f, f, f2, f2, f2, null), d().layers.map { it.folder })
+        assertEquals(7, d().layers.map { it.id }.toSet().size)
+        // merge flattens into one picture layer with the folder's name and opacity
+        val merged = m.ok("drawing_merge_folder", "projectId" to pid, "folderId" to f2).s("layerId")
+        d().layers.first { it.id == merged }.let { assertEquals("Face copy", it.name); assertEquals(0.5f, it.opacity); assertNotNull(it.image); assertNull(it.folder) }
+        assertEquals(1, d().folders.size)
+        // ungroup keeps the look by folding the folder into its layers
+        m.ok("drawing_ungroup_folder", "projectId" to pid, "folderId" to f)
+        assertTrue(d().folders.isEmpty()); assertEquals(0.5f, d().layers.first { it.id == l1 }.opacity)
+        // deleting a folder removes its layers but never the last one
+        val f3 = m.ok("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(listOf(l1, l3).map(::JsonPrimitive))).s("folderId")
+        m.ok("drawing_delete_folder", "projectId" to pid, "folderId" to f3)
+        assertFalse(d().layers.any { it.id == l1 || it.id == l3 }); assertTrue(d().folders.isEmpty())
+        val all = m.ok("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(d().layers.map { JsonPrimitive(it.id) })).s("folderId")
+        assertContains(m.err("drawing_delete_folder", "projectId" to pid, "folderId" to all), "at least one")
+        // a folder whose last layer is deleted goes away
+        val solo = m.ok("drawing_add_layer", "projectId" to pid).s("layerId")
+        assertContains(m.err("drawing_move_to_folder", "projectId" to pid, "layerId" to solo, "folderId" to null), "not in a folder")
+        val f4 = m.ok("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(listOf(JsonPrimitive(solo)))).s("folderId")
+        m.ok("drawing_delete_layer", "projectId" to pid, "layerId" to solo)
+        assertTrue(d().folders.none { it.id == f4 })
+        assertTrue("folders" in m.ok("projects_get_state", "projectId" to pid).jsonObject)
+    }
+
+    @Test fun `layer lock and alpha lock`() {
+        val m = muse()
+        val pid = m.ok("drawing_create_document", "name" to "D", "width" to 200, "height" to 200).s("projectId")
+        fun d() = m.project(pid) as DrawingProject
+        val l1 = d().layers[0].id
+        val l2 = m.ok("drawing_add_layer", "projectId" to pid).s("layerId")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l1, "points" to pts(10f, 10f, 50f, 50f))
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l1, "locked" to true)
+        for ((tool, extra) in listOf(
+            "drawing_draw_stroke" to arrayOf<Pair<String, Any?>>("points" to pts(1f, 1f, 2f, 2f)),
+            "drawing_fill" to arrayOf<Pair<String, Any?>>("x" to 5, "y" to 5),
+            "drawing_gradient" to arrayOf<Pair<String, Any?>>("x1" to 0, "y1" to 0, "x2" to 10, "y2" to 10),
+            "drawing_create_shape" to arrayOf<Pair<String, Any?>>("shape" to "rect", "x" to 0, "y" to 0, "width" to 10, "height" to 10),
+            "drawing_transform_layer" to arrayOf<Pair<String, Any?>>("dx" to 5),
+            "drawing_clear_layer" to arrayOf(),
+            "drawing_delete_layer" to arrayOf(),
+            "drawing_selection" to arrayOf<Pair<String, Any?>>("lasso" to pts(0f, 0f, 100f, 0f, 100f, 100f), "action" to "delete"),
+        )) assertContains(m.err(tool, "projectId" to pid, "layerId" to l1, *extra), "locked", message = tool)
+        assertContains(m.err("drawing_merge_down", "projectId" to pid, "layerId" to l2), "locked")
+        // the other settings stay changeable, so it can be hidden or unlocked
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l1, "visible" to false)
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l1, "locked" to false, "visible" to true)
+        m.ok("drawing_transform_layer", "projectId" to pid, "layerId" to l1, "dx" to 5)
+        // a locked folder locks its layers
+        val f = m.ok("drawing_create_folder", "projectId" to pid, "layerIds" to JsonArray(listOf(JsonPrimitive(l2)))).s("folderId")
+        m.ok("drawing_update_folder", "projectId" to pid, "folderId" to f, "locked" to true)
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to l2, "points" to pts(1f, 1f, 2f, 2f)), "by its folder")
+        assertContains(m.err("drawing_transform_folder", "projectId" to pid, "folderId" to f, "dx" to 1), "locked")
+        assertContains(m.err("drawing_delete_folder", "projectId" to pid, "folderId" to f), "locked")
+        // alpha lock: new paint is marked to stay inside, erasing is not
+        m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l1, "alphaLock" to true)
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l1, "points" to pts(0f, 0f, 100f, 100f), "color" to "#FFFF0000")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l1, "points" to pts(0f, 0f, 100f, 100f), "erase" to true)
+        m.ok("drawing_fill", "projectId" to pid, "layerId" to l1, "x" to 5, "y" to 5)
+        assertEquals(listOf(false, true, false, true), d().layers.first { it.id == l1 }.strokes.map { it.alphaLock })
+        assertEquals(true, m.ok("projects_get_state", "projectId" to pid).jsonObject["layers"]!!.jsonArray[0].jsonObject["alphaLock"]?.jsonPrimitive?.boolean)
+    }
 }

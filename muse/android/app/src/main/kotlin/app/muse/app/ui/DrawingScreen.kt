@@ -59,6 +59,7 @@ import app.muse.core.BLENDS
 import app.muse.core.lassoSplit
 import app.muse.core.mirrored
 import app.muse.core.DrawingProject
+import app.muse.core.LayerFolder
 import app.muse.core.Ruler
 import app.muse.core.Stroke as MuseStroke
 import app.muse.core.BrushSpec
@@ -103,6 +104,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     fun usePreset(p: BrushPreset) { brush = p.brush; spec = p.spec; size = p.size; opacity = p.opacity; presetName = p.name }
     var steady by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(false) }
+    var wholeFolder by remember { mutableStateOf(false) } // move mode: the current layer's whole folder (group transform)
+    fun transform(vararg a: Pair<String, Any?>) = project.layers.firstOrNull { it.id == layerId }?.folder?.takeIf { wholeFolder }
+        ?.let { f -> ctx.run("drawing_transform_folder", "projectId" to id, "folderId" to f, *a) }
+        ?: ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, *a)
     var ruler by remember { mutableStateOf<Ruler?>(null) }
     var mirror by remember { mutableStateOf(false) }
     var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient" or "lasso": not a brush stroke
@@ -186,12 +191,14 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.navigationBarsPadding()) {
                     when {
-                        moving -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Drag to move the layer", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1 / 1.1f) }, { Text("Smaller") })
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "scale" to 1.1f) }, { Text("Bigger") })
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "flipX" to true) }, { Text("Flip") })
-                            AssistChip({ ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "rotation" to 90) }, { Text("Turn 90°") })
+                        moving -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val folder = project.layers.firstOrNull { it.id == layerId }?.folder
+                            Text(if (wholeFolder && folder != null) "Drag to move the folder" else "Drag to move the layer", style = MaterialTheme.typography.labelMedium)
+                            if (folder != null) FilterChip(wholeFolder, { wholeFolder = !wholeFolder }, { Text("Whole folder") }, leadingIcon = { Icon(MuseIcons.Folder, null, Modifier.size(18.dp)) })
+                            AssistChip({ transform("scale" to 1 / 1.1f) }, { Text("Smaller") })
+                            AssistChip({ transform("scale" to 1.1f) }, { Text("Bigger") })
+                            AssistChip({ transform("flipX" to true) }, { Text("Flip") })
+                            AssistChip({ transform("rotation" to 90) }, { Text("Turn 90°") })
                         }
                         selection != null -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Drag to move", style = MaterialTheme.typography.labelMedium)
@@ -285,7 +292,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     },
                     onMoved = { d ->
                         if (selection != null) select("move", "dx" to d.x, "dy" to d.y)?.let { selection = selection!!.mapIndexed { i, v -> v + if (i % 2 == 0) d.x else d.y } }
-                        else ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, "dx" to d.x, "dy" to d.y)
+                        else transform("dx" to d.x, "dy" to d.y)
                     }) { pts ->
                     val (x, y) = pts[0].coerceIn(0f, project.width.toFloat()) to pts[1].coerceIn(0f, project.height.toFloat())
                     when (special) {
@@ -546,18 +553,26 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var rowHeight by remember { mutableIntStateOf(1) }
+    var folderSel by remember { mutableStateOf<String?>(null) } // a folder picked in the list instead of a layer
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            val current = project.layers.firstOrNull { it.id == selected }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Layers (top first)", style = MaterialTheme.typography.titleMedium)
                     Text("Long-press a layer and drag to reorder", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton({ ctx.run("drawing_add_layer", "projectId" to id)?.let { onSelect(it.str("layerId")) } }) { Icon(MuseIcons.Add, "Add layer") }
+                IconButton({ ctx.run("drawing_create_folder", "projectId" to id, "layerIds" to JsonArray(listOf(JsonPrimitive(selected))))?.let { folderSel = it.str("folderId") } }) { Icon(MuseIcons.FolderPlus, "Put this layer in a new folder") }
+                // a new layer goes into the folder being worked in
+                IconButton({ ctx.run("drawing_add_layer", "projectId" to id, *(current?.folder?.let { arrayOf<Pair<String, Any?>>("folderId" to it) } ?: emptyArray()))?.let { onSelect(it.str("layerId")) } }) { Icon(MuseIcons.Add, "Add layer") }
             }
             val n = project.layers.size
             project.layers.withIndex().reversed().forEach { (index, l) ->
-                val isSel = l.id == selected
+                val folder = project.folderOf(l)
+                // a folder's row goes above its topmost layer; a shut folder hides its layers
+                if (folder != null && project.layers.getOrNull(index + 1)?.folder != folder.id) FolderRow(project, folder, folderSel == folder.id) { folderSel = folder.id }
+                if (folder?.collapsed == true) return@forEach
+                val isSel = l.id == selected && folderSel == null
                 val dragging = dragId == l.id
                 Row(
                     Modifier.fillMaxWidth()
@@ -577,9 +592,9 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                                 onDrag = { change, d -> change.consume(); dragY += d.y },
                             )
                         }
-                        .clickable { onSelect(l.id) }
+                        .clickable { folderSel = null; onSelect(l.id) }
                         .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .padding(vertical = 2.dp),
+                        .padding(start = if (folder != null) 20.dp else 0.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "visible" to !l.visible) }) {
@@ -588,12 +603,16 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     Thumb(project, l.id, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Text((if (l.clip) "↳ " else "") + l.name + if (l.image != null) " · image" else "", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (l.alphaLock) Icon(MuseIcons.AlphaLock, "Alpha locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (project.isLocked(l)) Icon(MuseIcons.Lock, "Locked", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index + 1) }, enabled = index < project.layers.size - 1) { Icon(MuseIcons.ExpandLess, "Move ${l.name} up") }
                     IconButton({ ctx.run("drawing_reorder_layer", "projectId" to id, "layerId" to l.id, "index" to index - 1) }, enabled = index > 0) { Icon(MuseIcons.ExpandMore, "Move ${l.name} down") }
-                    IconButton({ ctx.run("drawing_delete_layer", "projectId" to id, "layerId" to l.id) }, enabled = project.layers.size > 1) { Icon(MuseIcons.Delete, "Delete ${l.name}") }
+                    IconButton({ ctx.run("drawing_delete_layer", "projectId" to id, "layerId" to l.id) }, enabled = project.layers.size > 1 && !project.isLocked(l)) { Icon(MuseIcons.Delete, "Delete ${l.name}") }
                 }
             }
-            project.layers.firstOrNull { it.id == selected }?.let { l ->
+            val f = project.folders.firstOrNull { it.id == folderSel }
+            if (f != null) FolderControls(project, f) { folderSel = null }
+            else current?.let { l ->
                 var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -603,10 +622,22 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                 }
                 val below = project.layers.indexOf(l) > 0
                 var filters by remember { mutableStateOf(false) }
+                var into by remember { mutableStateOf(false) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(l.locked, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "locked" to !l.locked) }, { Text("Lock") },
+                        leadingIcon = { Icon(if (l.locked) MuseIcons.Lock else MuseIcons.LockOpen, null, Modifier.size(18.dp)) })
+                    FilterChip(l.alphaLock, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "alphaLock" to !l.alphaLock) }, { Text("Alpha lock") },
+                        leadingIcon = { Icon(MuseIcons.AlphaLock, null, Modifier.size(18.dp)) })
                     AssistChip({ ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "blend" to BLENDS.next(l.blend)) },
                         { Text("Blend: ${l.blend.replaceFirstChar { it.uppercase() }}") })
                     FilterChip(l.clip, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "clip" to !l.clip) }, { Text("Clip to layer below") }, enabled = below)
+                    if (l.folder != null) AssistChip({ ctx.run("drawing_move_to_folder", "projectId" to id, "layerId" to l.id, "folderId" to null) }, { Text("Out of folder") })
+                    else if (project.folders.isNotEmpty()) Box {
+                        AssistChip({ into = true }, { Text("Into folder") }, leadingIcon = { Icon(MuseIcons.Folder, null, Modifier.size(18.dp)) })
+                        DropdownMenu(into, { into = false }) {
+                            project.folders.forEach { fo -> DropdownMenuItem({ Text(fo.name) }, { into = false; ctx.run("drawing_move_to_folder", "projectId" to id, "layerId" to l.id, "folderId" to fo.id) }) }
+                        }
+                    }
                     AssistChip({ ctx.run("drawing_duplicate_layer", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
                         { Text("Duplicate") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
                     AssistChip({ ctx.run("drawing_merge_down", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
@@ -625,6 +656,43 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                 }
             }
         }
+    }
+}
+
+/** A folder's row in the layers list: open/shut, show/hide, its name, lock. */
+@Composable
+private fun FolderRow(p: DrawingProject, f: LayerFolder, selected: Boolean, onSelect: () -> Unit) {
+    val ctx = LocalContext.current
+    fun update(vararg a: Pair<String, Any?>) = ctx.run("drawing_update_folder", "projectId" to p.id, "folderId" to f.id, *a)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onSelect).background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton({ update("visible" to !f.visible) }) { Icon(if (f.visible) MuseIcons.Visibility else MuseIcons.VisibilityOff, if (f.visible) "Hide folder ${f.name}" else "Show folder ${f.name}") }
+        IconButton({ update("collapsed" to !f.collapsed) }) { Icon(if (f.collapsed) MuseIcons.Folder else MuseIcons.FolderOpen, if (f.collapsed) "Open folder ${f.name}" else "Close folder ${f.name}") }
+        Text("${f.name} · ${p.layers.count { it.folder == f.id }}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (f.opacity < 1f) Text("${(f.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        IconButton({ update("locked" to !f.locked) }) { Icon(if (f.locked) MuseIcons.Lock else MuseIcons.LockOpen, if (f.locked) "Unlock folder ${f.name}" else "Lock folder ${f.name}") }
+    }
+}
+
+/** What a selected folder can do: fade, move in the stack, copy, flatten, ungroup, delete. */
+@Composable
+private fun FolderControls(p: DrawingProject, f: LayerFolder, onGone: () -> Unit) {
+    val ctx = LocalContext.current
+    fun run(tool: String, vararg a: Pair<String, Any?>) = ctx.run(tool, "projectId" to p.id, "folderId" to f.id, *a)
+    val members = p.layers.filter { it.folder == f.id }
+    val bottom = p.layers.indexOf(members.first())
+    Spacer(Modifier.height(8.dp))
+    FilterSlider("Folder opacity", f.opacity, 0f..1f, "${(f.opacity * 100).roundToInt()}%") { run("drawing_update_folder", "opacity" to it) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AssistChip({ run("drawing_reorder_folder", "index" to bottom + 1) }, { Text("Up") }, enabled = bottom + members.size < p.layers.size, leadingIcon = { Icon(MuseIcons.ExpandLess, null, Modifier.size(18.dp)) })
+        AssistChip({ run("drawing_reorder_folder", "index" to bottom - 1) }, { Text("Down") }, enabled = bottom > 0, leadingIcon = { Icon(MuseIcons.ExpandMore, null, Modifier.size(18.dp)) })
+        AssistChip({ run("drawing_transform_folder", "flipX" to true) }, { Text("Flip all") }, enabled = !f.locked)
+        AssistChip({ run("drawing_duplicate_folder") }, { Text("Duplicate") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
+        AssistChip({ run("drawing_merge_folder")?.let { onGone() } }, { Text("Merge") }, enabled = !f.locked, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
+        AssistChip({ run("drawing_ungroup_folder")?.let { onGone() } }, { Text("Ungroup") }, leadingIcon = { Icon(MuseIcons.Ungroup, null, Modifier.size(18.dp)) })
+        AssistChip({ run("drawing_delete_folder")?.let { onGone() } }, { Text("Delete") }, enabled = !f.locked && members.size < p.layers.size, leadingIcon = { Icon(MuseIcons.Delete, null, Modifier.size(18.dp)) })
     }
 }
 

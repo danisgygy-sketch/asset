@@ -62,3 +62,13 @@ Done:
 - Library: 11 built-in presets, saved presets, favourites, stamps/textures/patterns (12 built-in plus images), pattern fills, .musebrush import/export, library in backups.
 
 Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts' italic in the picker; group naming in a layer list (Studio has no layer panel yet).
+
+## Batch 2: layer organisation
+
+- Layer folders (Ibis Paint style): create from layers, add/move in and out, open/close, hide, fade, lock, reorder as a block,
+  duplicate, merge to one layer, ungroup (keeps the look), delete. Move mode has "Whole folder" for group transform (`drawing_transform_folder`).
+- Layer lock (also inherited from a locked folder) blocks painting, fill, gradient, lasso, shapes, transform, clear, merge and delete;
+  name, visibility and opacity stay editable so it can be unlocked.
+- Alpha lock keeps paint inside what is already on the layer (`SRC_ATOP`); erasing still works.
+- Still open: folder opacity is per layer, not rendered as one group (overlapping layers in a faded folder show through each other);
+  folders inside folders; the live stroke preview does not clip to the alpha lock until the stroke lands.

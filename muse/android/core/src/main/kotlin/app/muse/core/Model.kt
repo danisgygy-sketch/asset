@@ -35,8 +35,27 @@ data class DrawingProject(
     override val height: Int,
     override val background: String = "#FFFFFFFF",
     val layers: List<DrawingLayer> = emptyList(),
+    /** Layer folders; a layer's [DrawingLayer.folder] names one, and a folder's layers sit together in the stack. */
+    val folders: List<LayerFolder> = emptyList(),
     override val formatVersion: Int = FORMAT_VERSION,
-) : Project
+) : Project {
+    fun folderOf(l: DrawingLayer) = l.folder?.let { f -> folders.firstOrNull { it.id == f } }
+    /** Shown: the layer and its folder are visible. */
+    fun shown(l: DrawingLayer) = l.visible && folderOf(l)?.visible != false
+    /** Locked by itself or by its folder. */
+    fun isLocked(l: DrawingLayer) = l.locked || folderOf(l)?.locked == true
+    /** The layer's opacity times its folder's. */
+    fun opacityOf(l: DrawingLayer) = l.opacity * (folderOf(l)?.opacity ?: 1f)
+    /**
+     * The layers as they draw: a folder's visibility and opacity folded into its layers.
+     * shortcut: a folder's opacity multiplies each layer's, so overlapping layers inside a faded folder show through each other; render the folder offscreen if artists notice.
+     */
+    fun effective(): DrawingProject = if (folders.isEmpty()) this else copy(layers = layers.map { l -> if (shown(l) == l.visible && opacityOf(l) == l.opacity) l else l.copy(visible = shown(l), opacity = opacityOf(l)) }, folders = emptyList())
+}
+
+/** A folder of drawing layers (Ibis Paint style): shown, faded, locked and transformed as one. */
+@Serializable
+data class LayerFolder(val id: String, val name: String, val visible: Boolean = true, val opacity: Float = 1f, val locked: Boolean = false, val collapsed: Boolean = false)
 
 @Serializable
 data class DrawingLayer(
@@ -54,6 +73,12 @@ data class DrawingLayer(
     /** Filters on the whole layer: colour adjustment and blur radius in px. */
     val adjust: Adjust? = null,
     val blur: Float = 0f,
+    /** The [LayerFolder] this layer is in, or null. */
+    val folder: String? = null,
+    /** Locked layers cannot be painted, erased, moved or cleared. */
+    val locked: Boolean = false,
+    /** Alpha lock: new paint only lands where the layer already has paint. */
+    val alphaLock: Boolean = false,
 )
 
 @Serializable
@@ -81,6 +106,8 @@ data class Stroke(
     val at: Long = 0,
     /** A customised brush: when set, the stroke is drawn as stamps of this tip instead of [brush]'s line. */
     val spec: BrushSpec? = null,
+    /** Painted with alpha lock on: it only covers what the layer had under it. */
+    val alphaLock: Boolean = false,
 )
 
 /**
@@ -234,6 +261,40 @@ data class ImageLayer(
     override val group: String? = null,
 ) : DesignLayer
 
+/**
+ * A video playing on its own track above the main one (picture-in-picture): part of a video asset, [trimStartMs] to
+ * [trimEndMs], at [speed] (or along [ramp]), shown in its box and timed by the project's timing like any overlay.
+ */
+@Serializable
+@SerialName("video")
+data class VideoLayer(
+    override val id: String,
+    override val name: String,
+    override val x: Float,
+    override val y: Float,
+    override val width: Float,
+    override val height: Float,
+    val assetId: String,
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val volume: Float = 1f,
+    override val speed: Float = 1f,
+    override val ramp: List<SpeedKey>? = null,
+    val keepPitch: Boolean = true,
+    /** Fractions cut from the left, top, right and bottom of the source, or null. */
+    val crop: List<Float>? = null,
+    /** fill: cover the box (cutting the overflow); fit: show it whole inside the box. */
+    val fit: String = "fill",
+    override val rotation: Float = 0f,
+    override val visible: Boolean = true,
+    override val opacity: Float = 1f,
+    override val blend: String = "normal",
+    override val group: String? = null,
+) : DesignLayer, Timed {
+    override val spanMs get() = trimEndMs - trimStartMs
+    val lengthMs get() = playedMs()
+}
+
 // ---------------------------------------------------------------- Creative Studio (video)
 
 /** Projects whose content is a stack of [DesignLayer]s: designs, and the overlays of a video. */
@@ -271,6 +332,9 @@ data class VideoProject(
     val durationMs: Long get() = clips.sumOf { it.lengthMs }
     /** Where each clip starts on the timeline. */
     fun clipStarts(): List<Long> = clips.runningFold(0L) { t, c -> t + c.lengthMs }.dropLast(1)
+    /** The main-track clip playing at [ms] (the last one past the end), or -1 before any. */
+    fun clipIndexAt(ms: Long) = clipStarts().let { st -> st.indices.lastOrNull { st[it] <= ms } ?: -1 }
+    fun clipStartAt(ms: Long) = clipIndexAt(ms).let { if (it < 0) 0L else clipStarts()[it] }
 }
 
 /** Brightness, contrast and saturation, each -1..1 with 0 = unchanged (-1 saturation = grey). */
@@ -303,8 +367,25 @@ data class VideoClip(
     val adjust: Adjust? = null,
     /** cut, or fade: dip through black from the previous clip into this one. */
     val transition: String = "cut",
-) {
-    val lengthMs get() = trimEndMs - trimStartMs
+    override val speed: Float = 1f,
+    /** A speed curve across the clip; replaces [speed] when set. */
+    override val ramp: List<SpeedKey>? = null,
+    /** Keep the sound's pitch when the speed changes. */
+    val keepPitch: Boolean = true,
+    /** Placement in the frame: offset of the centre in px, size factor and clockwise turn, after fitting. */
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val scale: Float = 1f,
+    val rotation: Float = 0f,
+    /** Fractions cut from the left, top, right and bottom of the source, or null. */
+    val crop: List<Float>? = null,
+    /** fit: whole picture inside the frame (bars where it does not fill); fill: cover the frame, cutting the overflow. */
+    val fit: String = "fit",
+) : Timed {
+    override val spanMs get() = trimEndMs - trimStartMs
+    /** How long it plays on the timeline, speed included. */
+    val lengthMs get() = playedMs()
+    val placed get() = x != 0f || y != 0f || scale != 1f || rotation != 0f
 }
 
 /** Part of an audio asset, played from [startMs] on the timeline. */
@@ -329,6 +410,7 @@ fun DesignLayer.withCommon(
     is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
     is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
     is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
+    is VideoLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group)
 }
 
 val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design"; is VideoProject -> "video" }

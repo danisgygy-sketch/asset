@@ -211,8 +211,9 @@ class ScreensTest {
         assertEquals(1920 * 0.85f - t.height, t.y, 0.5f)
         rule.onNodeWithText("Done").performClick()
         rule.onAllNodesWithText("sky.png")[0].performClick()
-        rule.onNodeWithText("Later").performClick()
-        rule.onNodeWithText("Delete").performClick()
+        // the clip's tool row scrolls sideways now that it holds transform and crop too
+        rule.onNodeWithText("Later").performScrollTo().performClick()
+        rule.onNodeWithText("Delete").performScrollTo().performClick()
         assertEquals(1, (app.muse.project(pid) as VideoProject).clips.size)
         assertEquals(3000, (app.muse.project(pid) as VideoProject).durationMs)
     }

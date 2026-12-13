@@ -17,7 +17,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.OverlaySettings
+import androidx.media3.common.SpeedParameters
+import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.common.util.ExperimentalApi
+import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Crop
+import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.StaticOverlaySettings
+import kotlin.math.roundToInt
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbMatrix
@@ -169,55 +179,126 @@ private fun volume(v: Float) = if (v == 1f) null else ChannelMixingAudioProcesso
 }
 
 /** The Media3 composition of a video project; export and live preview both use it, so they cannot disagree. */
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalApi::class)
 fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Composition {
     fun source(assetId: String): Pair<Asset, Uri> {
         val a = assets.get(assetId) ?: error("A clip's file is missing from the Asset Library.")
         return a to Uri.fromFile(assets.file(a))
     }
-    val fit = Presentation.createForWidthAndHeight(p.width, p.height, Presentation.LAYOUT_SCALE_TO_FIT)
+    fun clipped(uri: Uri, from: Long, to: Long) = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(from).setEndPositionMs(to).build()
+    ).build()
     val clips = p.clips.map { c ->
         val (a, uri) = source(c.assetId)
-        val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build()
-        else MediaItem.Builder().setUri(uri).setClippingConfiguration(
-            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(c.trimStartMs).setEndPositionMs(c.trimEndMs).build()
-        ).build()
+        val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build() else clipped(uri, c.trimStartMs, c.trimEndMs)
+        // crop, then fit or fill the frame, then the clip's own move/scale/turn, then its colour
+        val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), if (c.placed) placement(c, p.width, p.height) else null,
+            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } })
         EditedMediaItem.Builder(item)
             // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
             .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
-            .setEffects(Effects(listOfNotNull(volume(c.volume)), listOf(fit)))
+            .apply { if (a.type != "image" && (c.speed != 1f || c.ramp != null)) setSpeed(SpeedParameters(speedOf(c), c.keepPitch)) }
+            .setEffects(Effects(listOfNotNull(volume(c.volume)), video))
+            .build()
+    }
+    // picture-in-picture: one sequence per video layer, topmost first (the compositor draws input 0 on top), each as long
+    // as the main track with gaps around the layer's window; outside its window the layer is made invisible
+    val total = p.durationMs
+    val pips = p.layers.filterIsInstance<VideoLayer>().filter { it.visible && (p.timing[it.id]?.startMs ?: 0) < total }.reversed()
+    val pipSequences = pips.map { v ->
+        val (a, uri) = source(v.assetId)
+        val start = p.timing[v.id]?.startMs ?: 0L
+        val play = minOf(v.lengthMs, total - start)
+        val item = EditedMediaItem.Builder(clipped(uri, v.trimStartMs, v.trimStartMs + v.sourceAt(play)))
+            .setDurationUs((a.durationMs ?: v.trimEndMs).coerceAtLeast(1) * 1000)
+            .apply { if (v.speed != 1f || v.ramp != null) setSpeed(SpeedParameters(speedOf(v), v.keepPitch)) }
+            .setEffects(Effects(listOfNotNull(volume(v.volume)), listOfNotNull(crop(v.crop),
+                Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit)))))
+            .build()
+        EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
+            .apply { if (start > 0) addGap(start * 1000) }
+            .addItem(item)
+            .apply { (total - start - play).takeIf { it > 0 }?.let { addGap(it * 1000) } }
             .build()
     }
     // audio and video together, so images and silent clips still get a (silent) audio track
-    val sequences = mutableListOf(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build())
+    val sequences = pipSequences.toMutableList()
+    sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)).addItems(clips).build()
     p.audio.forEach { ac ->
         val (a, uri) = source(ac.assetId)
-        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
-            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(ac.trimStartMs).setEndPositionMs(ac.trimEndMs).build()
-        ).build()
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
-            .addItem(EditedMediaItem.Builder(item).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
+            .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(volume(ac.volume)), emptyList())).build())
             .build()
     }
     return Composition.Builder(sequences)
-        .setEffects(Effects(emptyList(), listOfNotNull(clipLook(p), OverlayEffect(listOf(Overlays(p, renderer))))))
+        .apply { if (pips.isNotEmpty()) setVideoCompositorSettings(Tracks(p, pips)) }
+        .setEffects(Effects(emptyList(), listOfNotNull(clipFades(p), OverlayEffect(listOf(Overlays(p, renderer))))))
         .build()
 }
 
-/** Clip color adjustments and fades, applied before the overlays; null when no clip has any. */
 @OptIn(UnstableApi::class)
-private fun clipLook(p: VideoProject): RgbMatrix? {
-    if (p.clips.none { it.adjust != null || it.transition == "fade" }) return null
-    val starts = p.clipStarts()
+private fun layout(fit: String) = if (fit == "fill") Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT
+
+/** Media3's crop works in normalised device coordinates (-1..1, y up). */
+@OptIn(UnstableApi::class)
+private fun crop(c: List<Float>?) = c?.let { (l, t, r, b) -> Crop(-1 + 2 * l, 1 - 2 * r, -1 + 2 * b, 1 - 2 * t) }
+
+/** A clip's move, scale and clockwise turn in a [w]×[h] frame, done in pixels so turning does not skew a non-square frame. */
+@OptIn(UnstableApi::class)
+internal fun placement(c: VideoClip, w: Int, h: Int): MatrixTransformation {
+    val m = android.graphics.Matrix().apply {
+        setScale(w / 2f, -h / 2f) // NDC (y up) to pixels around the centre (y down)
+        postScale(c.scale, c.scale); postRotate(c.rotation); postTranslate(c.x, c.y)
+        postScale(2f / w, -2f / h)
+    }
+    return MatrixTransformation { m }
+}
+
+/** A speed (or speed curve) as Media3 wants it: one speed per [SPEED_STEP_MS] of source, as [Timed] computes lengths. */
+@OptIn(UnstableApi::class)
+internal fun speedOf(t: Timed) = object : SpeedProvider {
+    override fun getSpeed(timeUs: Long) = t.speedAt(timeUs / 1000)
+    override fun getNextSpeedChangeTimeUs(timeUs: Long): Long {
+        if (t.ramp == null) return C.TIME_UNSET
+        val next = (timeUs / 1000 / SPEED_STEP_MS + 1) * SPEED_STEP_MS * 1000
+        return if (next >= t.spanMs * 1000) C.TIME_UNSET else next
+    }
+}
+
+/** Where each picture-in-picture track shows at each moment (keyframes included); hidden outside its window. */
+@OptIn(UnstableApi::class)
+internal class Tracks(private val p: VideoProject, private val pips: List<VideoLayer>) : VideoCompositorSettings {
+    override fun getOutputSize(inputSizes: List<Size>) = Size(p.width, p.height)
+    override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        val v = pips.getOrNull(inputId) ?: return StaticOverlaySettings.Builder().build() // the main track
+        val ms = presentationTimeUs / 1000
+        val t = p.timing[v.id]
+        if (t == null || ms !in t.startMs until t.endMs) return StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+        val a = p.animated(v, ms)
+        val (cx, cy) = a.x + a.width / 2 to a.y + a.height / 2
+        return StaticOverlaySettings.Builder()
+            .setBackgroundFrameAnchor(cx / p.width * 2 - 1, 1 - cy / p.height * 2)
+            .setScale(a.width / v.width, a.height / v.height)
+            .setRotationDegrees(-a.rotation) // Media3 turns counter-clockwise
+            .setAlphaScale(a.opacity * p.fadeAt(p.clipIndexAt(ms), ms - p.clipStartAt(ms)))
+            .build()
+    }
+}
+
+/** A 4×5 row-major colour matrix as Media3's 4×4 column-major one; the offsets ride on alpha (1 for video). */
+private fun glMatrix(m: FloatArray) = FloatArray(16).apply { for (r in 0..3) { for (c in 0..3) this[c * 4 + r] = if (c == 3) m[r * 5 + 4] else m[r * 5 + c] }; this[15] = 1f }
+
+/** Fades through black between clips, applied before the overlays; null when no clip fades. */
+@OptIn(UnstableApi::class)
+private fun clipFades(p: VideoProject): RgbMatrix? {
+    if (p.clips.none { it.transition == "fade" }) return null
     val identity = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
     return RgbMatrix { us, _ ->
         // composition time, like the overlays; shortcut: assumes Media3 passes timeline time here, check on a device
         val ms = us / 1000
-        val i = starts.indices.lastOrNull { starts[it] <= ms } ?: return@RgbMatrix identity
-        val m = colorMatrix(p.clips[i].adjust, p.fadeAt(i, ms - starts[i])) ?: return@RgbMatrix identity
-        // 4×5 row-major to Media3's 4×4 column-major; the offsets ride on alpha (1 for video)
-        FloatArray(16).apply { for (r in 0..3) { for (c in 0..3) this[c * 4 + r] = if (c == 3) m[r * 5 + 4] else m[r * 5 + c] }; this[15] = 1f }
+        val i = p.clipIndexAt(ms).takeIf { it >= 0 } ?: return@RgbMatrix identity
+        colorMatrix(null, p.fadeAt(i, ms - p.clipStartAt(ms)))?.let(::glMatrix) ?: identity
     }
 }
 
@@ -228,7 +309,7 @@ private class Overlays(private val p: VideoProject, private val renderer: Render
     private var bitmap: Bitmap? = null
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val visible = renderer.overlaysAt(p, presentationTimeUs / 1000)
+        val visible = renderer.overlaysAt(p, presentationTimeUs / 1000).filter { it !is VideoLayer } // the compositor draws those
         if (visible != key || bitmap == null) {
             bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height))
             key = visible

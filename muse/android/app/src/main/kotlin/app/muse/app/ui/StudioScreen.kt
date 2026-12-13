@@ -154,7 +154,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                             }
                         }
                         when (selected) {
-                            null -> {}
+                            null, is VideoLayer -> {}
                             is TextLayer -> {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     val fontName = selected.fontAsset?.let { app.muse.assets.get(it)?.name } ?: selected.font
@@ -312,7 +312,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
     if (showAdjust && selected is ImageLayer) AdjustSheet(selected.adjust, onDismiss = { showAdjust = false }) { update(*it) }
-    if (showCrop && selected is ImageLayer) CropSheet(selected, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
+    if (showCrop && selected is ImageLayer) CropSheet(selected.crop, selected.id, onDismiss = { showCrop = false }) { c -> update("crop" to JsonArray(c.map(::JsonPrimitive))) }
     if (showFonts && selected is TextLayer) FontSheet(selected, onDismiss = { showFonts = false }) { asset, font ->
         if (asset != null) update("fontAsset" to asset) else update("font" to font, "removeFontAsset" to true)
     }
@@ -397,8 +397,8 @@ internal fun snap(p: DesignProject, l: DesignLayer, d: Offset): Guides = p.snapM
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CropSheet(l: ImageLayer, onDismiss: () -> Unit, onApply: (List<Float>) -> Unit) {
-    val c = remember(l.id) { (l.crop ?: listOf(0f, 0f, 0f, 0f)).toMutableStateList() }
+internal fun CropSheet(crop: List<Float>?, key: String, onDismiss: () -> Unit, onApply: (List<Float>) -> Unit) {
+    val c = remember(key) { (crop ?: listOf(0f, 0f, 0f, 0f)).toMutableStateList() }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Crop", style = MaterialTheme.typography.titleMedium)
@@ -456,7 +456,7 @@ internal fun pinched(l: DesignLayer, f: Float, degrees: Float) = l.transformedAb
 
 /** Which files an [AssetPickerSheet] offers: images, images and videos (clips), or audio. */
 enum class AssetKind(val types: Set<String>, val title: String) {
-    IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), AUDIO(setOf("audio"), "Audio"), FONT(setOf("font"), "Fonts")
+    IMAGE(setOf("image"), "Images"), CLIP(setOf("image", "video"), "Videos and images"), VIDEO(setOf("video"), "Videos"), AUDIO(setOf("audio"), "Audio"), FONT(setOf("font"), "Fonts")
 }
 
 /** Import from the phone: returns whether an import is running and a launcher for [AssetKind]. */
@@ -485,6 +485,7 @@ fun rememberImporter(onImported: (Asset) -> Unit): Pair<Boolean, (AssetKind) -> 
         when (kind) {
             AssetKind.IMAGE -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             AssetKind.CLIP -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            AssetKind.VIDEO -> visual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             AssetKind.AUDIO -> audio.launch("audio/*")
             // font MIME types vary by app, so any file is offered and importAsset checks it is a font
             AssetKind.FONT -> document.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream"))

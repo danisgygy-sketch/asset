@@ -126,5 +126,28 @@ class ScreenGalleryTest {
         shot("13-video")
         tap("T SUMMER")
         shot("14-video-overlay")
+
+        // picture-in-picture (a stand-in video file: Robolectric decodes no video, so the box and thumbnail stay empty)
+        val cam = app.muse.assets.add("cam", "cam.mp4", byteArrayOf(0), "video/mp4", 1080, 1920, null, 0, durationMs = 3000)
+        f.call("studio_add_video_layer", "projectId" to video, "assetId" to cam.id, "startMs" to 1000)
+        show { VideoScreen(video, back = {}) }
+        tap("cam.mp4")
+        shot("27-video-pip")
+        tap("Speed")
+        shot("28-speed-sheet")
+        show { VideoScreen(video, back = {}) }
+        rule.onAllNodes(androidx.compose.ui.test.hasText("sky.png"))[0].performClick()
+        tap("Transform")
+        shot("29-clip-transform")
+
+        // layer folders and locks
+        val d = app.muse.project(drawing) as app.muse.core.DrawingProject
+        val second = f.call("drawing_add_layer", "projectId" to drawing, "name" to "Ink").str("layerId")
+        f.call("drawing_create_folder", "projectId" to drawing, "name" to "Face", "layerIds" to kotlinx.serialization.json.JsonArray(listOf(d.layers[0].id, second).map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        f.call("drawing_update_layer", "projectId" to drawing, "layerId" to d.layers[0].id, "locked" to true, "alphaLock" to true)
+        f.call("drawing_add_layer", "projectId" to drawing, "name" to "Notes")
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Layers").performClick()
+        shot("30-drawing-folders")
     }
 }
