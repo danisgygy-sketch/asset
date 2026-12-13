@@ -1,7 +1,7 @@
 package app.muse.core
 
 /** The gain at [ms] into the clip: its volume (or volume keys), times the fade in and out. */
-fun AudioClip.gainAt(ms: Long): Float {
+fun Loudness.gainAt(ms: Long): Float {
     val k = volumeKeys
     val v = when {
         k.isEmpty() -> volume

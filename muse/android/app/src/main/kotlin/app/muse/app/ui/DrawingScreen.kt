@@ -113,10 +113,32 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     fun transform(vararg a: Pair<String, Any?>) = project.layers.firstOrNull { it.id == layerId }?.folder?.takeIf { wholeFolder }
         ?.let { f -> ctx.run("drawing_transform_folder", "projectId" to id, "folderId" to f, *a) }
         ?: ctx.run("drawing_transform_layer", "projectId" to id, "layerId" to layerId, *a)
-    var ruler by remember { mutableStateOf<Ruler?>(null) }
-    var symmetry by remember { mutableStateOf<Symmetry?>(null) }
+    // the ruler and symmetry live on the drawing: they load with it, follow undo, and are saved a moment after they change
+    var ruler by remember(id) { mutableStateOf(project.guides?.ruler) }
+    var symmetry by remember(id) { mutableStateOf(project.guides?.symmetry) }
+    LaunchedEffect(project.guides) { ruler = project.guides?.ruler; symmetry = project.guides?.symmetry }
+    LaunchedEffect(ruler, symmetry) {
+        if (ruler == project.guides?.ruler && symmetry == project.guides?.symmetry) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        ctx.run("drawing_set_guides", "projectId" to id, "ruler" to (ruler?.let(::rulerJson) ?: kotlinx.serialization.json.JsonNull),
+            "symmetry" to (symmetryArgs(symmetry).firstOrNull()?.second ?: kotlinx.serialization.json.JsonNull))
+    }
+    // a pixel selection (magic wand, colour range, or a lasso made pixel): painting stays inside it
+    var pixelSel by remember(id) { mutableStateOf<String?>(null) }
+    if (pixelSel != null && app.muse.assets.get(pixelSel!!) == null) pixelSel = null
+    val within: Array<Pair<String, Any?>> = pixelSel?.let { arrayOf("within" to it) } ?: emptyArray()
+    var colorRange by remember { mutableStateOf(false) }
+    var selMode by remember { mutableStateOf("replace") }
+    var selTolerance by remember { mutableIntStateOf(32) }
+    var showRefs by remember(id) { mutableStateOf(project.references.isNotEmpty()) }
+    fun selectPixels(vararg a: Pair<String, Any?>) = ctx.run("drawing_select", "projectId" to id, *a)?.let { pixelSel = it.str("selectionId") }
+    fun refine(vararg a: Pair<String, Any?>) = pixelSel?.let { selectPixels("from" to it, *a) }
+    fun pixelAction(action: String) = pixelSel?.let { m ->
+        ctx.run("drawing_selection", "projectId" to id, "layerId" to layerId, "selection" to m, "action" to action, "color" to color, "opacity" to opacity)
+            ?.also { r -> r.jsonObject["layerId"]?.let { layerId = it.jsonPrimitive.content } }
+    }
     var rulerMenu by remember { mutableStateOf(false) }
-    var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient" or "lasso": not a brush stroke
+    var special by remember { mutableStateOf<String?>(null) } // "fill", "pick", "gradient", "lasso" or "wand": not a brush stroke
     var radial by remember { mutableStateOf(false) }
     var selection by remember { mutableStateOf<List<Float>?>(null) } // the lasso outline, x, y pairs in document units
     var view by remember(id) { mutableStateOf(View()) }
@@ -184,6 +206,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                 actions = {
                     IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
                     IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
+                    if (pixelSel != null) IconButton({ pixelSel = null }) { Icon(MuseIcons.SelectionSlash, "Deselect") }
+                    IconButton({ showRefs = !showRefs }) { Icon(MuseIcons.Images, if (showRefs) "Hide references" else "Reference pictures") }
                     IconButton({ view = view.copy(flipped = !view.flipped) }) { Icon(MuseIcons.FlipHorizontal, if (view.flipped) "Unflip view" else "Flip view") }
                     if (view != View()) IconButton({ view = View() }) { Icon(MuseIcons.ResetView, "Reset view") }
                     Box {
@@ -241,6 +265,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                                 { Text("Copy") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
                             AssistChip({ select("new_layer")?.let { selection = null } }, { Text("To new layer") })
                             AssistChip({ select("delete")?.let { selection = null } }, { Text("Delete") })
+                            // the outline becomes a pixel selection: refine it (feather, grow) and paint inside it
+                            AssistChip({ selectPixels("lasso" to JsonArray(selection!!.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) }), *pixelSel.combine(selMode))
+                                ?.let { selection = null; special = "wand" } }, { Text("Refine") }, leadingIcon = { Icon(MuseIcons.Selection, null, Modifier.size(18.dp)) })
                             TextButton({ selection = null }) { Text("Done") }
                         }
                         special == "path" -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -258,6 +285,28 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             Text("Vector eraser", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                             FilterChip(!wholeErase, { wholeErase = false }, { Text("Touched parts") })
                             FilterChip(wholeErase, { wholeErase = true }, { Text("Whole lines") })
+                        }
+                        special == "wand" -> Column {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(!colorRange, { colorRange = false }, { Text("Magic wand") })
+                                FilterChip(colorRange, { colorRange = true }, { Text("Colour range") })
+                                listOf("replace" to "New", "add" to "Add", "subtract" to "Subtract").forEach { (k, n) -> FilterChip(selMode == k, { selMode = k }, { Text(n) }) }
+                                AssistChip({ selTolerance = FILL_TOLERANCES.next(selTolerance) }, { Text("Tolerance: $selTolerance") })
+                            }
+                            if (pixelSel == null) Text(if (colorRange) "Tap a colour: every pixel like it is selected" else "Tap an area to select it",
+                                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            else Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AssistChip({ refine("invert" to true) }, { Text("Invert") }, leadingIcon = { Icon(MuseIcons.SelectionInverse, null, Modifier.size(18.dp)) })
+                                AssistChip({ refine("grow" to 4) }, { Text("Grow") })
+                                AssistChip({ refine("grow" to -4) }, { Text("Shrink") })
+                                AssistChip({ refine("feather" to 6) }, { Text("Feather") })
+                                AssistChip({ pixelAction("fill") }, { Text("Fill") }, enabled = !layer.vector, leadingIcon = { Icon(MuseIcons.PaintBucket, null, Modifier.size(18.dp)) })
+                                AssistChip({ pixelAction("delete") }, { Text("Clear") }, enabled = !layer.vector)
+                                AssistChip({ pixelAction("copy")?.let { pixelSel = null; special = null; moving = true; ctx.toast("Copied to a new layer: drag it into place") } }, { Text("Copy") },
+                                    enabled = !layer.vector, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
+                                AssistChip({ pixelAction("new_layer")?.let { pixelSel = null } }, { Text("Cut to layer") }, enabled = !layer.vector)
+                                TextButton({ pixelSel = null }) { Text("Deselect") }
+                            }
                         }
                         special == "lasso" -> Text("Draw around what you want to select", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                         special == "gradient" -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -331,6 +380,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     ToolButton(MuseIcons.Gradient, "Gradient", special == "gradient") { tool(false, false, null); special = "gradient" }
                     ToolButton(MuseIcons.Eyedropper, "Eyedropper", special == "pick") { tool(false, false, null); special = "pick" }
                     ToolButton(MuseIcons.Lasso, "Lasso", special == "lasso") { tool(false, false, null); special = "lasso" }
+                    ToolButton(MuseIcons.MagicWand, "Select", special == "wand") { tool(false, false, null); special = "wand" }
                     ToolButton(MuseIcons.OpenWith, "Move layer", moving) { tool(erase, true, null) }
                     Box {
                         ToolButton(when { ruler?.perspective == true -> MuseIcons.Perspective; symmetry != null -> MuseIcons.Symmetry; ruler?.circle == true -> MuseIcons.RadioButtonUnchecked; else -> MuseIcons.Straighten },
@@ -362,14 +412,15 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
+                    mask = remember(pixelSel) { pixelSel?.let { app.renderer.image(it)?.asImageBitmap() } },
                     path = if (special == "path") PathTool(editing?.nodes, ::pathDone) else null,
                     liveStrokes = { pts ->
                         when (special) {
-                            "lasso", "pick", "path" -> emptyList()
+                            "lasso", "pick", "path", "wand" -> emptyList()
                             // a drag with the fill tool is a lasso fill: show the shape filling in
                             "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
-                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash).let { s ->
+                            else -> MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel).let { s ->
                                 symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
                             }
                         }
@@ -381,15 +432,19 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     val (x, y) = pts[0].coerceIn(0f, project.width.toFloat()) to pts[1].coerceIn(0f, project.height.toFloat())
                     when (special) {
                         "lasso" -> if (pts.size >= 9) selection = pts.chunked(3).flatMap { it.take(2) }
+                        "wand" -> if (colorRange) {
+                            val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
+                            selectPixels("color" to "#%08X".format(px), "tolerance" to selTolerance, *pixelSel.combine(selMode))
+                        } else selectPixels("wand" to JsonArray(listOf(JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))))), "tolerance" to selTolerance, *pixelSel.combine(selMode))
                         "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
-                            "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear")
+                            "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear", *within)
                         "fill" -> {
                             val pat = pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()
                             val far = pts.chunked(3).any { hypot(it[0] - pts[0], it[1] - pts[1]) > 12f * project.width / 1000f }
-                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat,
+                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat, *within,
                                 "lasso" to JsonArray(pts.chunked(3).map { JsonArray(it.take(2).map(::JsonPrimitive)) }))
                             else if (layer.vector) ctx.toast("Draw around the area: vector layers fill by lasso")
-                            else ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat,
+                            else ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat, *within,
                                 "reference" to (fillRef?.takeIf { r -> r == "all" || project.layers.any { it.id == r } } ?: "layer"), "gap" to fillGap, "tolerance" to fillTolerance, "expand" to fillExpand)
                         }
                         "pick" -> {
@@ -400,12 +455,13 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
-                            if (erase && layer.vector && wholeErase) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole")
+                            if (erase && layer.vector && wholeErase) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
                             else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec))
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within)
                         }
                     }
                 }
+                if (showRefs) ReferenceWindow(project, onPick = { color = it; erase = false }, onClose = { showRefs = false }, Modifier.align(Alignment.TopStart).padding(8.dp))
                 if (!moving) Surface(
                     Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
                     shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
@@ -510,7 +566,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
 @Composable
 private fun DrawingCanvas(
     project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, symmetry: Symmetry?, onRuler: (Ruler) -> Unit, onSymmetry: (Symmetry) -> Unit,
-    view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, path: PathTool? = null,
+    view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, mask: ImageBitmap? = null, path: PathTool? = null,
     liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
 ) {
     var moveBy by remember { mutableStateOf(Offset.Zero) }
@@ -643,6 +699,8 @@ private fun DrawingCanvas(
                 live.isNotEmpty() && !lassoing -> drawIntoCanvas { cache.drawLive(it.nativeCanvas, project.width, project.height, liveStrokes(live.toList())) }
                 else -> drawImage(bitmap, dstSize = dst, filterQuality = FilterQuality.Medium)
             }
+            // a pixel selection: the selected part tinted
+            mask?.let { drawImage(it, dstSize = dst, alpha = 0.35f, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(RULER_COLOR, androidx.compose.ui.graphics.BlendMode.SrcIn)) }
             // the lasso being drawn, or the selection (following a drag)
             val path = if (lassoing && live.isNotEmpty()) live.chunked(3).map { Offset(it[0], it[1]) }
                 else outline.orEmpty().chunked(2).map { Offset(it[0], it[1]) + moveBy }
@@ -876,6 +934,15 @@ internal fun FilterSlider(label: String, value: Float, range: ClosedFloatingPoin
 class PathTool(val nodes: List<Float>?, val done: (Offset, Offset, Float) -> Unit)
 
 /** The stroke tool's symmetry argument, or nothing. */
+/** With a selection already made, a new one adds to it, subtracts from it, or replaces it. */
+private fun String?.combine(mode: String): Array<Pair<String, Any?>> = if (this == null || mode == "replace") emptyArray() else arrayOf("from" to this, "mode" to mode)
+
+private fun rulerJson(r: Ruler) = kotlinx.serialization.json.buildJsonObject {
+    put("type", JsonPrimitive(if (r.perspective) "perspective" else if (r.circle) "circle" else "straight"))
+    put("x1", JsonPrimitive(r.x1)); put("y1", JsonPrimitive(r.y1)); put("x2", JsonPrimitive(r.x2)); put("y2", JsonPrimitive(r.y2))
+    if (r.perspective) put("vanish", JsonArray(r.vanish.chunked(2).map { JsonArray(it.map(::JsonPrimitive)) }))
+}
+
 private fun symmetryArgs(s: Symmetry?): Array<Pair<String, Any?>> = if (s == null) emptyArray() else arrayOf("symmetry" to kotlinx.serialization.json.buildJsonObject {
     put("type", JsonPrimitive(s.type)); put("cx", JsonPrimitive(s.cx)); put("cy", JsonPrimitive(s.cy)); put("count", JsonPrimitive(s.count)); put("mirror", JsonPrimitive(s.mirror))
 })

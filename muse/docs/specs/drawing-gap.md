@@ -91,3 +91,16 @@ Not done yet: stroke-level dual brush and wet mixing; preview of imported fonts'
 - Symmetry: mirror left-right, top-bottom, four ways, radial ×4–16 and kaleidoscope (radial plus mirror), with a draggable centre.
 - Still open: reference fills do not see colour laid by other reference fills; perspective grids are not saved with the drawing;
   the vector eraser in whole-lines mode ignores symmetry and lasso fills.
+- Batch 5 closed those: reference fills see earlier reference fills (ordered by time, then id, so they never read each other
+  in a circle); rulers and symmetry are saved with the drawing; the whole-lines eraser follows symmetry and removes lasso fills.
+
+## Batch 5: reference window and pixel selections
+
+- Reference window: up to 8 pictures in a floating window over the canvas. Drag it by its bar, pinch to zoom, tap to pick a
+  colour. They are never layers and never exported.
+- Select tool: magic wand (the touching area of similar colour) or colour range (every similar pixel), as new, add or subtract.
+  Then invert, grow, shrink, feather; fill, clear, copy, cut to layer. While a selection is active, brushes, fills and gradients
+  stay inside it. A lasso outline can be turned into a pixel selection ("Refine").
+- Still open: a selection is not shown as marching ants (a tint instead); move and transform work on the cut-out layer, not
+  on the selection in place; selections made on very large drawings are at most 2048 px on their longest side.
+

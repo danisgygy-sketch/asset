@@ -37,18 +37,22 @@ private val layerId = "layerId" to sStr("Layer id from projects_get_state or an 
 private val coord = { d: String -> sNum(d, -Limits.MAX_COORD, Limits.MAX_COORD) }
 private val size = { d: String -> sNum(d, 1, Limits.MAX_COORD) }
 private val opacity = "opacity" to sNum("0 = invisible, 1 = opaque.", 0, 1)
+private val PRESET_IDS = PRESETS.keys.toList() + CANVAS_PRESETS.map { it.id }
 private val presetOrSize = arrayOf(
-    "preset" to sEnum("Aspect-ratio preset. Give either this or width and height.", *PRESETS.keys.toTypedArray()),
+    "preset" to sEnum("Size preset: an aspect ratio, or a named size (canvas_presets_list: social posts, thumbnails, covers, print with bleed). Give either this or width and height.", *PRESET_IDS.toTypedArray()),
     "width" to sInt("Canvas width in px.", Limits.MIN_CANVAS, Limits.MAX_CANVAS),
     "height" to sInt("Canvas height in px.", Limits.MIN_CANVAS, Limits.MAX_CANVAS),
     "background" to sColor("Background color, default white."),
 )
 
 private fun Args.canvasSize(): Pair<Int, Int> = when {
-    has("preset") -> PRESETS.getValue(choice("preset", PRESETS.keys.toList()))
+    has("preset") -> choice("preset", PRESET_IDS).let { k -> PRESETS[k] ?: canvasPreset(k)!!.let { it.width to it.height } }
     has("width") && has("height") -> int("width", Limits.MIN_CANVAS, Limits.MAX_CANVAS) to int("height", Limits.MIN_CANVAS, Limits.MAX_CANVAS)
     else -> fail("Give 'preset' or both 'width' and 'height'.")
 }
+
+/** The bleed and safe-area guides of the named preset in this call, if any. */
+private fun Args.presetGuides(): LayoutGuides? = opt("preset") { canvasPreset(str(it))?.guides }
 
 private fun encode(p: Project) = museJson.encodeToJsonElement(Project.serializer(), p)
 
@@ -74,6 +78,8 @@ private fun drawingState(p: DrawingProject, includeStrokes: Boolean) = buildJson
         }
     }
     if (p.folders.isNotEmpty()) put("folders", museJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(LayerFolder.serializer()), p.folders))
+    if (p.references.isNotEmpty()) putJsonArray("references") { p.references.forEach { add(it) } }
+    p.guides?.let { put("guides", museJson.encodeToJsonElement(DrawingGuides.serializer(), it)) }
     put("note", "Layers are listed bottom to top; a folder's layers sit together.")
 }
 
@@ -214,6 +220,30 @@ private fun shapePoints(shape: String, x: Float, y: Float, w: Float, h: Float): 
     return pts.flatMap { (px, py) -> listOf(px, py, 1f) }
 }
 
+/** The selection mask named by [k] (from drawing_select on [p]), checked. */
+private fun Muse.Ctx.selectionOf(a: Args, k: String, p: DrawingProject): String = a.str(k, 80).also { id ->
+    muse.assets.get(id)?.takeIf { it.type == "image" && it.hidden && it.sourceProjectId == p.id } ?: fail("No selection '$id' in this drawing; make one with drawing_select.")
+}
+
+/** The 'within' selection of this call, or null. */
+private fun Muse.Ctx.within(a: Args, p: DrawingProject): String? = if (a.has("within")) selectionOf(a, "within", p) else null
+
+/** A selection mask's pixels (0..255), at [w]×[h]. */
+private fun Muse.Ctx.maskPixels(id: String, w: Int, h: Int): IntArray {
+    val m = muse.platform.decode(muse.assets.file(muse.assets.get(id)!!).readBytes())
+    if (m.width != w || m.height != h) fail("Selection '$id' was made at another size; make it again.")
+    return IntArray(m.px.size) { m.px[it] ushr 24 }
+}
+
+/** Longest side of selection masks and of the pixels they read. */
+private fun DrawingProject.maskSize() = minOf(2048, max(width, height))
+
+private fun pointsSchema(d: String) = buildJsonObject { put("type", "array"); put("description", d); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } }
+private val withinProp = "within" to sStr("Paint only inside this selection (a selectionId from drawing_select).")
+private val symmetryProp = "symmetry" to buildJsonObject {
+    put("type", "object"); put("description", "Symmetry (instead of mirror): type vertical | horizontal | quad | radial, centre cx, cy (default the canvas centre), count (radial copies, 2-$MAX_SYMMETRY), mirror (radial: also mirror each copy, a kaleidoscope).")
+}
+
 /** The stroke's symmetry: the 'symmetry' object, or 'mirror' (left-right about the centre); null for none. */
 private fun Args.symmetry(p: DrawingProject): Symmetry? {
     if (has("symmetry") && has("mirror")) fail("Give 'symmetry' or 'mirror', not both.")
@@ -317,6 +347,42 @@ private fun Args.affine(b: FloatArray): Affine {
 }
 
 private fun DrawingLayer.checkInRange() { if (strokes.any { s -> s.points.any { kotlin.math.abs(it) > Limits.MAX_COORD } }) fail("The result would be out of range.") }
+
+/**
+ * drawing_selection on a pixel selection [sel] of layer [l]: fill it, delete what is in it, or lift what is in it onto a new
+ * picture layer (copy keeps the original; new_layer and move cut it; move and copy then apply the transform to the new layer).
+ */
+private fun Muse.Ctx.pixelSelection(a: Args, p: DrawingProject, l: DrawingLayer, sel: String): JsonObject {
+    val action = a.opt("action") { choice(it, listOf("move", "delete", "new_layer", "copy", "fill")) } ?: "move"
+    fun area(erase: Boolean) = Stroke(muse.newId(), listOf(0f, 0f, 1f), a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
+        erase = erase, brush = "selection", at = muse.clock(), within = sel).on(l)
+    fun room() { if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.") }
+    if (action == "fill" || action == "delete") {
+        l.notVector(if (action == "fill") "a selection fill" else "erasing a pixel selection (use the lasso or the vector eraser)")
+        room()
+        val s = area(action == "delete")
+        muse.commit(this, "drawing_selection", p, p.withLayer(l.copy(strokes = l.strokes + s)))
+        return buildJsonObject { put("strokeId", s.id) }
+    }
+    checkLayerRoom(p.layers.size)
+    if (action != "copy") { l.notVector("cutting a pixel selection (copy it instead)"); room() }
+    val pix = muse.platform.pixels(p, l.id, p.maskSize())
+    val (w, h) = pix.width to pix.height
+    val mask = maskPixels(sel, w, h)
+    val cut = IntArray(w * h) { i -> val c = pix.px[i]; ((((c ushr 24) * mask[i] + 127) / 255) shl 24) or (c and 0xFFFFFF) }
+    val b = maskBounds(IntArray(cut.size) { cut[it] ushr 24 }, w, 0) ?: fail("Nothing on this layer is inside the selection.")
+    val (bw, bh) = b[2] - b[0] to b[3] - b[1]
+    val piece = Platform.Pixels(IntArray(bw * bh) { k -> cut[(b[1] + k / bw) * w + b[0] + k % bw] }, bw, bh)
+    val asset = muse.assets.add(muse.newId(), "${l.name} selection".take(100), muse.platform.png(piece), "image/png", bw, bh, p.id, muse.clock(), hidden = true)
+    val k = p.width.toFloat() / w
+    var img = PlacedImage(asset.id, b[0] * k, b[1] * k, bw * k, bh * k)
+    if (action != "new_layer") img = a.affine(floatArrayOf(img.x, img.y, img.x + img.width, img.y + img.height)).image(img)
+    val n = DrawingLayer(muse.newId(), "${l.name} ${if (action == "copy") "copy" else "selection"}".take(100), folder = l.folder, image = img)
+    val i = p.layers.indexOf(l)
+    val rest = if (action == "copy") l else l.copy(strokes = l.strokes + area(true))
+    muse.commit(this, "drawing_selection", p, p.copy(layers = p.layers.take(i) + rest + n + p.layers.drop(i + 1)))
+    return buildJsonObject { put("layerId", n.id) }
+}
 
 // ---------------------------------------------------------------- the catalog
 
@@ -554,7 +620,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("drawing_gradient", "Gradient tool: fade a colour to transparent across a whole drawing layer, from (x1, y1) to (x2, y2). Clip the layer to limit where it shows.", false,
         objectSchema(projectId, layerId, "x1" to coord("Start x (full colour)."), "y1" to coord("Start y."), "x2" to coord("End x (transparent)."), "y2" to coord("End y."),
             "color" to sColor("Colour, default black."), opacity, "shape" to sEnum("linear (default) or radial (start = centre, end = edge).", "linear", "radial"),
-            required = listOf("projectId", "layerId", "x1", "y1", "x2", "y2"))) { a ->
+            withinProp, required = listOf("projectId", "layerId", "x1", "y1", "x2", "y2"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId")).notVector("a gradient")
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
@@ -562,20 +628,28 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val pts = listOf(a.float("x1", -m, m), a.float("y1", -m, m), 1f, a.float("x2", -m, m), a.float("y2", -m, m), 1f)
         val shape = a.opt("shape") { choice(it, listOf("linear", "radial")) } ?: "linear"
         val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
-            brush = if (shape == "radial") "radial" else "gradient", at = muse.clock()).on(l)
+            brush = if (shape == "radial") "radial" else "gradient", at = muse.clock(), within = within(a, p)).on(l)
         muse.commit(this, "drawing_gradient", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
-    Tool("drawing_selection", "Lasso selection on a drawing layer: the strokes inside the lasso (cut at its edge) are moved/scaled/turned/mirrored, deleted, cut to a new layer, or copied to a new layer (e.g. draw one eye, copy it, then move and mirror the copy). A picture on the layer is not cut.", false,
+    Tool("drawing_selection", "Act on a selection of a drawing layer. With lasso: the strokes inside it (cut at its edge) are moved/scaled/turned/mirrored, deleted, cut to a new layer, or copied to a new layer (e.g. draw one eye, copy it, then move and mirror the copy); a picture on the layer is not cut. With selection (a pixel selection from drawing_select, soft edges included): fill it with color, delete what is in it, or cut / copy it to a new picture layer (move = cut, then dx/dy/scale/rotation/flip on the new layer).", false,
         objectSchema(projectId, layerId,
             "lasso" to buildJsonObject {
                 put("type", "array"); put("description", "The lasso outline, [[x, y], ...], at least 3 points.")
                 putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
             },
-            "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, new_layer (cut), or copy (to a new layer right above; dx/dy/scale/rotation/flip apply to the copy).", "move", "delete", "new_layer", "copy"),
-            *transformProps, required = listOf("projectId", "layerId", "lasso"))) { a ->
+            "selection" to sStr("A pixel selection (selectionId from drawing_select) instead of a lasso."),
+            "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, new_layer (cut), copy (to a new layer right above; dx/dy/scale/rotation/flip apply to the copy), or fill (pixel selections: paint it with color).", "move", "delete", "new_layer", "copy", "fill"),
+            "color" to sColor("fill: the colour, default black."), opacity,
+            *transformProps, required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
+        if (a.has("selection")) {
+            if (a.has("lasso")) fail("Give 'lasso' or 'selection', not both.")
+            return@Tool pixelSelection(a, p, l, selectionOf(a, "selection", p))
+        }
+        if (!a.has("lasso")) fail("Give 'lasso' or 'selection'.")
+        if (a.has("action") && a.str("action") == "fill") fail("Fill works on pixel selections; to fill a lasso use drawing_fill with lasso.")
         val poly = a.points("lasso").chunked(3).flatMap { it.take(2) }
         if (poly.size < 6) fail("The lasso needs at least 3 points.")
         val pieces = lassoSplit(l.strokes, poly, muse.newId).map { (st, inside) -> (if (l.vector && st.nodes == null) st.asVector() else st) to inside }
@@ -612,7 +686,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "tolerance" to sInt("How different a colour may be from the tapped one and still fill (0-255), default 32.", 0, 255),
             "expand" to sNum("How far (px) the fill reaches under the lines' soft edges, default 1.", 0, 16),
             "lasso" to buildJsonObject { put("type", "array"); put("description", "Fill this polygon instead: [[x, y], ...], at least 3 points."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
-            required = listOf("projectId", "layerId"))) { a ->
+            withinProp, required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
@@ -631,7 +705,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             val opts = FillOpts(ref, a.opt("gap") { float(it, 0f, 64f) } ?: 0f, a.opt("tolerance") { int(it, 0, 255) } ?: 32, a.opt("expand") { float(it, 0f, 16f) } ?: 1f)
             Stroke(muse.newId(), listOf(a.float("x", 0f, p.width.toFloat()), a.float("y", 0f, p.height.toFloat()), 1f), color, 1f, op, brush = "fill", at = muse.clock(), spec = pattern,
                 fill = opts.takeIf { it != FillOpts() }).on(l)
-        }
+        }.copy(within = within(a, p))
         muse.commit(this, "drawing_fill", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -647,9 +721,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "erase" to sBool("Erase instead of paint. Default false."),
             "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
-            "symmetry" to buildJsonObject {
-                put("type", "object"); put("description", "Symmetry painting (instead of mirror): type vertical | horizontal | quad | radial, centre cx, cy (default the canvas centre), count (radial copies, 2-$MAX_SYMMETRY), mirror (radial: also mirror each copy, a kaleidoscope).")
-            },
+            symmetryProp, withinProp,
             "perspective" to buildJsonObject { put("type", "array"); put("description", "Perspective ruler: 1-3 vanishing points [[x, y], ...]; the stroke snaps to the guide (toward a point, or vertical / horizontal) nearest the way it runs."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
             "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
             "dash" to sEnum("Line type, default solid.", *DASHES.toTypedArray()),
@@ -661,7 +733,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
         val s0 = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
-            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid").on(l)
+            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
         val sym = a.symmetry(p)
         val s = a.opt("perspective") { k ->
             val vp = points(k).chunked(3).flatMap { it.take(2) }
@@ -768,14 +840,80 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("drawing_vector_erase", "Vector eraser on a vector layer: erase along the eraser line. mode part (default) cuts away only the touched parts, leaving the rest of each line as its own editable line; whole removes every line it touches.", false,
         objectSchema(projectId, layerId,
             "points" to buildJsonObject { put("type", "array"); put("description", "The eraser's path, [[x, y], ...]."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
-            "size" to sNum("Eraser width in px, default 20.", 1, 1000), "mode" to sEnum("part or whole.", "part", "whole"), required = listOf("projectId", "layerId", "points"))) { a ->
+            "size" to sNum("Eraser width in px, default 20.", 1, 1000), "mode" to sEnum("part, or whole (also removes lasso fills it touches).", "part", "whole"),
+            "mirror" to sBool("Also erase mirrored left-right about the centre."), symmetryProp, required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
         val l = p.vectorLayer(a.str("layerId"))
-        val path = a.points().chunked(3).flatMap { it.take(2) }
-        val kept = vectorErase(l.strokes, path, (a.opt("size") { float(it, 1f, 1000f) } ?: 20f) / 2, a.opt("mode") { choice(it, listOf("part", "whole")) } == "whole", muse.newId)
+        val pts = a.points()
+        val paths = (a.symmetry(p)?.copies(pts) ?: listOf(pts)).map { c -> c.chunked(3).flatMap { it.take(2) } }
+        val r = (a.opt("size") { float(it, 1f, 1000f) } ?: 20f) / 2
+        val whole = a.opt("mode") { choice(it, listOf("part", "whole")) } == "whole"
+        val kept = paths.fold(l.strokes) { st, path -> vectorErase(st, path, r, whole, muse.newId) }
         if (kept.size > Limits.MAX_STROKES_PER_LAYER) fail("Erasing here would cut the layer into too many lines.")
         muse.commit(this, "drawing_vector_erase", p, p.withLayer(l.copy(strokes = kept)))
         buildJsonObject { put("lines", kept.size); put("before", l.strokes.size) }
+    },
+    Tool("drawing_select", "Make a pixel selection on a drawing (ibisPaint style): magic wand (wand: tap points; the touching area of similar colour), colour range (color: every pixel near it), and/or a lasso polygon; combine with an earlier selection (from + mode add / subtract / intersect); then invert, grow (negative shrinks) and feather the edge. Returns a selectionId: pass it as 'within' to drawing_draw_stroke, drawing_fill or drawing_gradient to paint only inside it, or as 'selection' to drawing_selection to fill, delete, cut or copy it.", false,
+        objectSchema(projectId, "layerId" to sStr("With reference layer: the layer whose colours the wand and colour range read."),
+            "reference" to sEnum("What the wand and colour range read: all (every visible layer, default) or layer (layerId alone).", "all", "layer"),
+            "lasso" to pointsSchema("A lasso polygon, [[x, y], ...], at least 3 points."), "wand" to pointsSchema("Magic wand taps, [[x, y], ...]."),
+            "color" to sColor("Colour range: select every pixel near this colour."), "tolerance" to sInt("How different a colour may be and still count (0-255), default 32.", 0, 255),
+            "from" to sStr("An earlier selectionId to combine with, or to invert / grow / feather alone."), "mode" to sEnum("How it combines with 'from', default add.", *SELECT_MODES.toTypedArray()),
+            "invert" to sBool("Select everything else."), "grow" to sNum("Expand by this many px; negative shrinks.", -200, 200), "feather" to sNum("Soft edge, px.", 0, 200),
+            required = listOf("projectId"))) { a ->
+        val p = drawing(a)
+        val ref = a.opt("reference") { choice(it, listOf("all", "layer")) } ?: "all"
+        val layer = if (ref == "layer") p.layer(if (a.has("layerId")) a.str("layerId") else fail("Give layerId with reference layer.")) else a.opt("layerId") { p.layer(str(it)) }
+        val spec = SelectionSpec(
+            lasso = a.opt("lasso") { k -> points(k).chunked(3).flatMap { it.take(2) }.also { if (it.size < 6) fail("'lasso' needs at least 3 points.") } },
+            wand = a.opt("wand") { k -> points(k).chunked(3).flatMap { it.take(2) } } ?: emptyList(),
+            color = a.opt("color") { colorToArgb(color(it)) }, tolerance = a.opt("tolerance") { int(it, 0, 255) } ?: 32,
+            invert = a.opt("invert") { bool(it) } ?: false, grow = a.opt("grow") { float(it, -200f, 200f) } ?: 0f, feather = a.opt("feather") { float(it, 0f, 200f) } ?: 0f)
+        val from = if (a.has("from")) selectionOf(a, "from", p) else null
+        if (spec.lasso == null && !spec.needsPixels && from == null) fail("Give lasso, wand or color, or 'from' to invert, grow or feather a selection.")
+        val size = p.maskSize()
+        val pix = if (spec.needsPixels) muse.platform.pixels(p, if (ref == "layer") layer!!.id else null, size) else null
+        val s = size.toFloat() / max(p.width, p.height)
+        val (w, h) = pix?.let { it.width to it.height } ?: (max(1, Math.round(p.width * s)) to max(1, Math.round(p.height * s)))
+        // with only 'from', the new spec selects nothing; "add" keeps the old selection as it is before invert / grow / feather
+        val mode = a.opt("mode") { choice(it, SELECT_MODES) } ?: if (from != null) "add" else "replace"
+        val mask = selectionMask(spec, pix?.px, w, h, w.toFloat() / p.width, from?.let { maskPixels(it, w, h) }, mode)
+        val b = maskBounds(mask, w, 8) ?: fail("The selection is empty: nothing matched.")
+        val png = muse.platform.png(Platform.Pixels(IntArray(mask.size) { (mask[it] shl 24) or 0xFFFFFF }, w, h))
+        val asset = muse.assets.add(muse.newId(), "Selection", png, "image/png", w, h, p.id, muse.clock(), hidden = true)
+        val k = p.width.toFloat() / w
+        buildJsonObject {
+            put("selectionId", asset.id)
+            putJsonArray("bounds") { b.forEach { add(it * k) } }
+            put("coverage", mask.sumOf { it.toLong() }.toFloat() / (255f * mask.size))
+        }
+    },
+    Tool("drawing_set_references", "Set the reference pictures a drawing shows beside its canvas (image asset ids, at most 8; [] removes them). They help while drawing and are never part of the artwork or its exports.", false,
+        objectSchema(projectId, "assetIds" to buildJsonObject { put("type", "array"); put("description", "Image asset ids (assets_search), in tab order."); putJsonObject("items") { put("type", "string") } },
+            required = listOf("projectId", "assetIds"))) { a ->
+        val p = drawing(a)
+        val ids = a.array("assetIds").map { e -> ((e as? JsonPrimitive)?.contentOrNull ?: fail("'assetIds' holds asset ids.")).also { id -> muse.assets.get(id)?.takeIf { it.type == "image" } ?: fail("No image asset '$id'.") } }.distinct()
+        if (ids.size > 8) fail("At most 8 reference pictures.")
+        muse.commit(this, "drawing_set_references", p, p.copy(references = ids))
+        buildJsonObject { put("references", ids.size) }
+    },
+    Tool("drawing_set_guides", "Keep a ruler and/or symmetry on a drawing (the app snaps and mirrors strokes with them; they never print). ruler: {type straight | circle | perspective, x1, y1, x2, y2 (straight: two points on the line; circle: centre and a point on the edge), vanish: [[x, y], ...] 1-3 vanishing points for perspective}; symmetry as in drawing_draw_stroke. null removes one; leave it out to keep it.", false,
+        objectSchema(projectId, "ruler" to buildJsonObject { put("type", listOf("object", "null").let { t -> JsonArray(t.map(::JsonPrimitive)) }); put("description", "The ruler, or null.") },
+            "symmetry" to buildJsonObject { put("type", listOf("object", "null").let { t -> JsonArray(t.map(::JsonPrimitive)) }); put("description", "The symmetry, or null.") },
+            required = listOf("projectId"))) { a ->
+        val p = drawing(a)
+        val g = p.guides ?: DrawingGuides()
+        val m = Limits.MAX_COORD
+        val ruler = if (!a.given("ruler")) g.ruler else if (!a.has("ruler")) null else Args(a.obj("ruler")).let { r ->
+            val type = r.opt("type") { choice(it, listOf("straight", "circle", "perspective")) } ?: "straight"
+            val vanish = if (type == "perspective") r.points("vanish").chunked(3).flatMap { it.take(2) }.also { if (it.size !in 2..6) fail("'vanish' takes 1 to 3 points.") } else emptyList()
+            fun c(k: String) = r.opt(k) { float(it, -m, m) } ?: if (type == "perspective") 0f else fail("The ruler needs $k.")
+            Ruler(type == "circle", c("x1"), c("y1"), c("x2"), c("y2"), vanish)
+        }
+        val sym = if (!a.given("symmetry")) g.symmetry else if (!a.has("symmetry")) null else a.symmetry(p)
+        val n = DrawingGuides(ruler, sym).takeIf { it.ruler != null || it.symmetry != null }
+        muse.commit(this, "drawing_set_guides", p, p.copy(guides = n))
+        buildJsonObject { put("ruler", ruler != null); put("symmetry", sym != null) }
     },
     Tool("drawing_create_folder", "Put drawing layers in a new folder. They are gathered where the topmost of them is, keeping their order.", false,
         objectSchema(projectId, "layerIds" to buildJsonObject { put("type", "array"); put("description", "The layers to put in it."); putJsonObject("items") { put("type", "string") } },
@@ -900,10 +1038,21 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
 
     // ------------------------------------------------ Creative Studio (design)
+    Tool("canvas_presets_list", "List the named canvas sizes for studio_create_design_project, studio_create_video_project and studio_resize_canvas: social posts and stories, thumbnails, covers, and print sizes at 300 dpi with bleed. Each comes with its bleed and safe-area guides.", true,
+        objectSchema()) {
+        buildJsonObject {
+            putJsonArray("presets") {
+                CANVAS_PRESETS.forEach { c -> addJsonObject {
+                    put("id", c.id); put("name", c.name); put("group", c.group); put("width", c.width); put("height", c.height)
+                    c.guides?.let { put("guides", museJson.encodeToJsonElement(LayoutGuides.serializer(), it)) }
+                } }
+            }
+        }
+    },
     Tool("studio_create_design_project", "Create a design (poster, thumbnail) project.", false,
         objectSchema("name" to sStr("Project name."), *presetOrSize, required = listOf("name"))) { a ->
         val (w, h) = a.canvasSize()
-        val p = DesignProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FFFFFFFF")
+        val p = DesignProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FFFFFFFF", guides = a.presetGuides())
         muse.commit(this, "studio_create_design_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h) }
     },
@@ -927,22 +1076,27 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_add_text_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
-    Tool("studio_add_shape_layer", "Add a rectangle or ellipse layer on top. Defaults: centred, 40% of the canvas.", false,
-        objectSchema(projectId, "shape" to sEnum("Shape.", "rect", "ellipse"), "x" to coord("Left."), "y" to coord("Top."), "width" to size("Width."), "height" to size("Height."),
+    Tool("studio_add_shape_layer", "Add a shape layer on top: rect, ellipse, triangle, diamond, polygon (sides), star (sides = points, inner = inner radius), arrow and cross (inner = thickness), heart, or path (your own outline through 'points', smoothed into curves unless smooth=false). Defaults: centred, 40% of the canvas; a path keeps where its points are.", false,
+        objectSchema(projectId, "shape" to sEnum("Shape.", *SHAPES.toTypedArray()), "x" to coord("Left."), "y" to coord("Top."), "width" to size("Width."), "height" to size("Height."),
+            "sides" to sInt("polygon: corners; star: points. Default 5.", 3, MAX_SIDES), "inner" to sNum("star: inner radius share; arrow / cross: thickness share. Default 0.45.", 0.1, 0.9),
+            "points" to pointsSchema("path: the outline, [[x, y], ...] in canvas px, at least 3 points (closed automatically)."), "smooth" to sBool("path: fit smooth curves through the points (default true)."),
             "fill" to sColor("Fill color; use #00000000 for none."), "cornerRadius" to sNum("Rounded corners (rect).", 0, Limits.MAX_COORD),
             "strokeColor" to sColor("Outline color."), "strokeWidth" to sNum("Outline width, 0 = none.", 0, 1000), *gradientProps, *timingProps, "name" to sStr("Layer name."),
             required = listOf("projectId", "shape"))) { a ->
         val p = layered(a)
         checkLayerRoom(p.layers.size)
         val m = Limits.MAX_COORD
-        val shape = a.choice("shape", listOf("rect", "ellipse"))
-        val w = a.opt("width") { float(it, 1f, m) } ?: p.width * 0.4f
-        val h = a.opt("height") { float(it, 1f, m) } ?: p.height * 0.4f
+        val shape = a.choice("shape", SHAPES)
+        if (a.has("points") != (shape == "path")) fail(if (shape == "path") "A path shape needs 'points', its outline." else "'points' is for shape path.")
+        val traced = if (shape == "path") a.points().also { if (it.size < 9) fail("'points' needs at least 3 points.") }.let { pathShape(it, a.opt("smooth") { bool(it) } ?: true) } else null
+        val w = a.opt("width") { float(it, 1f, m) } ?: traced?.first?.get(2) ?: (p.width * 0.4f)
+        val h = a.opt("height") { float(it, 1f, m) } ?: traced?.first?.get(3) ?: (p.height * 0.4f)
         val l = ShapeLayer(muse.newId(), a.opt("name") { name(it) } ?: shape,
-            a.opt("x") { float(it, -m, m) } ?: (p.width - w) / 2, a.opt("y") { float(it, -m, m) } ?: (p.height - h) / 2, w, h, shape,
+            a.opt("x") { float(it, -m, m) } ?: traced?.first?.get(0) ?: ((p.width - w) / 2), a.opt("y") { float(it, -m, m) } ?: traced?.first?.get(1) ?: ((p.height - h) / 2), w, h, shape,
             a.opt("fill") { color(it) } ?: "#FF4F8CFF", a.opt("cornerRadius") { float(it, 0f, m) } ?: 0f,
             a.opt("strokeColor") { color(it) } ?: "#FF000000", a.opt("strokeWidth") { float(it, 0f, 1000f) } ?: 0f,
-            a.opt("gradient") { color(it) }, a.opt("gradientAngle") { float(it, -360f, 360f) } ?: 90f)
+            a.opt("gradient") { color(it) }, a.opt("gradientAngle") { float(it, -360f, 360f) } ?: 90f,
+            sides = a.opt("sides") { int(it, 3, MAX_SIDES) } ?: 5, inner = a.opt("inner") { float(it, 0.1f, 0.9f) } ?: 0.45f, path = traced?.second)
         muse.commit(this, "studio_add_shape_layer", p, p.added(l, a))
         buildJsonObject { put("layerId", l.id) }
     },
@@ -964,6 +1118,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "text" to sStr("Text."), "fontSize" to sNum("Font size in px.", 1, 1000), "color" to sColor("Text color."), "bold" to sBool("Bold."),
             "align" to sEnum("Alignment.", "start", "center", "end"),
             "fill" to sColor("Shape fill."), "cornerRadius" to sNum("Rounded corners.", 0, Limits.MAX_COORD),
+            "shape" to sEnum("Shapes: change the kind (path only for a layer that has one).", *SHAPES.toTypedArray()),
+            "sides" to sInt("Shapes: polygon corners / star points.", 3, MAX_SIDES), "inner" to sNum("Shapes: star inner radius, arrow / cross thickness.", 0.1, 0.9),
             "strokeColor" to sColor("Shape outline color."), "strokeWidth" to sNum("Shape outline width.", 0, 1000),
             *textStyle, *gradientProps, "removeGradient" to sBool("Make the fill flat again."), cropProp, *adjustProps,
             "blend" to sEnum("How the layer mixes with what is under it (design projects only).", *BLENDS.toTypedArray()), *timingProps,
@@ -975,7 +1131,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.layer(a.str("layerId"))
         val m = Limits.MAX_COORD
         val textKeys = TEXT_KEYS
-        val shapeKeys = listOf("fill", "cornerRadius", "strokeColor", "strokeWidth", "gradient", "gradientAngle", "removeGradient")
+        val shapeKeys = listOf("fill", "cornerRadius", "strokeColor", "strokeWidth", "gradient", "gradientAngle", "removeGradient", "shape", "sides", "inner")
         if (l !is ImageLayer && l !is VideoLayer && a.has("crop")) fail("'crop' only applies to image and video layers.")
         if (l !is ImageLayer) ADJUST_KEYS.firstOrNull { a.has(it) }?.let { fail("'$it' only applies to image layers.") }
         if (l !is VideoLayer) listOf("fit", "volume", "trimStartMs", "trimEndMs").firstOrNull { a.has(it) }?.let { fail("'$it' only applies to video layers.") }
@@ -1003,7 +1159,9 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (n is ShapeLayer) n = n.copy(fill = a.opt("fill") { color(it) } ?: n.fill, cornerRadius = a.opt("cornerRadius") { float(it, 0f, m) } ?: n.cornerRadius,
             strokeColor = a.opt("strokeColor") { color(it) } ?: n.strokeColor, strokeWidth = a.opt("strokeWidth") { float(it, 0f, 1000f) } ?: n.strokeWidth,
             gradient = if (a.opt("removeGradient") { bool(it) } == true) null else a.opt("gradient") { color(it) } ?: n.gradient,
-            gradientAngle = a.opt("gradientAngle") { float(it, -360f, 360f) } ?: n.gradientAngle)
+            gradientAngle = a.opt("gradientAngle") { float(it, -360f, 360f) } ?: n.gradientAngle,
+            shape = a.opt("shape") { choice(it, SHAPES) }?.also { if (it == "path" && n.path == null) fail("This shape has no path; add a path shape with studio_add_shape_layer.") } ?: n.shape,
+            sides = a.opt("sides") { int(it, 3, MAX_SIDES) } ?: n.sides, inner = a.opt("inner") { float(it, 0.1f, 0.9f) } ?: n.inner)
         if (n is ImageLayer && a.has("crop")) {
             val c = a.crop()
             n = n.copy(crop = c)
@@ -1214,7 +1372,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (w % 2 != 0 || h % 2 != 0) fail("Video width and height must be even numbers.")
         val fps = a.opt("fps") { int(it, 24, 60) } ?: 30
         if (fps !in Limits.FPS) fail("'fps' must be one of ${Limits.FPS.joinToString()}.")
-        val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps)
+        val p = VideoProject(muse.newId(), a.name(), w, h, a.opt("background") { color(it) } ?: "#FF000000", fps, guides = a.presetGuides())
         muse.commit(this, "studio_create_video_project", null, p)
         buildJsonObject { put("projectId", p.id); put("width", w); put("height", h); put("fps", fps) }
     },
@@ -1284,7 +1442,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_delete_keyframe", p, p.copy(keyframes = if (next.isEmpty()) p.keyframes - l.id else p.keyframes + (l.id to next)))
         buildJsonObject { put("layerId", l.id); put("keyframes", next.size) }
     },
-    Tool("studio_set_mask", "Mask a clip or layer. rect / ellipse: show only that shape (x, y, width, height as fractions of the layer's box; of the frame for a main-track clip). luma / alpha: track matte — layer 'source' (a text, shape or image layer in the same project, then hidden) shows this layer where it is bright / opaque (text, shape and image layers only). feather softens the edge, invert shows the outside. remove=true takes the mask off.", false,
+    Tool("studio_set_mask", "Mask a clip or layer. rect / ellipse: show only that shape (x, y, width, height as fractions of the layer's box; for a main-track clip, of the clip's picture, so it moves with the clip). luma / alpha: track matte — layer 'source' (a text, shape or image layer in the same project, then hidden) shows this clip or layer where it is bright / opaque, where the matte sits on screen. feather softens the edge, invert shows the outside. remove=true takes the mask off.", false,
         objectSchema(projectId, "clipId" to sStr("A main-track clip (video projects)."), layerId, "shape" to sEnum("Mask kind.", *MASK_SHAPES.toTypedArray()),
             "x" to sNum("Left, fraction of the box.", -1, 2), "y" to sNum("Top, fraction of the box.", -1, 2), "width" to sNum("Width, fraction of the box.", 0.01, 3), "height" to sNum("Height, fraction of the box.", 0.01, 3),
             "feather" to sNum("Soft edge, fraction of the box's shorter side (0-0.5).", 0, 0.5), "invert" to sBool("Show the outside instead."),
@@ -1302,9 +1460,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 feather = a.opt("feather") { float(it, 0f, 0.5f) } ?: base.feather, invert = a.opt("invert") { bool(it) } ?: base.invert,
                 source = if (shape == "rect" || shape == "ellipse") null else a.opt("source") { str(it, 80) } ?: base.source)
             if (n.source != null || shape == "luma" || shape == "alpha") {
-                if (clip != null || layer is VideoLayer) fail("Track mattes (luma / alpha) work on text, shape and image layers; use rect or ellipse here.")
                 val src = p.layer(n.source ?: fail("A luma or alpha mask needs 'source', the matte layer."))
-                if (src.id == layer!!.id) fail("A layer cannot be its own matte.")
+                if (src.id == layer?.id) fail("A layer cannot be its own matte.")
                 if (src is VideoLayer) fail("A video layer cannot be a matte; use a text, shape or image layer.")
                 if (src.mask?.source != null) fail("'${src.name}' already uses a matte of its own.")
             }
@@ -1314,6 +1471,63 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             else p.withLayer(layer!!.withCommon(mask = m))
         muse.commit(this, "studio_set_mask", p, after)
         buildJsonObject { put("masked", m != null); m?.let { put("shape", it.shape) } }
+    },
+    Tool("studio_set_appearance", "Dress a text, shape or image layer: an outline around what it shows (letters, a cut-out's edge), a drop shadow, an outer glow, and a border frame around its box with rounded corners (which round the layer too, e.g. a photo). Sizes in px, 0 = off. Give only what changes; remove=true clears it all.", false,
+        objectSchema(projectId, layerId, "outlineColor" to sColor("Outline colour."), "outlineWidth" to sNum("Outline width, px.", 0, 200),
+            "shadowColor" to sColor("Shadow colour (its alpha is the shadow's strength)."), "shadowBlur" to sNum("Shadow softness, px.", 0, 200),
+            "shadowX" to sNum("Shadow offset right, px.", -500, 500), "shadowY" to sNum("Shadow offset down, px.", -500, 500),
+            "glowColor" to sColor("Glow colour."), "glowSize" to sNum("Glow spread, px.", 0, 200),
+            "borderColor" to sColor("Border colour."), "borderWidth" to sNum("Border width, px.", 0, 200), "cornerRadius" to sNum("Rounded corners of the box, px.", 0, Limits.MAX_COORD),
+            "remove" to sBool("Clear the appearance."), required = listOf("projectId", "layerId"))) { a ->
+        val p = layered(a)
+        val l = p.layer(a.str("layerId"))
+        if (l is VideoLayer) fail("Appearance works on text, shape and image layers.")
+        val b = l.appearance ?: Appearance()
+        val n = if (a.opt("remove") { bool(it) } == true) null else b.copy(
+            outlineColor = a.opt("outlineColor") { color(it) } ?: b.outlineColor, outlineWidth = a.opt("outlineWidth") { float(it, 0f, 200f) } ?: b.outlineWidth,
+            shadowColor = a.opt("shadowColor") { color(it) } ?: b.shadowColor, shadowBlur = a.opt("shadowBlur") { float(it, 0f, 200f) } ?: b.shadowBlur,
+            shadowX = a.opt("shadowX") { float(it, -500f, 500f) } ?: b.shadowX, shadowY = a.opt("shadowY") { float(it, -500f, 500f) } ?: b.shadowY,
+            glowColor = a.opt("glowColor") { color(it) } ?: b.glowColor, glowSize = a.opt("glowSize") { float(it, 0f, 200f) } ?: b.glowSize,
+            borderColor = a.opt("borderColor") { color(it) } ?: b.borderColor, borderWidth = a.opt("borderWidth") { float(it, 0f, 200f) } ?: b.borderWidth,
+            cornerRadius = a.opt("cornerRadius") { float(it, 0f, Limits.MAX_COORD) } ?: b.cornerRadius,
+        ).takeIf { it != Appearance() }
+        muse.commit(this, "studio_set_appearance", p, p.withLayer(l.withCommon(appearance = n)))
+        buildJsonObject { put("layerId", l.id); put("styled", n != null) }
+    },
+    Tool("studio_resize_canvas", "Resize a design's or video's canvas (artboard) to a preset or a size. mode scale (default) fits the content into the new size, scaled together and centred; keep leaves sizes alone and keeps the content centred. A named preset also brings its bleed and safe-area guides.", false,
+        objectSchema(projectId, *presetOrSize.filter { it.first != "background" }.toTypedArray(), "mode" to sEnum("scale (default) or keep.", "scale", "keep"), required = listOf("projectId"))) { a ->
+        val p = layered(a)
+        var (w, h) = a.canvasSize()
+        if (p is VideoProject) { w = w / 2 * 2; h = h / 2 * 2 } // encoders want even sizes
+        val scale = (a.opt("mode") { choice(it, listOf("scale", "keep")) } ?: "scale") == "scale"
+        val layers = resizeLayers(p.layers, p.width, p.height, w, h, scale)
+        val guides = if (a.has("preset")) a.presetGuides() else p.guides
+        val k = if (scale) minOf(w.toFloat() / p.width, h.toFloat() / p.height) else 1f
+        val after: LayeredProject = when (p) {
+            is DesignProject -> p.copy(width = w, height = h, layers = layers, guides = guides)
+            is VideoProject -> p.copy(width = w, height = h, layers = layers, guides = guides,
+                keyframes = p.keyframes.mapValues { (_, ks) -> ks.map { it.copy(dx = it.dx * k, dy = it.dy * k) } },
+                clips = p.clips.map { it.copy(x = it.x * k, y = it.y * k) })
+        }
+        muse.commit(this, "studio_resize_canvas", p, after)
+        buildJsonObject { put("width", w); put("height", h) }
+    },
+    Tool("studio_set_guides", "Show print bleed and a safe area on a design or video canvas while editing (never exported): bleed in px all round (the part cut off in print), safe as [left, top, right, bottom] px from the canvas edge (keep text inside), or safeMargin for the same on all sides. remove=true hides them.", false,
+        objectSchema(projectId, "bleed" to sNum("Bleed, px.", 0, 1000), "safe" to buildJsonObject { put("type", "array"); put("description", "[left, top, right, bottom] px."); putJsonObject("items") { put("type", "number") } },
+            "safeMargin" to sNum("Safe margin on all sides, px.", 0, Limits.MAX_COORD), "remove" to sBool("Hide the guides."), required = listOf("projectId"))) { a ->
+        val p = layered(a)
+        val b = p.guides ?: LayoutGuides()
+        if (a.has("safe") && a.has("safeMargin")) fail("Give 'safe' or 'safeMargin', not both.")
+        val safe = when {
+            a.has("safe") -> a.array("safe").map { (it as? JsonPrimitive)?.floatOrNull?.takeIf { v -> v in 0f..Limits.MAX_COORD } ?: fail("'safe' holds 4 margins in px.") }.also { if (it.size != 4) fail("'safe' holds 4 margins: left, top, right, bottom.") }
+            a.has("safeMargin") -> List(4) { a.float("safeMargin", 0f, Limits.MAX_COORD) }
+            else -> b.safe
+        }
+        if (safe.size == 4 && (safe[0] + safe[2] >= p.width || safe[1] + safe[3] >= p.height)) fail("The safe area would leave nothing inside.")
+        val n = if (a.opt("remove") { bool(it) } == true) null else LayoutGuides(a.opt("bleed") { float(it, 0f, 1000f) } ?: b.bleed, safe).takeIf { it != LayoutGuides() }
+        val after: LayeredProject = when (p) { is DesignProject -> p.copy(guides = n); is VideoProject -> p.copy(guides = n) }
+        muse.commit(this, "studio_set_guides", p, after)
+        buildJsonObject { put("shown", n != null) }
     },
     Tool("studio_set_key", "Remove a background from a clip, image layer or video layer. chroma: take out a colour (green screen: color #00FF00) — similarity 0-1 is how close a colour must be, softness the fade at the edge, spill 0-1 removes the colour's cast from the subject. luma: take out what is darker than threshold (invert: brighter). remove=true turns it off.", false,
         objectSchema(projectId, "clipId" to sStr("A main-track clip (video projects)."), layerId, "type" to sEnum("Key kind.", *KEY_TYPES.toTypedArray()),
@@ -1488,12 +1702,12 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_add_audio_track", p, p.copy(audio = p.audio + c))
         buildJsonObject { put("clipId", c.id); put("startMs", start); put("lengthMs", c.lengthMs) }
     },
-    Tool("studio_set_audio", "Shape an audio clip's loudness over time: fade in and out (ms), and/or volume keys — [[ms into the clip, volume 0-2], ...] with straight lines between (they replace the flat volume; [] removes them).", false,
-        objectSchema(projectId, "clipId" to sStr("The audio clip."), "fadeInMs" to ms("Fade in from silence, ms."), "fadeOutMs" to ms("Fade out to silence, ms."),
+    Tool("studio_set_audio", "Shape the loudness of an audio clip, or of a main-track video clip's sound, over time: fade in and out (ms), and/or volume keys — [[ms into the clip, volume 0-2], ...] with straight lines between (they replace the flat volume; [] removes them).", false,
+        objectSchema(projectId, "clipId" to sStr("The audio clip or video clip."), "fadeInMs" to ms("Fade in from silence, ms."), "fadeOutMs" to ms("Fade out to silence, ms."),
             "volumeKeys" to buildJsonObject { put("type", "array"); put("description", "[[atMs, volume], ...], at most 32."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
             required = listOf("projectId", "clipId"))) { a ->
         val p = video(a)
-        val c = p.audioClip(a.str("clipId")) ?: fail("No audio clip '${a.str("clipId")}'.")
+        val c: Loudness = p.audioClip(a.str("clipId")) ?: p.clip(a.str("clipId")) ?: fail("No audio or video clip '${a.str("clipId")}'.")
         val fin = a.opt("fadeInMs") { ms(it) } ?: c.fadeInMs
         val fout = a.opt("fadeOutMs") { ms(it) } ?: c.fadeOutMs
         if (fin + fout > c.lengthMs) fail("The fades (${fin + fout} ms) are longer than the clip (${c.lengthMs} ms).")
@@ -1502,8 +1716,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             if (v.size != 2 || v[0] !in 0f..c.lengthMs.toFloat() || v[1] !in 0f..2f) fail("Each volume key is [atMs within the clip, volume 0-2].")
             VolumeKey(v[0].toLong(), v[1])
         }.sortedBy { it.atMs }.distinctBy { it.atMs }.also { if (it.size > 32) fail("At most 32 volume keys.") } } ?: c.volumeKeys
-        val n = c.copy(fadeInMs = fin, fadeOutMs = fout, volumeKeys = keys)
-        muse.commit(this, "studio_set_audio", p, p.copy(audio = p.audio.map { if (it.id == c.id) n else it }))
+        val after = when (c) {
+            is AudioClip -> c.copy(fadeInMs = fin, fadeOutMs = fout, volumeKeys = keys).let { n -> p.copy(audio = p.audio.map { if (it.id == n.id) n else it }) }
+            else -> (c as VideoClip).copy(fadeInMs = fin, fadeOutMs = fout, volumeKeys = keys).let { n -> p.copy(clips = p.clips.map { if (it.id == n.id) n else it }) }
+        }
+        muse.commit(this, "studio_set_audio", p, after)
         buildJsonObject { put("fadeInMs", fin); put("fadeOutMs", fout); put("volumeKeys", keys.size) }
     },
     Tool("studio_crossfade_audio", "Crossfade two audio clips: the second moves to start durationMs before the first ends, the first fades out and the second fades in over that time.", false,

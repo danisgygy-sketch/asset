@@ -92,6 +92,11 @@ fun StudioScreen(id: String, back: () -> Unit) {
     var exportMenu by remember { mutableStateOf(false) }
     var showFonts by remember { mutableStateOf(false) }
     var showTextStyle by remember { mutableStateOf(false) }
+    var showShapes by remember { mutableStateOf(false) }
+    var showStyle by remember { mutableStateOf(false) }
+    var showCanvas by remember { mutableStateOf(false) }
+    /** Drawing your own shape: the finger's path so far (canvas px), or null when not tracing. */
+    var trace by remember { mutableStateOf<List<Offset>?>(null) }
 
     // while dragging, render the layers at their moved (and snapped) place; commit once on release
     val guides = drag?.let { (ids, d) -> project.snapMove(ids, d.x, d.y, maxOf(project.width, project.height) * 0.015f) }
@@ -113,8 +118,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                     if (chosen.isEmpty()) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
                             ToolItem(MuseIcons.TextFields, "Text") { addingText = true }
-                            ToolItem(MuseIcons.CropSquare, "Rectangle") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "rect")?.let { sel = setOf(it.str("layerId")) } }
-                            ToolItem(MuseIcons.RadioButtonUnchecked, "Ellipse") { ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "ellipse")?.let { sel = setOf(it.str("layerId")) } }
+                            ToolItem(MuseIcons.Shapes, "Shapes") { showShapes = true }
                             ToolItem(MuseIcons.Image, "Image") { showImages = true }
                             ToolItem(MuseIcons.FormatColorFill, "Background") { showBackground = true }
                             ToolItem(MuseIcons.SelectAll, "Select", project.layers.size > 1) { sel = project.layers.filter { it.visible }.map { it.id }.toSet() }
@@ -141,6 +145,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                 ToolItem(MuseIcons.FlipToBack, "Backward", index > 0) { ctx.run("studio_set_layer_order", "projectId" to id, "layerId" to selected.id, "index" to index - 1) }
                                 ToolItem(MuseIcons.Contrast, "Blend: ${selected.blend}") { update("blend" to BLENDS.next(selected.blend)) }
                                 ToolItem(MuseIcons.MagicWand, if (selected.effects.isEmpty()) "Effects" else "Effects (${selected.effects.size})") { showFx = true }
+                                ToolItem(MuseIcons.Drop, if (selected.appearance == null) "Style" else "Style (on)") { showStyle = true }
                                 ToolItem(MuseIcons.Mask, if (selected.mask == null) "Mask" else "Mask (on)") { showMask = true }
                                 if (selected is ImageLayer) ToolItem(MuseIcons.Key, if (selected.key == null) "Remove BG" else "Remove BG (on)") { showKey = true }
                             }
@@ -185,6 +190,18 @@ fun StudioScreen(id: String, back: () -> Unit) {
                                     if (selected.gradient != null) AssistChip({ update("gradientAngle" to (selected.gradientAngle + 45) % 360) }, { Text("Direction ${selected.gradientAngle.roundToInt()}°") })
                                 }
                                 selected.gradient?.let { g -> ColorRow(g, { update("gradient" to it) }) }
+                                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (selected.shape == "polygon" || selected.shape == "star") {
+                                        AssistChip({ update("sides" to selected.sides - 1) }, { Text("−") }, enabled = selected.sides > 3)
+                                        Text(if (selected.shape == "star") "${selected.sides} points" else "${selected.sides} sides", style = MaterialTheme.typography.labelMedium)
+                                        AssistChip({ update("sides" to selected.sides + 1) }, { Text("+") }, enabled = selected.sides < MAX_SIDES)
+                                    }
+                                    AssistChip({ update("strokeWidth" to OUTLINES.next(OUTLINES.minByOrNull { kotlin.math.abs(it - selected.strokeWidth) }!!)) },
+                                        { Text(if (selected.strokeWidth == 0f) "Outline: off" else "Outline ${selected.strokeWidth.roundToInt()} px") })
+                                }
+                                if (selected.shape in listOf("star", "arrow", "cross"))
+                                    FilterSlider(if (selected.shape == "star") "Inner" else "Thickness", selected.inner, 0.1f..0.9f, "${(selected.inner * 100).roundToInt()}%") { update("inner" to it) }
+                                if (selected.strokeWidth > 0f) ColorRow(selected.strokeColor, { update("strokeColor" to it) })
                             }
                             is ImageLayer -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ToolItem(MuseIcons.Crop, if (selected.crop == null) "Crop" else "Crop (on)") { showCrop = true }
@@ -209,6 +226,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
                 actions = {
                     IconButton({ ctx.run("projects_undo", "projectId" to id) }, enabled = canUndo) { Icon(MuseIcons.Undo, "Undo") }
                     IconButton({ ctx.run("projects_redo", "projectId" to id) }, enabled = canRedo) { Icon(MuseIcons.Redo, "Redo") }
+                    IconButton({ showCanvas = true }) { Icon(MuseIcons.FrameCorners, "Canvas size and guides") }
                     Box {
                         Button(onClick = { exportMenu = true }, modifier = Modifier.padding(end = 8.dp)) { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
@@ -236,6 +254,22 @@ fun StudioScreen(id: String, back: () -> Unit) {
 
         Canvas(
             Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceDim).clipToBounds().onSizeChanged { box = it }
+                .then(if (trace == null) Modifier else Modifier.pointerInput("trace") {
+                    // drawing your own shape: the finger's path becomes a smooth closed shape
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        trace = listOf(toDoc(down.position))
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) break
+                            trace = trace.orEmpty() + toDoc(c.position); c.consume()
+                        }
+                        val pts = trace.orEmpty()
+                        if (pts.size >= 3) ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to "path", "points" to JsonArray(pts.map { JsonArray(listOf(JsonPrimitive(it.x), JsonPrimitive(it.y))) }))
+                            ?.let { sel = setOf(it.str("layerId")) }
+                        trace = null
+                    }
+                })
                 .pointerInput(id) {
                     detectTapGestures(
                         onTap = { pt ->
@@ -291,6 +325,8 @@ fun StudioScreen(id: String, back: () -> Unit) {
                 if (shown.size > 1) union(shown.map { it.box() }).let { b ->
                     drawRect(blue, Offset(b[0], b[1]), Size(b[2] - b[0], b[3] - b[1]), style = Stroke(width = 2f / fit, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / fit, 8f / fit))))
                 }
+                layoutGuides(project.guides, project.width.toFloat(), project.height.toFloat(), fit)
+                trace?.takeIf { it.size > 1 }?.let { t -> t.zipWithNext { a, b -> drawLine(blue, a, b, 3f / fit) } }
                 guides?.let { s ->
                     val guide = Color(0xFFFF3EA5)
                     s.xs.forEach { x -> drawLine(guide, Offset(x, 0f), Offset(x, project.height.toFloat()), strokeWidth = 2f / fit) }
@@ -317,6 +353,12 @@ fun StudioScreen(id: String, back: () -> Unit) {
         text = { ColorRow(project.background, { ctx.run("studio_set_background", "projectId" to id, "background" to it) }) },
         confirmButton = { TextButton(onClick = { showBackground = false }) { Text("Done") } },
     )
+    if (showShapes) ShapePickerSheet(onDismiss = { showShapes = false }, onDraw = { showShapes = false; sel = emptySet(); trace = emptyList(); ctx.toast("Draw the outline with one finger") }) { k, sides ->
+        showShapes = false
+        ctx.run("studio_add_shape_layer", "projectId" to id, "shape" to k, "sides" to sides, *(if (k == "star" && sides > 5) arrayOf<Pair<String, Any?>>("inner" to 0.7f) else emptyArray()))?.let { sel = setOf(it.str("layerId")) }
+    }
+    if (showStyle && selected != null && selected !is VideoLayer) AppearanceSheet(id, selected) { showStyle = false }
+    if (showCanvas) CanvasSheet(project) { showCanvas = false }
     if (showMask && selected != null) MaskSheet(id, "layerId" to selected.id, selected.mask, mattesFor(project.layers, selected)) { showMask = false }
     if (showKey && selected != null) KeySheet(id, "layerId" to selected.id, selected.key) { showKey = false }
     if (showFx && selected != null) EffectsSheet(selected.effects, { showFx = false }) { ctx.run("studio_set_effects", "projectId" to id, "layerId" to selected.id, "effects" to fxJson(it)) }
@@ -335,6 +377,7 @@ fun StudioScreen(id: String, back: () -> Unit) {
 private val ALIGNS = listOf("start", "center", "end")
 private val SPACINGS = listOf(1f, 1.3f, 1.6f, 0.8f)
 private fun <T> List<T>.next(v: T) = this[(indexOf(v) + 1) % size]
+private val OUTLINES = listOf(0f, 4f, 8f, 16f)
 
 /** [l], one of [chosen], scaled by [f] and turned by [degrees] around the centre of the whole selection. */
 private fun transformed(chosen: List<DesignLayer>, l: DesignLayer, f: Float, degrees: Float): DesignLayer {

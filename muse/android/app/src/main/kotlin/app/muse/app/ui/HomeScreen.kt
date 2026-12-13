@@ -394,6 +394,8 @@ private fun NewProjectDialog(kind: String, onDismiss: () -> Unit, onCreate: (kin
                 }
                 if (template == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PRESETS.forEach { (k, v) -> FilterChip(preset == k, { preset = k }, label = { Text("$k  ${v.first}×${v.second}") }) }
+                    // named sizes (social, thumbnails, covers, print): they also bring their safe-area and bleed guides
+                    CANVAS_PRESETS.filter { chosen != "video" || it.group != "Print" }.forEach { c -> FilterChip(preset == c.id, { preset = c.id }, label = { Text(c.name) }) }
                     FilterChip(preset == null, { preset = null }, label = { Text("Custom") })
                 }
                 if (template == null && preset == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

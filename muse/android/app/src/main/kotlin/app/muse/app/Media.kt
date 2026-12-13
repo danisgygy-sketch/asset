@@ -180,7 +180,7 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
  * shortcut: assumes the position offset counts from the clip's own start; check on a device if fades drift after seeking.
  */
 @OptIn(UnstableApi::class)
-private class GainEnvelope(private val clip: AudioClip) : androidx.media3.common.audio.BaseAudioProcessor() {
+private class GainEnvelope(private val clip: Loudness) : androidx.media3.common.audio.BaseAudioProcessor() {
     private var startUs = 0L
     private var frames = 0L
     override fun onConfigure(f: androidx.media3.common.audio.AudioProcessor.AudioFormat) =
@@ -221,15 +221,18 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
     val clips = p.clips.mapIndexed { i, c ->
         val (a, uri) = source(c.assetId)
         val item = if (a.type == "image") MediaItem.Builder().setUri(uri).setImageDurationMs(c.lengthMs).build() else clipped(uri, c.trimStartMs, c.trimEndMs)
-        // crop, then fit or fill the frame, then the clip's own move/scale/turn, then its colour
-        val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), if (c.placed) placement(c, p.width, p.height) else null,
-            colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }, keyEffect(c.key)) +
-            fxEffects(c.effects, p.width, p.height) + listOfNotNull(maskEffect(c.mask), if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
+        // crop, fit or fill the frame, key and shape mask (on the clip's own picture, so they move with it), then the clip's
+        // own move/scale/turn, its colour, effects, a track matte (where the matte sits on screen) and the transition
+        val video = listOfNotNull(crop(c.crop), Presentation.createForWidthAndHeight(p.width, p.height, layout(c.fit)), keyEffect(c.key), maskEffect(c.mask),
+            if (c.placed) placement(c, p.width, p.height) else null, colorMatrix(c.adjust)?.let { m -> val g = glMatrix(m); RgbMatrix { _, _ -> g } }) +
+            fxEffects(c.effects, p.width, p.height) +
+            listOfNotNull(c.mask?.takeIf { it.source != null }?.let { m -> matteEffect(renderer, p, m, minOf(p.width, p.height).toFloat()) { floatArrayOf(0f, 0f, 1f, 1f) } },
+                if (twoTracks) transitionEffect(p, i, i % 2 == 0) else null)
         EditedMediaItem.Builder(item)
             // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
             .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
             .apply { if (a.type != "image" && (c.speed != 1f || c.ramp != null)) setSpeed(SpeedParameters(speedOf(c), c.keepPitch)) }
-            .setEffects(Effects(listOfNotNull(volume(c.volume)), video))
+            .setEffects(Effects(listOfNotNull(if (c.shaped) GainEnvelope(c) else volume(c.volume)), video))
             .build()
     }
     // picture-in-picture: one sequence per video layer, topmost first (the compositor draws input 0 on top), each as long
@@ -245,7 +248,11 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             .apply { if (v.speed != 1f || v.ramp != null) setSpeed(SpeedParameters(speedOf(v), v.keepPitch)) }
             .setEffects(Effects(listOfNotNull(volume(v.volume)), listOfNotNull(crop(v.crop),
                 Presentation.createForWidthAndHeight(maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt()), layout(v.fit)), keyEffect(v.key)) +
-                fxEffects(v.effects, maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt())) + listOfNotNull(maskEffect(v.mask))))
+                fxEffects(v.effects, maxOf(2, v.width.roundToInt()), maxOf(2, v.height.roundToInt())) + listOfNotNull(maskEffect(v.mask),
+                    // shortcut: the matte is read through the layer's box as keyframes move it, but its turn is ignored; rotate the lookup if users turn matted PiPs
+                    v.mask?.takeIf { it.source != null }?.let { m -> matteEffect(renderer, p, m, minOf(v.width, v.height)) { us ->
+                        val b = p.animated(v, us / 1000); floatArrayOf(b.x / p.width, b.y / p.height, b.width / p.width, b.height / p.height)
+                    } })))
             .build()
         EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
             .apply { if (start > 0) addGap(start * 1000) }
@@ -361,7 +368,7 @@ private class Overlays(private val p: VideoProject, private val renderer: Render
         // a glitch changes look every few frames, so then the time is part of what the bitmap shows
         val k = visible to if (visible.any { it.effects.animated() }) ms / GLITCH_STEP_MS else -1L
         if (k != key || bitmap == null) {
-            bitmap = renderer.bitmap(DesignProject(p.id, p.name, p.width, p.height, "#00000000", visible), maxOf(p.width, p.height), timeMs = ms)
+            bitmap = renderer.overlayBitmap(p, ms)
             key = k
         }
         return bitmap!!

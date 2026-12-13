@@ -258,4 +258,4 @@ internal fun KeySheet(projectId: String, target: Pair<String, String>, key: Key?
 }
 
 /** Layers that can be [l]'s track matte: text, shape and image layers other than itself without a matte of their own. */
-internal fun mattesFor(layers: List<DesignLayer>, l: DesignLayer) = layers.filter { it.id != l.id && it !is VideoLayer && it.mask?.source == null }.reversed()
+internal fun mattesFor(layers: List<DesignLayer>, l: DesignLayer?) = layers.filter { it.id != l?.id && it !is VideoLayer && it.mask?.source == null }.reversed()

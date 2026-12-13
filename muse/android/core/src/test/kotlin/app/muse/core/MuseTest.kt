@@ -9,6 +9,15 @@ class FakePlatform : Platform {
     val exported = mutableListOf<String>()
     override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = Platform.Image(byteArrayOf(1, 2, 3), minOf(maxSize, project.width), minOf(maxSize, project.height), "image/$format")
     override fun export(fileName: String, image: Platform.Image) = "Pictures/Muse/$fileName".also { exported += it }
+    /** What pixels() returns: by default a white canvas with a black 2 px frame from (20,20) to (80,80) on 100×100. */
+    var picture: (DrawingProject, Int) -> Platform.Pixels = { p, max ->
+        val s = minOf(1f, max.toFloat() / maxOf(p.width, p.height)); val w = (p.width * s).toInt(); val h = (p.height * s).toInt()
+        Platform.Pixels(IntArray(w * h) { i -> val x = i % w; val y = i / w; if ((x in 20..21 || x in 79..80) && y in 20..80 || (y in 20..21 || y in 79..80) && x in 20..80) -0x1000000 else -1 }, w, h)
+    }
+    override fun pixels(project: DrawingProject, layerId: String?, maxSize: Int) = picture(project, maxSize)
+    // raw, not PNG: width, height, then the pixels
+    override fun png(p: Platform.Pixels): ByteArray = java.nio.ByteBuffer.allocate(8 + p.px.size * 4).putInt(p.width).putInt(p.height).apply { p.px.forEach { putInt(it) } }.array()
+    override fun decode(bytes: ByteArray): Platform.Pixels = java.nio.ByteBuffer.wrap(bytes).let { b -> val w = b.int; val h = b.int; Platform.Pixels(IntArray(w * h) { b.int }, w, h) }
 }
 
 class MuseTest {
@@ -1096,7 +1105,7 @@ class MuseTest {
         val c = m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clipAsset.id).s("clipId")
         m.ok("studio_set_key", "projectId" to vid, "clipId" to c, "type" to "chroma", "color" to "#0000FF", "similarity" to 0.3)
         assertEquals(Key(color = "#FF0000FF", similarity = 0.3f), (m.project(vid) as VideoProject).clips[0].key)
-        assertContains(m.err("studio_set_mask", "projectId" to vid, "clipId" to c, "shape" to "luma", "source" to "x"), "rect or ellipse")
+        assertContains(m.err("studio_set_mask", "projectId" to vid, "clipId" to c, "shape" to "luma", "source" to "x"), "No layer")
 
         // chroma: pure green goes, red stays, a greenish skin loses its green cast; luma: dark goes
         val green = Key()
@@ -1144,5 +1153,171 @@ class MuseTest {
         pb.add(ShortArray(40) { if (it == 5) 16384 else 100 }); pb.add(ShortArray(40) { -32767 })
         val peaks = pb.result()
         assertEquals(2, peaks.size); assertEquals(0.5f, peaks[0], 0.001f); assertEquals(1f, peaks[1], 0.001f)
+    }
+
+    @Test fun `shape library - outlines, path shapes and edits`() {
+        val star = ShapeLayer("s", "s", 0f, 0f, 100f, 50f, "star", sides = 6, inner = 0.5f).outline()
+        assertEquals(12 * SHAPE_NODE, star.size)
+        val xs = star.filterIndexed { i, _ -> i % 2 == 0 }; val ys = star.filterIndexed { i, _ -> i % 2 == 1 }
+        assertEquals(0f, xs.min(), 0.01f); assertEquals(100f, xs.max(), 0.01f); assertEquals(0f, ys.min(), 0.01f); assertEquals(50f, ys.max(), 0.01f) // stretched to the box
+        assertEquals(3 * SHAPE_NODE, ShapeLayer("t", "t", 0f, 0f, 10f, 10f, "triangle").outline().size)
+        assertTrue(ShapeLayer("r", "r", 0f, 0f, 10f, 10f).outline().isEmpty())
+
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "P", "width" to 400, "height" to 400).s("projectId")
+        assertContains(m.err("studio_add_shape_layer", "projectId" to pid, "shape" to "path"), "points")
+        val path = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "path", "smooth" to false,
+            "points" to buildJsonArray { listOf(100f to 100f, 300f to 120f, 200f to 300f).forEach { (x, y) -> add(buildJsonArray { add(x); add(y) }) } }).s("layerId")
+        val pl = (m.project(pid) as DesignProject).layers.first { it.id == path } as ShapeLayer
+        assertEquals(listOf(100f, 100f, 200f, 200f), listOf(pl.x, pl.y, pl.width, pl.height))
+        assertEquals(listOf(0f, 0f), pl.path!!.take(2)); assertEquals(3 * SHAPE_NODE, pl.path!!.size)
+        val poly = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "polygon", "sides" to 6).s("layerId")
+        m.ok("studio_update_layer", "projectId" to pid, "layerId" to poly, "shape" to "star", "sides" to 8, "inner" to 0.3)
+        val st = (m.project(pid) as DesignProject).layers.first { it.id == poly } as ShapeLayer
+        assertEquals(Triple("star", 8, 0.3f), Triple(st.shape, st.sides, st.inner))
+        assertContains(m.err("studio_update_layer", "projectId" to pid, "layerId" to poly, "shape" to "path"), "no path")
+    }
+
+    @Test fun `appearance - tool and pixel outline, glow and shadow`() {
+        val m = muse()
+        val pid = m.ok("studio_create_design_project", "name" to "P", "preset" to "1:1").s("projectId")
+        val t = m.ok("studio_add_text_layer", "projectId" to pid, "text" to "SALE").s("layerId")
+        m.ok("studio_set_appearance", "projectId" to pid, "layerId" to t, "outlineWidth" to 6, "shadowBlur" to 8, "shadowY" to 6, "cornerRadius" to 12)
+        m.ok("studio_set_appearance", "projectId" to pid, "layerId" to t, "outlineColor" to "#FF0000")
+        val ap = (m.project(pid) as DesignProject).layers[0].appearance!!
+        assertEquals(Appearance(outlineColor = "#FFFF0000", outlineWidth = 6f, shadowBlur = 8f, shadowY = 6f, cornerRadius = 12f), ap)
+        m.ok("studio_set_appearance", "projectId" to pid, "layerId" to t, "remove" to true)
+        assertNull((m.project(pid) as DesignProject).layers[0].appearance)
+
+        // a 4×4 white square in 20×20: a 2 px red outline rings it, the shadow lands below
+        val w = 20
+        fun square() = IntArray(w * w) { i -> if (i % w in 8..11 && i / w in 8..11) -1 else 0 }
+        val px = square()
+        applyAppearance(px, w, w, Appearance(outlineColor = "#FFFF0000", outlineWidth = 2f), 1f)
+        assertEquals(-1, px[9 * w + 9]); assertEquals(0xFFFF0000.toInt(), px[9 * w + 6]); assertEquals(0, px[9 * w + 3])
+        val sh = square()
+        applyAppearance(sh, w, w, Appearance(shadowColor = "#FF000000", shadowY = 6f), 1f)
+        assertEquals(0xFF000000.toInt(), sh[16 * w + 9]); assertEquals(0, sh[3 * w + 9])
+        val gl = square()
+        applyAppearance(gl, w, w, Appearance(glowSize = 2f), 1f)
+        assertTrue((gl[9 * w + 6] ushr 24) > 0); assertEquals(-1, gl[9 * w + 9])
+    }
+
+    @Test fun `canvas presets, resize and layout guides`() {
+        val m = muse()
+        val names = m.ok("canvas_presets_list").jsonObject["presets"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+        assertTrue("story" in names && "a4_poster" in names && "youtube_thumbnail" in names)
+        val pid = m.ok("studio_create_design_project", "name" to "Flyer", "preset" to "a4_poster").s("projectId")
+        val p = m.project(pid) as DesignProject
+        assertEquals(2550 to 3578, p.width to p.height)
+        assertEquals(35f, p.guides!!.bleed)
+        val sq = m.ok("studio_add_shape_layer", "projectId" to pid, "shape" to "rect", "x" to 0, "y" to 0, "width" to 2550, "height" to 3578, "strokeWidth" to 10).s("layerId")
+        m.ok("studio_resize_canvas", "projectId" to pid, "preset" to "instagram_post")
+        val r = m.project(pid) as DesignProject
+        val l = r.layers.first { it.id == sq } as ShapeLayer
+        assertEquals(1080 to 1080, r.width to r.height)
+        assertEquals(1080f * 3578 / 3578, l.height, 0.5f); assertEquals((1080 - l.width) / 2, l.x, 0.5f) // fitted and centred
+        assertTrue(l.strokeWidth < 10f)
+        assertNull(r.guides) // instagram has none
+        m.ok("studio_resize_canvas", "projectId" to pid, "width" to 1200, "height" to 1080, "mode" to "keep")
+        assertEquals(60f + l.x, (m.project(pid) as DesignProject).layers[0].x, 0.5f)
+        m.ok("studio_set_guides", "projectId" to pid, "bleed" to 20, "safeMargin" to 50)
+        assertEquals(LayoutGuides(20f, listOf(50f, 50f, 50f, 50f)), (m.project(pid) as DesignProject).guides)
+        assertContains(m.err("studio_set_guides", "projectId" to pid, "safe" to buildJsonArray { add(700); add(0); add(600); add(0) }), "nothing inside")
+        m.ok("studio_set_guides", "projectId" to pid, "remove" to true)
+        assertNull((m.project(pid) as DesignProject).guides)
+    }
+
+    @Test fun `selection masks - lasso, wand, colour range, invert, grow, feather`() {
+        val w = 10
+        val px = IntArray(100) { i -> if (i % w == 5) -0x1000000 else -1 } // a black line down x = 5
+        val wand = selectionMask(SelectionSpec(wand = listOf(1f, 1f)), px, w, w, 1f)
+        assertEquals(255, wand[3 * w + 4]); assertEquals(0, wand[3 * w + 5]); assertEquals(0, wand[3 * w + 7]) // stops at the line
+        val range = selectionMask(SelectionSpec(color = -0x1000000), px, w, w, 1f)
+        assertEquals(10, range.count { it == 255 })
+        assertEquals(90, selectionMask(SelectionSpec(color = -0x1000000, invert = true), px, w, w, 1f).count { it == 255 })
+        val grown = selectionMask(SelectionSpec(color = -0x1000000, grow = 1f), px, w, w, 1f)
+        assertEquals(30, grown.count { it == 255 })
+        assertEquals(0, selectionMask(SelectionSpec(color = -0x1000000, grow = -1f), px, w, w, 1f).count { it == 255 })
+        val lasso = selectionMask(SelectionSpec(lasso = listOf(0f, 0f, 4f, 0f, 4f, 4f, 0f, 4f)), null, w, w, 1f)
+        assertEquals(16, lasso.count { it == 255 })
+        assertEquals(intArrayOf(0, 0, 4, 4).toList(), maskBounds(lasso, w)!!.toList())
+        val sub = selectionMask(SelectionSpec(lasso = listOf(0f, 0f, 2f, 0f, 2f, 4f, 0f, 4f)), null, w, w, 1f, lasso, "subtract")
+        assertEquals(8, sub.count { it == 255 })
+        val soft = selectionMask(SelectionSpec(lasso = listOf(0f, 0f, 4f, 0f, 4f, 4f, 0f, 4f), feather = 4f), null, w, w, 1f)
+        assertTrue(soft[2 * w + 4] in 1..254)
+    }
+
+    @Test fun `pixel selection tools - select, paint within, fill, delete, copy`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val (pid, lid) = d.s("projectId") to d.s("layerId")
+        assertContains(m.err("drawing_select", "projectId" to pid), "Give lasso")
+        val inside = m.ok("drawing_select", "projectId" to pid, "wand" to buildJsonArray { add(buildJsonArray { add(50); add(50) }) })
+        val sel = inside.s("selectionId")
+        val b = inside.jsonObject["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+        assertEquals(listOf(22f, 22f, 79f, 79f), b) // inside the frame
+        val grown = m.ok("drawing_select", "projectId" to pid, "from" to sel, "grow" to 3, "feather" to 2).s("selectionId")
+        assertNotEquals(sel, grown)
+        assertContains(m.err("drawing_select", "projectId" to pid, "lasso" to buildJsonArray { listOf(200, 200, 210, 200, 210, 210).chunked(2).forEach { (x, y) -> add(buildJsonArray { add(x); add(y) }) } }), "empty")
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to buildJsonArray { add(buildJsonArray { add(0); add(50) }); add(buildJsonArray { add(100); add(50) }) }, "within" to sel)
+        assertEquals(sel, (m.project(pid) as DrawingProject).layers[0].strokes[0].within)
+        assertContains(m.err("drawing_fill", "projectId" to pid, "layerId" to lid, "x" to 5, "y" to 5, "within" to "nope"), "drawing_select")
+        m.ok("drawing_selection", "projectId" to pid, "layerId" to lid, "selection" to sel, "action" to "fill", "color" to "#FF0000")
+        m.ok("drawing_selection", "projectId" to pid, "layerId" to lid, "selection" to sel, "action" to "delete")
+        val strokes = (m.project(pid) as DrawingProject).layers[0].strokes
+        assertEquals(listOf("round", "selection", "selection"), strokes.map { it.brush }); assertTrue(strokes.last().erase)
+        val copy = m.ok("drawing_selection", "projectId" to pid, "layerId" to lid, "selection" to sel, "action" to "copy", "dx" to 10).s("layerId")
+        val p = m.project(pid) as DrawingProject
+        assertEquals(listOf(lid, copy), p.layers.map { it.id })
+        val im = p.layers[1].image!!
+        assertEquals(listOf(32f, 22f, 57f, 57f), listOf(im.x, im.y, im.width, im.height))
+        assertEquals(3, p.layers[0].strokes.size) // a copy leaves the original
+        m.ok("drawing_selection", "projectId" to pid, "layerId" to lid, "selection" to sel, "action" to "new_layer")
+        assertEquals(4, (m.project(pid) as DrawingProject).layers[0].strokes.size) // a cut erases it from the original
+        val v = m.ok("drawing_add_layer", "projectId" to pid, "vector" to true).s("layerId")
+        assertContains(m.err("drawing_selection", "projectId" to pid, "layerId" to v, "selection" to sel, "action" to "delete"), "vector")
+    }
+
+    @Test fun `references, saved guides, vector eraser fixes and clip sound`() {
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val pid = d.s("projectId")
+        val img = m.assets.add("ref1", "pose.png", byteArrayOf(0), "image/png", 10, 10, null, 0)
+        m.ok("drawing_set_references", "projectId" to pid, "assetIds" to buildJsonArray { add(img.id); add(img.id) })
+        assertEquals(listOf(img.id), (m.project(pid) as DrawingProject).references)
+        assertContains(m.err("drawing_set_references", "projectId" to pid, "assetIds" to buildJsonArray { add("zzz") }), "No image asset")
+        m.ok("drawing_set_guides", "projectId" to pid, "ruler" to buildJsonObject { put("type", "perspective"); put("vanish", buildJsonArray { add(buildJsonArray { add(10); add(40) }); add(buildJsonArray { add(90); add(40) }) }) },
+            "symmetry" to buildJsonObject { put("type", "radial"); put("count", 6) })
+        var g = (m.project(pid) as DrawingProject).guides!!
+        assertEquals(listOf(10f, 40f, 90f, 40f), g.ruler!!.vanish); assertEquals(6, g.symmetry!!.count)
+        m.ok("drawing_set_guides", "projectId" to pid, "ruler" to null)
+        g = (m.project(pid) as DrawingProject).guides!!
+        assertNull(g.ruler); assertEquals("radial", g.symmetry!!.type)
+        // saved projects keep them
+        assertEquals(g, (ProjectStore(File(dir, "projects")).loadAll().first { it.id == pid } as DrawingProject).guides)
+
+        // whole-line erase removes a touched lasso fill, and follows symmetry
+        val v = m.ok("drawing_add_layer", "projectId" to pid, "vector" to true).s("layerId")
+        fun line(x: Int) = buildJsonArray { add(buildJsonArray { add(x); add(10) }); add(buildJsonArray { add(x); add(30) }) }
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to v, "points" to line(20))
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to v, "points" to line(80))
+        m.ok("drawing_fill", "projectId" to pid, "layerId" to v, "lasso" to buildJsonArray { listOf(40, 60, 60, 60, 60, 80, 40, 80).chunked(2).forEach { (x, y) -> add(buildJsonArray { add(x); add(y) }) } })
+        m.ok("drawing_vector_erase", "projectId" to pid, "layerId" to v, "points" to buildJsonArray { add(buildJsonArray { add(10); add(20) }); add(buildJsonArray { add(25); add(20) }) }, "mode" to "whole", "mirror" to true)
+        assertEquals(listOf("lasso"), (m.project(pid) as DrawingProject).layers[1].strokes.map { it.brush }) // both lines gone
+        m.ok("drawing_vector_erase", "projectId" to pid, "layerId" to v, "points" to buildJsonArray { add(buildJsonArray { add(50); add(70) }) }, "mode" to "whole")
+        assertTrue((m.project(pid) as DrawingProject).layers[1].strokes.isEmpty())
+
+        // a main-track clip's sound fades; a clip can use an overlay as its track matte
+        val clipAsset = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val vid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "story").s("projectId")
+        assertEquals(listOf(64f, 250f, 64f, 340f), (m.project(vid) as VideoProject).guides!!.safe)
+        val c = m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clipAsset.id).s("clipId")
+        m.ok("studio_set_audio", "projectId" to vid, "clipId" to c, "fadeInMs" to 500, "fadeOutMs" to 1000)
+        val clip = (m.project(vid) as VideoProject).clips[0]
+        assertEquals(0f, clip.gainAt(0), 0.001f); assertEquals(1f, clip.gainAt(4000), 0.001f); assertTrue(clip.shaped)
+        val t = m.ok("studio_add_text_layer", "projectId" to vid, "text" to "BIG").s("layerId")
+        m.ok("studio_set_mask", "projectId" to vid, "clipId" to c, "shape" to "alpha", "source" to t)
+        assertEquals(t, (m.project(vid) as VideoProject).clips[0].mask!!.source)
     }
 }

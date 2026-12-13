@@ -38,6 +38,7 @@ import app.muse.core.*
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -67,6 +68,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
     var addingText by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf<TextLayer?>(null) }
     var exportMenu by remember { mutableStateOf(false) }
+    var showCanvas by remember { mutableStateOf(false) }
     val duration = project.durationMs
     if (playhead > duration) playhead = duration
 
@@ -127,6 +129,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(back) },
                 actions = {
+                    IconButton({ showCanvas = true }) { Icon(MuseIcons.FrameCorners, "Canvas size and guides") }
                     Box(Modifier.padding(end = 8.dp)) {
                         Button(onClick = { exportMenu = true }, enabled = export.state != "running") { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
@@ -154,7 +157,13 @@ fun VideoScreen(id: String, back: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceDim).padding(12.dp), contentAlignment = Alignment.Center) {
                 val pl = player
                 if (playing && pl != null) AndroidView({ SurfaceView(it) }, Modifier.aspectRatio(project.width.toFloat() / project.height), update = { pl.setVideoSurfaceView(it) })
-                else frame?.let { Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                else frame?.let {
+                    Box(Modifier.aspectRatio(project.width.toFloat() / project.height)) {
+                        Image(it, "Preview at ${formatMs(playhead)}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        val w = project.width.toFloat(); val h = project.height.toFloat()
+                        Canvas(Modifier.matchParentSize()) { val k = size.width / w; scale(k, k, Offset.Zero) { layoutGuides(project.guides, w, h, k) } }
+                    }
+                }
                 if (project.clips.isEmpty()) Text("Add a clip to start", color = Color.White)
             }
             // time on the left, play in the middle, undo and redo on the right, right above the timeline
@@ -176,6 +185,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
         }
     }
 
+    if (showCanvas) CanvasSheet(project) { showCanvas = false }
     picker?.let { kind ->
         AssetPickerSheet(kind, onDismiss = { picker = null }) { assetId ->
             picker = null
@@ -328,7 +338,7 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
         "crop" -> CropSheet(c.crop, c.id, onDismiss = { sheet = null }) { v -> ctx.run("studio_set_clip_transform", "projectId" to p.id, "clipId" to c.id, "crop" to JsonArray(v.map(::JsonPrimitive))) }
         "speed" -> SpeedSheet(p.id, "clipId" to c.id, c) { sheet = null }
         "transition" -> TransitionSheet(p, c) { sheet = null }
-        "mask" -> MaskSheet(p.id, "clipId" to c.id, c.mask, null) { sheet = null }
+        "mask" -> MaskSheet(p.id, "clipId" to c.id, c.mask, mattesFor(p.layers, null)) { sheet = null }
         "key" -> KeySheet(p.id, "clipId" to c.id, c.key) { sheet = null }
         "effects" -> EffectsSheet(c.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "clipId" to c.id, "effects" to fxJson(it)) }
     }
@@ -344,6 +354,10 @@ private fun ClipPanel(p: VideoProject, c: VideoClip, playhead: Long, onDone: () 
             Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
             Slider(vol, { vol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f), onValueChangeFinished = { ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to c.id, "volume" to vol) })
         }
+        // the clip's own sound fades like an audio clip's
+        val maxFade = (c.lengthMs / 2).coerceAtLeast(1).coerceAtMost(10_000).toFloat()
+        FilterSlider("Sound fade in", c.fadeInMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeInMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeInMs" to it.roundToLong()) }
+        FilterSlider("Sound fade out", c.fadeOutMs.toFloat().coerceAtMost(maxFade), 0f..maxFade, formatMs(c.fadeOutMs)) { ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to c.id, "fadeOutMs" to it.roundToLong()) }
     } else {
         var d by remember(c) { mutableFloatStateOf(c.lengthMs / 1000f) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -395,7 +409,7 @@ private fun OverlayPanel(p: VideoProject, l: DesignLayer, playhead: Long, onEdit
     }
     keys.firstOrNull { it.atMs == editing }?.let { KeyframeSheet(p, l, it) { editing = null } }
     if (sheet == "effects") EffectsSheet(l.effects, { sheet = null }) { ctx.run("studio_set_effects", "projectId" to p.id, "layerId" to l.id, "effects" to fxJson(it)) }
-    if (sheet == "mask") MaskSheet(p.id, "layerId" to l.id, l.mask, if (l is VideoLayer) null else mattesFor(p.layers, l)) { sheet = null }
+    if (sheet == "mask") MaskSheet(p.id, "layerId" to l.id, l.mask, mattesFor(p.layers, l)) { sheet = null }
     if (sheet == "key") KeySheet(p.id, "layerId" to l.id, l.key) { sheet = null }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Animate", style = MaterialTheme.typography.labelMedium)

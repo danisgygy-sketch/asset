@@ -498,4 +498,61 @@ class RendererTest {
         assertEquals(1, music[0].size); assertEquals("GainEnvelope", music[0][0].javaClass.simpleName)
         assertEquals(0, music[1].size) // plain volume 1: nothing to do
     }
+
+    @Test fun shapeLibraryAndAppearance() {
+        val star = r.bitmap(DesignProject("s", "S", 100, 100, "#FFFFFFFF", listOf(ShapeLayer("a", "a", 0f, 0f, 100f, 100f, shape = "star", fill = "#FF0000FF"))), 100)
+        assertEquals(0x0000FF, star.rgb(50, 55)); assertEquals(0xFFFFFF, star.rgb(8, 92)) // the middle filled, between two points empty
+        val arrow = r.bitmap(DesignProject("s", "S", 100, 100, "#FFFFFFFF", listOf(ShapeLayer("a", "a", 0f, 0f, 100f, 100f, shape = "arrow", fill = "#FF0000FF"))), 100)
+        assertEquals(0x0000FF, arrow.rgb(95, 50)); assertEquals(0xFFFFFF, arrow.rgb(10, 10)) // the tip reaches the right edge; the shaft is thin
+        // an outline around the box, and a hard shadow pushed right
+        val box = ShapeLayer("b", "b", 40f, 40f, 20f, 20f, fill = "#FF0000FF", appearance = Appearance(outlineColor = "#FFFF0000", outlineWidth = 6f, shadowColor = "#FF000000", shadowX = 20f))
+        val b = r.bitmap(DesignProject("p", "P", 100, 100, "#FFFFFFFF", listOf(box)), 100)
+        assertEquals(0x0000FF, b.rgb(50, 50)); assertEquals(0xFF0000, b.rgb(37, 50)); assertEquals(0xFFFFFF, b.rgb(30, 50))
+        assertEquals(0x000000, b.rgb(78, 50)) // the shadow shows past the outline's right edge
+        // a border inside the box, and rounded corners cut it
+        val framed = r.bitmap(DesignProject("p", "P", 100, 100, "#FFFFFFFF", listOf(ShapeLayer("f", "f", 0f, 0f, 100f, 100f, fill = "#FF0000FF",
+            appearance = Appearance(borderColor = "#FF00FF00", borderWidth = 10f, cornerRadius = 30f)))), 100)
+        assertEquals(0x00FF00, framed.rgb(50, 4)); assertEquals(0x0000FF, framed.rgb(50, 50)); assertEquals(0xFFFFFF, framed.rgb(1, 1))
+    }
+
+    @Test fun paintStaysInsideAPixelSelectionAndReferenceFillsSeeEachOther() {
+        // the left half selected
+        val mask = assets.add("m", "m", java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888).apply { for (x in 0 until 25) for (y in 0 until 50) setPixel(x, y, Color.WHITE) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray(), "image/png", 50, 50, "d", 0, hidden = true)
+        val line = Stroke("s", listOf(5f, 50f, 1f, 95f, 50f, 1f), "#FFFF0000", 20f, within = mask.id)
+        val fill = Stroke("f", listOf(10f, 10f, 1f), "#FF0000FF", 1f, brush = "fill", within = mask.id)
+        val clear = Stroke("c", listOf(0f, 0f, 1f), "#FF000000", 1f, brush = "selection", erase = true, within = mask.id)
+        fun pic(vararg s: Stroke) = r.bitmap(DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l", strokes = s.toList()))), 100)
+        pic(line).let { assertEquals(0xFF0000, it.rgb(20, 50)); assertEquals(0xFFFFFF, it.rgb(80, 50)) }
+        pic(fill).let { assertEquals(0x0000FF, it.rgb(20, 80)); assertEquals(0xFFFFFF, it.rgb(80, 80)) }
+        // fill the whole layer, then clear the selection: the right half stays
+        pic(Stroke("all", listOf(0f, 0f, 1f), "#FF00FF00", 1f, brush = "selection"), clear).let { assertEquals(0xFFFFFF, it.rgb(20, 20)); assertEquals(0x00FF00, it.rgb(80, 20)) }
+        // a fill reading another layer sees that layer's own reference fill: the disk inside the ring
+        val ring = Stroke("r", (0..64).flatMap { k -> val a = k / 64.0 * Math.PI * 2; listOf(50f + 30f * kotlin.math.cos(a).toFloat(), 50f + 30f * kotlin.math.sin(a).toFloat(), 1f) }, "#FF000000", 4f)
+        val disk = Stroke("a", listOf(50f, 50f, 1f), "#FFFF0000", 1f, brush = "fill", at = 1, fill = FillOpts("lines"))
+        val around = Stroke("b", listOf(50f, 50f, 1f), "#FF0000FF", 1f, brush = "fill", at = 2, fill = FillOpts("c1"))
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("c2", "c2", strokes = listOf(around)), DrawingLayer("c1", "c1", strokes = listOf(disk)), DrawingLayer("lines", "Lines", strokes = listOf(ring))))
+        val c2 = r.bitmap(p, 100, onlyLayer = "c2")
+        assertEquals(0x0000FF, c2.rgb(50, 50)); assertEquals(0, Color.alpha(c2.getPixel(5, 5))) // the disk only, not the whole layer
+    }
+
+    @Test fun clipTrackMatteAndMaskThatFollowsTheClip() {
+        val red = solid("tm", Color.RED, 100, 100)
+        val hole = ShapeLayer("h", "hole", 60f, 60f, 20f, 20f, fill = "#FF0000FF")
+        val v = VideoProject("v", "V", 100, 100, "#FF000000", clips = listOf(VideoClip("c", red.id, 0, 1000, mask = Mask("alpha", source = "h"))), layers = listOf(hole))
+        val b = r.bitmap(v, 100, timeMs = 100)
+        assertEquals(0xFF0000, b.rgb(70, 70)); assertEquals(0x000000, b.rgb(30, 30)) // shown through the matte only; the matte itself hidden
+        // a rect mask on the clip's left half, then the clip halved and moved right (it covers x 50..100): the red follows to x 50..75
+        val moved = VideoProject("m", "M", 100, 100, "#FF000000", clips = listOf(VideoClip("c", red.id, 0, 1000, x = 25f, scale = 0.5f, mask = Mask("rect", 0f, 0f, 0.5f, 1f))))
+        val mb = r.bitmap(moved, 100, timeMs = 100)
+        assertEquals(0xFF0000, mb.rgb(60, 50)); assertEquals(0x000000, mb.rgb(90, 50)); assertEquals(0x000000, mb.rgb(25, 50))
+    }
+
+    @Test fun videoClipSoundFadesGetTheGainProcessor() {
+        val v = assets.add("v4", "v", byteArrayOf(0), "video/mp4", 16, 16, null, 0, durationMs = 4000)
+        val p = VideoProject("p", "P", 1080, 1920, clips = listOf(VideoClip("a", v.id, 0, 4000, fadeOutMs = 800)))
+        val fx = composition(p, assets, r).sequences.first().editedMediaItems.first().effects.audioProcessors
+        assertTrue(fx.any { it.javaClass.simpleName == "GainEnvelope" })
+    }
 }

@@ -38,6 +38,10 @@ data class DrawingProject(
     /** Layer folders; a layer's [DrawingLayer.folder] names one, and a folder's layers sit together in the stack. */
     val folders: List<LayerFolder> = emptyList(),
     override val formatVersion: Int = FORMAT_VERSION,
+    /** Pictures shown beside the canvas while drawing (image asset ids); never part of the artwork. */
+    val references: List<String> = emptyList(),
+    /** The ruler and symmetry the artist left on, kept with the drawing. */
+    val guides: DrawingGuides? = null,
 ) : Project {
     fun folderOf(l: DrawingLayer) = l.folder?.let { f -> folders.firstOrNull { it.id == f } }
     /** Shown: the layer and its folder are visible. */
@@ -52,6 +56,10 @@ data class DrawingProject(
      */
     fun effective(): DrawingProject = if (folders.isEmpty()) this else copy(layers = layers.map { l -> if (shown(l) == l.visible && opacityOf(l) == l.opacity) l else l.copy(visible = shown(l), opacity = opacityOf(l)) }, folders = emptyList())
 }
+
+/** Drawing aids saved with a drawing: a ruler (straight, circle or perspective) and symmetry. They never print. */
+@Serializable
+data class DrawingGuides(val ruler: Ruler? = null, val symmetry: Symmetry? = null)
 
 /** A folder of drawing layers (Ibis Paint style): shown, faded, locked and transformed as one. */
 @Serializable
@@ -120,6 +128,8 @@ data class Stroke(
     val dash: String = "solid",
     /** A bucket fill's settings; null = the defaults (this layer's lines, tolerance 32, no gap closing, 1 px under the lines). */
     val fill: FillOpts? = null,
+    /** Painted only inside this selection: a mask image asset (see drawing_select), alpha = how much shows. */
+    val within: String? = null,
 )
 
 /**
@@ -171,6 +181,7 @@ data class DesignProject(
     override val background: String = "#FFFFFFFF",
     override val layers: List<DesignLayer> = emptyList(),
     override val formatVersion: Int = FORMAT_VERSION,
+    override val guides: LayoutGuides? = null,
 ) : LayeredProject {
     override fun withLayers(layers: List<DesignLayer>) = copy(layers = layers)
 }
@@ -197,6 +208,8 @@ sealed interface DesignLayer {
     val mask: Mask?
     /** Background removal (chroma or luma key), applied before the effects. */
     val key: Key?
+    /** Outline, shadow, glow, border and rounded corners (text, shape and image layers). */
+    val appearance: Appearance?
 }
 
 @Serializable
@@ -227,6 +240,7 @@ data class TextLayer(
     override val effects: List<Fx> = emptyList(),
     override val mask: Mask? = null,
     override val key: Key? = null,
+    override val appearance: Appearance? = null,
     val italic: Boolean = false,
     val underline: Boolean = false,
     /** Show the text in capitals (the text itself is kept as typed). */
@@ -252,7 +266,7 @@ data class ShapeLayer(
     override val y: Float,
     override val width: Float,
     override val height: Float,
-    /** rect or ellipse */
+    /** One of [SHAPES]; "path" draws [path]. */
     val shape: String = "rect",
     val fill: String = "#FF4F8CFF",
     val cornerRadius: Float = 0f,
@@ -261,6 +275,12 @@ data class ShapeLayer(
     /** When set, the fill fades from [fill] to this color along [gradientAngle] (degrees, 90 = top to bottom). */
     val gradient: String? = null,
     val gradientAngle: Float = 90f,
+    /** polygon: corners; star: points. */
+    val sides: Int = 5,
+    /** star: inner radius as a share of the outer one; arrow / cross: thickness of the shaft / arms, a share of the box. */
+    val inner: Float = 0.45f,
+    /** path: a closed cubic Bézier outline, 6 numbers per node (x, y, in-handle x, y, out-handle x, y) as fractions of the box. */
+    val path: List<Float>? = null,
     override val rotation: Float = 0f,
     override val visible: Boolean = true,
     override val opacity: Float = 1f,
@@ -269,6 +289,7 @@ data class ShapeLayer(
     override val effects: List<Fx> = emptyList(),
     override val mask: Mask? = null,
     override val key: Key? = null,
+    override val appearance: Appearance? = null,
 ) : DesignLayer
 
 @Serializable
@@ -293,6 +314,7 @@ data class ImageLayer(
     override val effects: List<Fx> = emptyList(),
     override val mask: Mask? = null,
     override val key: Key? = null,
+    override val appearance: Appearance? = null,
 ) : DesignLayer
 
 /**
@@ -327,6 +349,7 @@ data class VideoLayer(
     override val effects: List<Fx> = emptyList(),
     override val mask: Mask? = null,
     override val key: Key? = null,
+    override val appearance: Appearance? = null,
 ) : DesignLayer, Timed {
     override val spanMs get() = trimEndMs - trimStartMs
     val lengthMs get() = playedMs()
@@ -337,6 +360,8 @@ data class VideoLayer(
 /** Projects whose content is a stack of [DesignLayer]s: designs, and the overlays of a video. */
 sealed interface LayeredProject : Project {
     val layers: List<DesignLayer>
+    /** Bleed and safe-area guides shown while editing; null = none. */
+    val guides: LayoutGuides?
     fun withLayers(layers: List<DesignLayer>): LayeredProject
 }
 
@@ -361,6 +386,7 @@ data class VideoProject(
     /** layerId → animation keys, sorted by [Keyframe.atMs]. */
     val keyframes: Map<String, List<Keyframe>> = emptyMap(),
     override val formatVersion: Int = FORMAT_VERSION,
+    override val guides: LayoutGuides? = null,
 ) : LayeredProject {
     /** Also drops the timing and keyframes of overlays that no longer exist. */
     override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
@@ -408,7 +434,7 @@ data class Keyframe(
 /** A piece of a video asset (from [trimStartMs] to [trimEndMs] of the source), or a still image shown for that long. */
 @Serializable
 data class VideoClip(
-    val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f,
+    val id: String, val assetId: String, val trimStartMs: Long, val trimEndMs: Long, override val volume: Float = 1f,
     val adjust: Adjust? = null,
     /** How this clip follows the previous one: cut, fade (dip through black) or an overlapping kind from [TRANSITIONS]. */
     val transition: String = "cut",
@@ -416,7 +442,7 @@ data class VideoClip(
     val transitionMs: Long = 500,
     /** Effect stack, applied in order after the clip's colour adjustment. */
     val effects: List<Fx> = emptyList(),
-    /** A shape mask, in frame coordinates (where the clip shows in the output). */
+    /** A shape mask, as fractions of the clip's own picture: it moves, scales and turns with the clip. */
     val mask: Mask? = null,
     /** Background removal, before the effects. */
     val key: Key? = null,
@@ -434,10 +460,14 @@ data class VideoClip(
     val crop: List<Float>? = null,
     /** fit: whole picture inside the frame (bars where it does not fill); fill: cover the frame, cutting the overflow. */
     val fit: String = "fit",
-) : Timed {
+    /** The clip's sound: fades and volume keys, as on [AudioClip]. */
+    override val fadeInMs: Long = 0,
+    override val fadeOutMs: Long = 0,
+    override val volumeKeys: List<VolumeKey> = emptyList(),
+) : Timed, Loudness {
     override val spanMs get() = trimEndMs - trimStartMs
     /** How long it plays on the timeline, speed included. */
-    val lengthMs get() = playedMs()
+    override val lengthMs get() = playedMs()
     val placed get() = x != 0f || y != 0f || scale != 1f || rotation != 0f
 }
 
@@ -447,10 +477,19 @@ data class VideoClip(
  */
 @Serializable
 data class AudioClip(
-    val id: String, val assetId: String, val startMs: Long, val trimStartMs: Long, val trimEndMs: Long, val volume: Float = 1f,
-    val fadeInMs: Long = 0, val fadeOutMs: Long = 0, val volumeKeys: List<VolumeKey> = emptyList(),
-) {
-    val lengthMs get() = trimEndMs - trimStartMs
+    val id: String, val assetId: String, val startMs: Long, val trimStartMs: Long, val trimEndMs: Long, override val volume: Float = 1f,
+    override val fadeInMs: Long = 0, override val fadeOutMs: Long = 0, override val volumeKeys: List<VolumeKey> = emptyList(),
+) : Loudness {
+    override val lengthMs get() = trimEndMs - trimStartMs
+}
+
+/** A sound's loudness over its [lengthMs] on the timeline: flat [volume] or [volumeKeys], with fades in and out. */
+interface Loudness {
+    val volume: Float
+    val fadeInMs: Long
+    val fadeOutMs: Long
+    val volumeKeys: List<VolumeKey>
+    val lengthMs: Long
     val shaped get() = fadeInMs > 0 || fadeOutMs > 0 || volumeKeys.isNotEmpty()
 }
 
@@ -472,11 +511,12 @@ fun DesignLayer.withCommon(
     effects: List<Fx> = this.effects,
     mask: Mask? = this.mask,
     key: Key? = this.key,
+    appearance: Appearance? = this.appearance,
 ): DesignLayer = when (this) {
-    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key)
-    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key)
-    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key)
-    is VideoLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key)
+    is TextLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key, appearance = appearance)
+    is ShapeLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key, appearance = appearance)
+    is ImageLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key, appearance = appearance)
+    is VideoLayer -> copy(id = id, name = name, x = x, y = y, width = width, height = height, rotation = rotation, visible = visible, opacity = opacity, group = group, effects = effects, mask = mask, key = key, appearance = appearance)
 }
 
 val Project.kind: String get() = when (this) { is DrawingProject -> "drawing"; is DesignProject -> "design"; is VideoProject -> "video" }

@@ -27,7 +27,8 @@ class BridgeEndToEndTest {
         }
         val muse = Muse(ProjectStore(File(dir, "p")), AssetStore(File(dir, "a")), platform)
         val token = AgentServer.newToken()
-        val server = AgentServer(muse, { token }, { false }, port = 47698).apply { start() }
+        // below the ephemeral range (32768+), so a port Gradle just used for a connection is never in TIME_WAIT here
+        val server = AgentServer(muse, { token }, { false }, port = 17698).apply { start() }
 
         // a tiny MCP client script using the SDK's own client, run from the bridge folder
         val script = File(dir, "client.mjs").apply {
@@ -36,7 +37,7 @@ class BridgeEndToEndTest {
                 import { Client } from '${bridgeDir.toURI()}node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
                 import { StdioClientTransport } from '${bridgeDir.toURI()}node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js';
                 const t = new StdioClientTransport({ command: process.execPath, args: ['${bridgeDir}/bin/muse-bridge.js'],
-                  env: { ...process.env, MUSE_TOKEN: '$token', MUSE_PORT: '47698', MUSE_CONFIG_DIR: '${dir}' } });
+                  env: { ...process.env, MUSE_TOKEN: '$token', MUSE_PORT: '17698', MUSE_CONFIG_DIR: '${dir}' } });
                 const c = new Client({ name: 'e2e', version: '0' });
                 await c.connect(t);
                 const { tools } = await c.listTools();

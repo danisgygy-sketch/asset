@@ -3,7 +3,7 @@ package app.muse.core
 val BRUSHES = listOf("round", "pencil", "marker", "airbrush")
 
 /** Stroke kinds that are not painted along their points (see [Stroke.brush]). */
-val AREA_BRUSHES = setOf("fill", "gradient", "radial", "lasso")
+val AREA_BRUSHES = setOf("fill", "gradient", "radial", "lasso", "selection")
 
 /**
  * Steadies a hand-drawn line: each point's x and y become the average of up to [window] neighbours on each side.
@@ -24,6 +24,7 @@ fun smooth(points: List<Float>, stride: Int, window: Int): List<Float> {
  * A ruler the stroke snaps to: a straight edge through (x1,y1)-(x2,y2), a circle centred on (x1,y1) passing (x2,y2), or,
  * with [vanish] set (1 to 3 vanishing points, x, y pairs), a perspective grid (see [snapPerspective]).
  */
+@kotlinx.serialization.Serializable
 data class Ruler(val circle: Boolean, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val vanish: List<Float> = emptyList()) {
     val perspective get() = vanish.isNotEmpty()
     /** The points a finger can drag: the vanishing points, or the two ends / centre and edge. */

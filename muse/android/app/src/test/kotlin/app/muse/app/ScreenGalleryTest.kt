@@ -16,6 +16,7 @@ import app.muse.core.Fx
 import app.muse.core.Keyframe
 import app.muse.core.Mask
 import app.muse.core.Key
+import app.muse.core.Appearance
 import org.junit.Rule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -86,13 +87,16 @@ class ScreenGalleryTest {
         rule.onNodeWithContentDescription("Rulers and symmetry").performClick()
         rule.onNodeWithText("Straight").performClick()
         shot("18-drawing-brush-ruler")
+        f.call("drawing_set_guides", "projectId" to drawing, "ruler" to kotlinx.serialization.json.JsonNull) // rulers stay with the drawing now: clear it for the next shots
         show { DrawingScreen(drawing, back = {}) }
         rule.onNodeWithContentDescription("Custom color").performClick()
         shot("17-color-picker")
 
         show { StudioScreen(poster, back = {}) }
         shot("06-studio")
-        tap("Rectangle")
+        tap("Shapes")
+        shot("43-shape-picker")
+        tap("Star")
         shot("07-studio-shape")
         tap("Done")
         tap("Image")
@@ -204,5 +208,27 @@ class ScreenGalleryTest {
         show { VideoScreen(video, back = {}) }
         tap("♪ song.mp3")
         shot("42-audio-panel")
+
+        // batch 5: appearance, canvas presets and guides, reference window, pixel selection
+        f.call("drawing_set_guides", "projectId" to drawing, "symmetry" to kotlinx.serialization.json.JsonNull)
+        val star = (app.muse.project(poster) as app.muse.core.DesignProject).layers.filterIsInstance<app.muse.core.ShapeLayer>().first()
+        show { AppearanceSheet(poster, star.copy(appearance = Appearance(outlineWidth = 8f, shadowBlur = 24f, shadowY = 18f)), onDismiss = {}) }
+        shot("44-appearance-sheet")
+        f.call("studio_set_guides", "projectId" to poster, "bleed" to 36, "safeMargin" to 90)
+        show { StudioScreen(poster, back = {}) }
+        shot("46-studio-guides")
+        rule.onNodeWithContentDescription("Canvas size and guides").performClick()
+        shot("45-canvas-sheet")
+        val ref = app.muse.assets.add("ref", "ref.png", java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(120, 90, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(230, 120, 60)) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray(), "image/png", 120, 90, null, 0)
+        f.call("drawing_set_references", "projectId" to drawing, "assetIds" to kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(ref.id))))
+        show { DrawingScreen(drawing, back = {}) }
+        shot("47-reference-window")
+        f.call("drawing_set_references", "projectId" to drawing, "assetIds" to kotlinx.serialization.json.JsonArray(emptyList()))
+        show { DrawingScreen(drawing, back = {}) }
+        rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center + androidx.compose.ui.geometry.Offset(0f, -height * 0.1f)) } // inside the ring, off the red line
+        shot("48-magic-wand")
     }
 }

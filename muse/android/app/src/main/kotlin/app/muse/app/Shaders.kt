@@ -148,6 +148,40 @@ void main() {
 }
 """
 
+// a track matte: the picture keeps what the matte (a frame-sized alpha texture, top row first) lets through where it sits
+private const val MATTE = HEAD + """
+uniform sampler2D uMatte;
+uniform vec4 uBox; // where this picture sits in the frame: x, y, width, height as fractions (y down)
+void main() {
+  vec4 c = at(vUv);
+  vec2 f = uBox.xy + vec2(vUv.x, 1.0 - vUv.y) * uBox.zw;
+  float a = (f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) ? 0.0 : texture2D(uMatte, f).a;
+  gl_FragColor = vec4(c.rgb, c.a * a);
+}
+"""
+
+/**
+ * Track matte [m] of a clip or video layer of [p]: the matte layer is drawn by the renderer each time it changes (as the
+ * overlays are) and read as a texture. [box] gives where the picture sits in the frame at a time (µs), as fractions.
+ */
+@UnstableApi
+internal fun matteEffect(renderer: Renderer, p: VideoProject, m: Mask, featherBase: Float, box: (Long) -> FloatArray): GlEffect {
+    var tex = -1
+    var shownKey: Any? = null
+    return ShaderEffect(MATTE, 1f, release = { if (tex >= 0) GlUtil.deleteTexture(tex) }) { prog, us ->
+        val ms = us / 1000
+        val key = renderer.overlaysAt(p, ms).firstOrNull { it.id == m.source }
+        if (tex < 0 || key != shownKey) {
+            val bmp = renderer.matteMask(p, m, ms, 1024, featherBase)
+            if (tex < 0) tex = GlUtil.createTexture(bmp) else GlUtil.setTexture(tex, bmp)
+            bmp.recycle()
+            shownKey = key
+        }
+        prog.setSamplerTexIdUniform("uMatte", tex, 1)
+        box(us).let { b -> prog.set("uBox", b[0], b[1], b[2], b[3]) }
+    }
+}
+
 /** A clip's or video layer's background key as a shader, or null. */
 @UnstableApi
 internal fun keyEffect(k: Key?): GlEffect? = k?.let {
@@ -173,7 +207,7 @@ internal fun maskEffect(m: Mask?): GlEffect? = m?.takeIf { it.source == null && 
 
 /** A one-pass fragment shader effect; [uniforms] sets its inputs for each frame from its time (timeline µs). */
 @UnstableApi
-private class ShaderEffect(private val fragment: String, private val amount: Float, private val uniforms: (GlProgram, Long) -> Unit) : GlEffect {
+private class ShaderEffect(private val fragment: String, private val amount: Float, private val release: () -> Unit = {}, private val uniforms: (GlProgram, Long) -> Unit) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = object : BaseGlShaderProgram(false, 1) {
         private val program = try {
             GlProgram(VERTEX, fragment).apply { setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE) }
@@ -195,7 +229,7 @@ private class ShaderEffect(private val fragment: String, private val amount: Flo
             } catch (e: GlUtil.GlException) { throw VideoFrameProcessingException(e, presentationTimeUs) }
         }
 
-        override fun release() { super.release(); try { program.delete() } catch (e: GlUtil.GlException) { throw VideoFrameProcessingException(e) } }
+        override fun release() { super.release(); try { program.delete(); this@ShaderEffect.release() } catch (e: GlUtil.GlException) { throw VideoFrameProcessingException(e) } }
     }
 }
 

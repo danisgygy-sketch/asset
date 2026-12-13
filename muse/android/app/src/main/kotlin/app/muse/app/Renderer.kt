@@ -110,6 +110,7 @@ class Renderer(private val assets: AssetStore) {
             is DrawingProject -> p.effective().let { e -> if (onlyLayer != null) e.layers.filter { it.id == onlyLayer }.forEach { drawLayer(c, it, e) } else drawLayers(c, e) }
             is DesignProject -> drawDesign(c, p.layers, p.layers, timeMs)
             is VideoProject -> {
+                val shown = overlaysAt(p, timeMs)
                 val starts = p.clipStarts()
                 // past the end, hold the last frame
                 val i = starts.indices.lastOrNull { starts[it] <= timeMs } ?: -1
@@ -118,14 +119,16 @@ class Renderer(private val assets: AssetStore) {
                     val into = timeMs - starts[i]
                     // an overlapping transition: the clip before plays on under the incoming one
                     if (over > 0 && into < over) transitionLooks(p.clips[i].transition, into.toFloat() / over).let { (out, inc) ->
-                        drawClip(c, p, i - 1, timeMs - starts[i - 1], out, timeMs)
-                        drawClip(c, p, i, into, inc, timeMs)
-                    } else drawClip(c, p, i, into, Look(), timeMs)
+                        drawClip(c, p, i - 1, timeMs - starts[i - 1], out, timeMs, shown)
+                        drawClip(c, p, i, into, inc, timeMs, shown)
+                    } else drawClip(c, p, i, into, Look(), timeMs, shown)
                 }
                 // picture-in-picture tracks sit under titles and stickers, as in the export where the compositor draws them first
-                val shown = overlaysAt(p, timeMs)
-                shown.filterIsInstance<VideoLayer>().forEach { v -> drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0)), timeMs) }
-                drawDesign(c, shown.filter { it !is VideoLayer }, p.layers, timeMs)
+                shown.filterIsInstance<VideoLayer>().forEach { v ->
+                    val matte = v.mask?.source?.let { s -> shown.firstOrNull { it.id == s } ?: return@forEach } // its matte is not on screen: nothing shows
+                    drawLayer(c, v, v.sourceAt(timeMs - (p.timing[v.id]?.startMs ?: 0)), timeMs, matte)
+                }
+                drawDesign(c, shown.filter { it !is VideoLayer }, p.layers, timeMs, hidden = clipMattes(p))
             }
         }
     }
@@ -134,11 +137,23 @@ class Renderer(private val assets: AssetStore) {
      * Main-track clip [i], [local] ms into it, as the export draws it: crop, fit or fill, the clip's move, scale and
      * turn, its colour, its effects, then [look] (a transition's move, zoom, fade and mask).
      */
-    private fun drawClip(c: Canvas, p: VideoProject, i: Int, local: Long, look: Look, timeMs: Long) {
+    private fun drawClip(c: Canvas, p: VideoProject, i: Int, local: Long, look: Look, timeMs: Long, shown: List<DesignLayer>) {
         val clip = p.clips[i]
         val inClip = local.coerceIn(0, clip.lengthMs - 1)
         val f = frame(clip.assetId, clip.trimStartMs + clip.sourceAt(inClip)) ?: return
+        val matte = clip.mask?.source?.let { s -> shown.firstOrNull { it.id == s } ?: return } // its matte is not on screen: nothing shows
         val (w, h) = p.width.toFloat() to p.height.toFloat()
+        // the clip's own picture, fitted to the frame, then keyed (before its colour) and shape-masked, so the mask moves with it
+        val shape = clip.mask?.takeIf { it.source == null }
+        val pic = if (clip.key == null && shape == null) null else {
+            @Suppress("DEPRECATION") val k = minOf(1f, c.matrix.mapRadius(1f))
+            Bitmap.createBitmap(maxOf(1, (w * k).roundToInt()), maxOf(1, (h * k).roundToInt()), Bitmap.Config.ARGB_8888).also { b ->
+                drawFrame(Canvas(b).apply { scale(k, k) }, f, clip.crop, clip.fit, RectF(0f, 0f, w, h))
+                val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+                applyKeyAndMask(px, b.width, b.height, clip.key, shape, intArrayOf(0, 0, b.width, b.height))
+                b.setPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            }
+        }
         val save = c.save()
         look.clip?.let { (l, t, r, b) -> c.clipRect(l * w, t * h, r * w, b * h) }
         if (look.alpha < 1f) c.saveLayerAlpha(null, (look.alpha * 255).roundToInt())
@@ -148,19 +163,22 @@ class Renderer(private val assets: AssetStore) {
         val place = { cv: Canvas ->
             cv.save()
             cv.translate(w / 2 + clip.x, h / 2 + clip.y); cv.rotate(clip.rotation); cv.scale(clip.scale, clip.scale); cv.translate(-w / 2, -h / 2)
-            drawFrame(cv, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), paint)
+            if (pic != null) cv.drawBitmap(pic, null, RectF(0f, 0f, w, h), paint) else drawFrame(cv, f, clip.crop, clip.fit, RectF(0f, 0f, w, h), paint)
             cv.restore()
         }
         val fx = clip.effects.active()
-        if (fx.isEmpty() && clip.key == null && clip.mask == null) place(c) else withFx(c, RectF(0f, 0f, w, h), fx, timeMs, 0f, clip.key, clip.mask, place)
+        if (matte != null) c.saveLayer(null, null)
+        if (fx.isEmpty()) place(c) else withFx(c, RectF(0f, 0f, w, h), fx, timeMs, 0f, null, null, draw = place)
+        if (matte != null) applyMatte(c, matte, clip.mask!!, RectF(0f, 0f, w, h), timeMs)
         c.restoreToCount(save)
+        pic?.recycle()
     }
 
     /**
      * [draw] (content in [box], unturned) through the effect stack [fx], then onto [c] turned by [rotation] around the
      * box centre. Effects work inside the box, widened by what a blur or glow spreads, so edges soften and halos show.
      */
-    private fun withFx(c: Canvas, box: RectF, fx: List<Fx>, timeMs: Long, rotation: Float, key: Key?, mask: Mask?, draw: (Canvas) -> Unit) {
+    private fun withFx(c: Canvas, box: RectF, fx: List<Fx>, timeMs: Long, rotation: Float, key: Key?, mask: Mask?, look: Appearance? = null, draw: (Canvas) -> Unit) {
         @Suppress("DEPRECATION") val m = c.matrix
         val bmp = Bitmap.createBitmap(c.width, c.height, Bitmap.Config.ARGB_8888)
         draw(Canvas(bmp).apply { setMatrix(m) })
@@ -168,13 +186,16 @@ class Renderer(private val assets: AssetStore) {
         val frame = intArrayOf(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
         val short = minOf(r.width(), r.height()).roundToInt()
         val pad = fx.active().filter { it.type == "blur" || it.type == "glow" }.sumOf { fxRadius(it.type, it.amount, short).toDouble() * 2 }.toFloat()
-        r.inset(-pad, -pad)
+        val k = m.mapRadius(1f)
+        r.inset(-pad - (look?.reach ?: 0f) * k, -pad - (look?.reach ?: 0f) * k)
         val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
         val area = intArrayOf(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
         // the key before the effects (a blur should not smear the green back in), the mask after (it cuts a halo too)
         if (key != null) applyKeyAndMask(px, bmp.width, bmp.height, key, null, frame)
         fx.forEach { applyFx(px, bmp.width, bmp.height, it, area, timeMs) }
         if (mask != null && mask.source == null) applyKeyAndMask(px, bmp.width, bmp.height, null, mask, frame, intArrayOf(0, 0, bmp.width, bmp.height))
+        // outline, glow and shadow go around what is left, last
+        if (look != null) applyAppearance(px, bmp.width, bmp.height, look, k, intArrayOf(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt()))
         bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         c.save()
         c.setMatrix(null)
@@ -225,22 +246,24 @@ class Renderer(private val assets: AssetStore) {
             }
         }
         val look = filter(colorMatrix(l.adjust))
-        if (l.strokes.none { it.brush == "fill" } && l.blur <= 0f && look == null) { content(c); l.strokes.forEach { drawStroke(c, it) }; return }
+        if (l.strokes.none { it.brush == "fill" } && l.blur <= 0f && look == null) { content(c); l.strokes.forEach { drawStroke(c, it, w, h) }; return }
         // fills read the pixels painted so far and filters work on pixels, so such a layer is painted on a bitmap of its own
         val s = minOf(1f, FILL_MAX / maxOf(w, h).toFloat())
         val bmp = Bitmap.createBitmap(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()), Bitmap.Config.ARGB_8888)
         val bc = Canvas(bmp).apply { scale(s, s) }
         content(bc)
         l.strokes.forEach { st ->
-            if (st.brush != "fill") return@forEach drawStroke(bc, st)
+            if (st.brush != "fill") return@forEach drawStroke(bc, st, w, h)
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             val argb = colorToArgb(st.color).let { (((it ushr 24) * st.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
-            val before = st.spec?.texture?.let { px.copyOf() }
+            val before = if (st.spec?.texture != null || st.within != null) px.copyOf() else null
             val locked = if (st.alphaLock) px.copyOf() else null
             val o = st.fill ?: FillOpts()
             val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
             floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
-            if (before != null) material(st.spec!!.texture!!, false)?.let { m -> patterned(px, before, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) }
+            st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) } }
+            // inside a selection: only as much of the fill as the mask lets through
+            st.within?.let { id -> val m = image(id); if (m == null) before!!.copyInto(px) else selected(px, before!!, bmp.width, bmp.height, m) }
             if (st.alphaLock) locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
@@ -255,17 +278,29 @@ class Renderer(private val assets: AssetStore) {
 
     /**
      * The pixels a reference fill [st] on [l] reads its lines from: layer [ref], or every visible layer ("all") with [l] as it
-     * was before [st]. shortcut: other reference fills are left out of a reference (it would recurse), so a fill reading "all"
-     * does not see colour laid by other reference fills; render them in order if users fill inside fills.
+     * was before [st]. Other reference fills show in it only if they were made before [st] (time, then id), so references
+     * never read each other in a circle; each one is worked out once per top-level reference ([refMemo]).
      */
-    private fun reference(p: DrawingProject, l: DrawingLayer, st: Stroke, ref: String, w: Int, h: Int, s: Float): IntArray {
-        fun plain(x: DrawingLayer) = x.copy(strokes = x.strokes.filter { it.fill?.ref == null })
-        val layers = if (ref == "all") p.layers.map { if (it.id == l.id) plain(it.copy(strokes = it.strokes.takeWhile { k -> k !== st })) else plain(it) }
-            else listOfNotNull(p.layers.firstOrNull { it.id == ref }?.let { plain(it).copy(visible = true, clip = false) })
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        drawLayers(Canvas(bmp).apply { scale(s, s) }, p.copy(layers = layers))
-        return IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h); bmp.recycle() }
+    private fun reference(drawn: DrawingProject, l: DrawingLayer, st: Stroke, ref: String, w: Int, h: Int, s: Float): IntArray {
+        val top = refMemo.get() == null
+        if (top) { refMemo.set(HashMap()); refRoot.set(drawn) }
+        // a reference fill inside a reference is drawn from a cut-down project: its own reference is looked up in the whole one
+        val p = refRoot.get()!!
+        try {
+            val memo = refMemo.get()!!
+            memo["${st.id}|$w"]?.let { return it }
+            fun earlier(k: Stroke) = k.fill?.ref == null || compareValuesBy(k, st, { it.at }, { it.id }) < 0
+            fun seen(x: DrawingLayer) = x.copy(strokes = x.strokes.filter(::earlier))
+            val layers = if (ref == "all") p.layers.map { if (it.id == l.id) seen(it.copy(strokes = it.strokes.takeWhile { k -> k !== st })) else seen(it) }
+                else listOfNotNull(p.layers.firstOrNull { it.id == ref }?.let { seen(it).copy(visible = true, clip = false) })
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            drawLayers(Canvas(bmp).apply { scale(s, s) }, p.copy(layers = layers))
+            return IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h); bmp.recycle(); memo["${st.id}|$w"] = it }
+        } finally { if (top) { refMemo.set(null); refRoot.set(null) } }
     }
+
+    private val refMemo = ThreadLocal<HashMap<String, IntArray>?>()
+    private val refRoot = ThreadLocal<DrawingProject?>()
 
     fun strokePaint(color: String, opacity: Float, erase: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -375,7 +410,8 @@ class Renderer(private val assets: AssetStore) {
     }
 
     /** One stroke onto [c]; fills need the layer's pixels and are painted by [drawLayerContent]. */
-    internal fun drawStroke(c: Canvas, s: Stroke) {
+    internal fun drawStroke(c: Canvas, s: Stroke, docW: Int = 0, docH: Int = 0) {
+        if (s.within != null) return drawWithin(c, s, docW, docH)
         if (!s.alphaLock || s.erase || s.brush == "fill") return paintStroke(c, s)
         // alpha lock: the paint only lands on what the layer (the canvas layer under it) already has
         val save = c.saveLayer(null, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) })
@@ -383,10 +419,25 @@ class Renderer(private val assets: AssetStore) {
         c.restoreToCount(save)
     }
 
+    /**
+     * A stroke inside its selection: painted on a layer of its own, kept only where the selection mask is (soft edges too),
+     * then laid on — or, for an eraser, taken off. A missing mask paints nothing rather than everywhere.
+     */
+    private fun drawWithin(c: Canvas, s: Stroke, w: Int, h: Int) {
+        val mask = image(s.within!!) ?: return
+        val save = c.saveLayer(null, Paint().apply {
+            if (s.erase) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) else if (s.alphaLock) xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        })
+        paintStroke(c, if (s.erase) s.copy(erase = false, color = "#FF000000", brush = if (s.brush in AREA_BRUSHES) s.brush else "round", spec = null) else s)
+        c.drawBitmap(mask, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        c.restoreToCount(save)
+    }
+
     private fun paintStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
         if (n == 0 || s.brush == "fill") return
+        if (s.brush == "selection") return c.drawPaint(strokePaint(s.color, s.opacity, false).apply { style = Paint.Style.FILL })
         if (s.spec != null && s.brush !in AREA_BRUSHES) return drawStamped(c, s, s.spec!!)
         if (s.brush == "lasso") {
             val path = Path().apply { moveTo(pts[0], pts[1]); for (i in 1 until n) lineTo(pts[i * 3], pts[i * 3 + 1]); close() }
@@ -460,8 +511,11 @@ class Renderer(private val assets: AssetStore) {
         if (matte != null) c.saveLayer(null, null)
         val box = RectF(l.x, l.y, l.x + l.width, l.y + l.height)
         val fx = l.effects.active()
-        if (fx.isEmpty() && l.key == null && (l.mask == null || l.mask!!.source != null)) { c.save(); c.rotate(l.rotation, box.centerX(), box.centerY()); drawContent(c, l, box, sourceMs); c.restore() }
-        else withFx(c, box, fx, timeMs, l.rotation, l.key, l.mask) { drawContent(it, l, box, sourceMs) }
+        val look = l.appearance
+        // an image layer's key is applied to the picture itself, before its colour adjustment
+        val key = l.key.takeIf { l !is ImageLayer }
+        if (fx.isEmpty() && key == null && (l.mask == null || l.mask!!.source != null) && look?.pixels != true) { c.save(); c.rotate(l.rotation, box.centerX(), box.centerY()); dressed(c, l, box, sourceMs); c.restore() }
+        else withFx(c, box, fx, timeMs, l.rotation, key, l.mask, look?.takeIf { it.pixels }) { dressed(it, l, box, sourceMs) }
         if (matte != null) applyMatte(c, matte, l.mask!!, box, timeMs)
         c.restoreToCount(save)
     }
@@ -482,9 +536,48 @@ class Renderer(private val assets: AssetStore) {
         bmp.recycle()
     }
 
-    /** Design layers bottom to top; a layer used as another's track matte is not drawn itself. [find] gives a matte (null: not shown now). */
-    private fun drawDesign(c: Canvas, layers: List<DesignLayer>, known: List<DesignLayer>, timeMs: Long, sourceMs: (DesignLayer) -> Long = { 0 }) {
-        val mattes = known.mapNotNull { it.mask?.source }.toSet()
+    /** [l]'s content with its rounded corners and border frame. */
+    private fun dressed(c: Canvas, l: DesignLayer, box: RectF, sourceMs: Long) {
+        val a = l.appearance
+        if (a == null || (a.cornerRadius <= 0f && a.borderWidth <= 0f)) return drawContent(c, l, box, sourceMs)
+        val save = c.save()
+        if (a.cornerRadius > 0f) c.clipPath(Path().apply { addRoundRect(box, a.cornerRadius, a.cornerRadius, Path.Direction.CW) })
+        drawContent(c, l, box, sourceMs)
+        c.restoreToCount(save)
+        if (a.borderWidth > 0f) {
+            // the border lies inside the box, so it does not grow the layer
+            val r = RectF(box).apply { inset(a.borderWidth / 2, a.borderWidth / 2) }
+            val rad = maxOf(0f, a.cornerRadius - a.borderWidth / 2)
+            c.drawRoundRect(r, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = a.borderWidth; color = colorToArgb(a.borderColor) })
+        }
+    }
+
+    /** The overlays of [p] at [ms] (no video layers: the compositor draws those) on transparency, as the export lays them on. */
+    fun overlayBitmap(p: VideoProject, ms: Long): Bitmap {
+        val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
+        drawDesign(Canvas(bmp), overlaysAt(p, ms).filter { it !is VideoLayer }, p.layers, ms, hidden = clipMattes(p))
+        return bmp
+    }
+
+    /**
+     * Track matte [m] of a clip or video layer at [ms], as an alpha mask of the frame (longest side at most [maxSize]);
+     * transparent when its matte layer is not on screen. [featherBase] is the short side (px) the feather is a share of.
+     */
+    fun matteMask(p: VideoProject, m: Mask, ms: Long, maxSize: Int, featherBase: Float): Bitmap {
+        val s = minOf(1f, maxSize.toFloat() / maxOf(p.width, p.height))
+        val bmp = Bitmap.createBitmap(maxOf(1, (p.width * s).roundToInt()), maxOf(1, (p.height * s).roundToInt()), Bitmap.Config.ARGB_8888)
+        val matte = overlaysAt(p, ms).firstOrNull { it.id == m.source } ?: return bmp
+        drawLayer(Canvas(bmp).apply { scale(s, s) }, matte, timeMs = ms)
+        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+        for (i in px.indices) px[i] = (matteAlpha(m, px[i]) shl 24) or 0xFFFFFF
+        if (m.feather > 0f) blur(px, bmp.width, bmp.height, (m.feather * featherBase * s / 2).roundToInt())
+        bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        return bmp
+    }
+
+    /** Design layers bottom to top; a layer used as another's track matte (or a clip's, in [hidden]) is not drawn itself. */
+    private fun drawDesign(c: Canvas, layers: List<DesignLayer>, known: List<DesignLayer>, timeMs: Long, sourceMs: (DesignLayer) -> Long = { 0 }, hidden: Set<String> = emptySet()) {
+        val mattes = known.mapNotNull { it.mask?.source }.toSet() + hidden
         layers.filter { it.visible && it.id !in mattes }.forEach { l ->
             val src = l.mask?.source?.takeIf { s -> known.any { it.id == s } }
             val matte = src?.let { s -> layers.firstOrNull { it.id == s } ?: return@forEach } // the matte is not on screen now: nothing shows
@@ -507,8 +600,12 @@ class Renderer(private val assets: AssetStore) {
                     }
                 }
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = colorToArgb(l.strokeColor); strokeWidth = l.strokeWidth }
-                if (l.shape == "ellipse") { c.drawOval(box, fill); if (l.strokeWidth > 0) c.drawOval(box, stroke) }
-                else { c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, fill); if (l.strokeWidth > 0) c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, stroke) }
+                val outline = l.outline()
+                when {
+                    outline.isNotEmpty() -> shapePath(outline, box.left, box.top).let { path -> c.drawPath(path, fill); if (l.strokeWidth > 0) c.drawPath(path, stroke.apply { strokeJoin = Paint.Join.ROUND }) }
+                    l.shape == "ellipse" -> { c.drawOval(box, fill); if (l.strokeWidth > 0) c.drawOval(box, stroke) }
+                    else -> { c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, fill); if (l.strokeWidth > 0) c.drawRoundRect(box, l.cornerRadius, l.cornerRadius, stroke) }
+                }
             }
             is TextLayer -> {
                 c.translate(l.x, l.y)
@@ -531,11 +628,23 @@ class Renderer(private val assets: AssetStore) {
                 layout.draw(c)
             }
             is VideoLayer -> frame(l.assetId, l.trimStartMs + sourceMs)?.let { drawFrame(c, it, l.crop, l.fit, box) } ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
-            is ImageLayer -> image(l.assetId)?.let { bmp ->
+            is ImageLayer -> image(l.assetId)?.let { keyed(l.assetId, it, l.key) }?.let { bmp ->
                 val src = l.crop?.let { (cl, ct, cr, cb) -> Rect((bmp.width * cl).roundToInt(), (bmp.height * ct).roundToInt(), (bmp.width * (1 - cr)).roundToInt(), (bmp.height * (1 - cb)).roundToInt()) }
                 c.drawBitmap(bmp, src, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { colorFilter = filter(colorMatrix(l.adjust)) })
             }
                 ?: c.drawRect(box, Paint().apply { color = 0x33888888 })
+        }
+    }
+
+    private val keyedImages = object : LruCache<String, Bitmap>(32 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
+
+    /** [src] with background [k] taken out (cached), or [src] itself. */
+    private fun keyed(id: String, src: Bitmap, k: Key?): Bitmap = if (k == null) src else "$id|$k".let { name ->
+        keyedImages.get(name) ?: src.copy(Bitmap.Config.ARGB_8888, true).also { b ->
+            val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+            applyKeyAndMask(px, b.width, b.height, k, null, intArrayOf(0, 0, b.width, b.height))
+            b.setPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            keyedImages.put(name, b)
         }
     }
 
@@ -623,12 +732,13 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" }
         if (appended) {
             val c = canvas(active!!)
-            l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it); strokesDrawn++ }
+            l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it, p.width, p.height); strokesDrawn++ }
         } else if (old !== l) {
             active = blank().also { r.drawLayerContent(canvas(it), l, p) }
             strokesDrawn += l.strokes.size
         }
         activeLayer = l
+        docW = p.width; docH = p.height
         return blank().also { compose(Canvas(it), RectF(0f, 0f, w.toFloat(), h.toFloat()), emptyList()) }
     }
 
@@ -641,6 +751,9 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         compose(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), strokes)
     }
 
+    private var docW = 0
+    private var docH = 0
+
     private fun compose(c: Canvas, dst: RectF, live: List<Stroke>) {
         val l = activeLayer!!
         val b = base!!
@@ -652,7 +765,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             if (l.visible) {
                 val save = c.saveLayer(dst, if (l === b) layerPaint(l.copy(blend = "normal")) else clipPaint(l))
                 c.drawBitmap(active!!, null, dst, f)
-                live.forEach { r.drawStroke(c, it) }
+                live.forEach { r.drawStroke(c, it, docW, docH) }
                 c.restoreToCount(save)
             }
             after.forEach { (x, bmp) -> c.drawBitmap(bmp, null, dst, clipPaint(x).apply { isFilterBitmap = true }) }
@@ -752,3 +865,30 @@ private fun Paint.blend(name: String) {
 
 /** [m] from [colorMatrix] as a paint filter; Android's matrix takes offsets in 0..255. */
 private fun filter(m: FloatArray?) = m?.let { ColorMatrixColorFilter(ColorMatrix(it.copyOf().apply { for (r in 0..3) this[r * 5 + 4] *= 255f })) }
+
+/** A shape's closed cubic outline ([SHAPE_NODE] numbers a node) as a path, moved by ([x], [y]). */
+internal fun shapePath(n: List<Float>, x: Float, y: Float) = Path().apply {
+    val k = n.size / SHAPE_NODE
+    moveTo(x + n[0], y + n[1])
+    for (i in 1..k) {
+        val a = (i - 1) * SHAPE_NODE; val b = (i % k) * SHAPE_NODE
+        cubicTo(x + n[a + 4], y + n[a + 5], x + n[b + 2], y + n[b + 3], x + n[b], y + n[b + 1])
+    }
+    close()
+}
+
+/** [px] mixed back towards [before] where selection [mask] (any size, stretched over w×h) is not fully on. */
+internal fun selected(px: IntArray, before: IntArray, w: Int, h: Int, mask: Bitmap) {
+    val m = Bitmap.createScaledBitmap(mask, w, h, true)
+    val a = IntArray(w * h).also { m.getPixels(it, 0, w, 0, 0, w, h) }
+    if (m !== mask) m.recycle()
+    for (i in px.indices) {
+        val k = a[i] ushr 24
+        if (k == 255) continue
+        val o = before[i]; val f = px[i]
+        px[i] = (0..3).fold(0) { acc, ch -> val sh = ch * 8; acc or ((((o shr sh) and 255) + (((f shr sh) and 255) - ((o shr sh) and 255)) * k / 255) shl sh) }
+    }
+}
+
+/** Overlays that main-track clips use as track mattes: hidden themselves. */
+internal fun clipMattes(p: VideoProject) = p.clips.mapNotNull { it.mask?.source }.toSet()

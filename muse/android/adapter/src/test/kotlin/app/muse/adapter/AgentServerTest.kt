@@ -20,7 +20,7 @@ class AgentServerTest {
     private val token = AgentServer.newToken()
     private var readOnly = false
     private val counts = mutableListOf<Int>()
-    private val server = AgentServer(muse, { token }, { readOnly }, port = 47699, onConnectionsChanged = { synchronized(counts) { counts += it } })
+    private val server = AgentServer(muse, { token }, { readOnly }, port = 17699, onConnectionsChanged = { synchronized(counts) { counts += it } })
 
     private class Client(port: Int) : AutoCloseable {
         val socket = Socket(InetAddress.getLoopbackAddress(), port).apply { soTimeout = 5000 }
@@ -40,7 +40,7 @@ class AgentServerTest {
     }
 
     @Test fun `wrong token is rejected and the connection closed`() {
-        Client(47699).use { c ->
+        Client(17699).use { c ->
             c.send("""{"type":"hello","token":"guess"}""")
             assertEquals("error", c.recv()!!["type"]!!.jsonPrimitive.content)
             assertNull(c.recv())
@@ -49,7 +49,7 @@ class AgentServerTest {
     }
 
     @Test fun `paired agent can create a poster and its edits are tagged`() {
-        Client(47699).use { c ->
+        Client(17699).use { c ->
             c.send("""{"type":"hello","token":"$token"}""")
             val welcome = c.recv()!!
             assertEquals("welcome", welcome["type"]!!.jsonPrimitive.content)
@@ -70,7 +70,7 @@ class AgentServerTest {
 
     @Test fun `read-only mode blocks writes but allows reads`() {
         readOnly = true
-        Client(47699).use { c ->
+        Client(17699).use { c ->
             c.send("""{"type":"hello","token":"$token"}""")
             c.recv()
             assertTrue(c.call(1, "projects_list")["ok"]!!.jsonPrimitive.boolean)
@@ -82,7 +82,7 @@ class AgentServerTest {
     }
 
     @Test fun `listens on loopback only and reports connections`() {
-        Client(47699).use { c -> c.send("""{"type":"hello","token":"$token"}"""); c.recv(); assertEquals(1, server.connections) }
+        Client(17699).use { c -> c.send("""{"type":"hello","token":"$token"}"""); c.recv(); assertEquals(1, server.connections) }
         Thread.sleep(200)
         assertEquals(0, server.connections)
         assertTrue(synchronized(counts) { counts.contains(1) && counts.last() == 0 })

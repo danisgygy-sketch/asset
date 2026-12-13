@@ -5,6 +5,8 @@ import kotlinx.serialization.json.*
 /** Typed, validated access to a tool's JSON arguments. Every failure names the argument. */
 class Args(private val raw: JsonObject) {
     fun has(k: String) = raw[k] != null && raw[k] !is JsonNull
+    /** Present, even as null (null = take it away). */
+    fun given(k: String) = raw.containsKey(k)
 
     private fun prim(k: String): JsonPrimitive = raw[k] as? JsonPrimitive ?: fail("'$k' is required.")
 

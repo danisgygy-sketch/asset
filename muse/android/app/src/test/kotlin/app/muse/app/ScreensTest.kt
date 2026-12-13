@@ -38,6 +38,7 @@ class ScreensTest {
     @Test fun studioShowsTheAgentPosterAndEditsTheSelection() {
         val pid = f.poster()
         show { StudioScreen(pid, back = {}) }
+        rule.onNodeWithText("Shapes").performClick()
         rule.onNodeWithText("Rectangle").performClick()
         rule.onNodeWithText("Bigger").performClick()
         rule.onNodeWithText("Forward").assertIsNotEnabled() // the new shape is on top
@@ -98,6 +99,23 @@ class ScreensTest {
         val ys = pts.filterIndexed { i, _ -> i % 3 == 1 }
         assertEquals(3, ys.size)
         ys.forEach { assertEquals(ys[0], it, 0.01f) } // the ruler is horizontal, so every point keeps the start's height
+        rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+        assertEquals(false, (app.muse.project(pid) as DrawingProject).guides?.ruler?.circle) // kept with the drawing
+    }
+
+    @Test fun magicWandSelectionKeepsPaintInside() {
+        val pid = f.drawing()
+        show { DrawingScreen(pid, back = {}) }
+        rule.onNodeWithContentDescription("Select").performClick()
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) }
+        rule.onNodeWithContentDescription("Deselect").assertExists()
+        rule.onNodeWithText("Feather").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Brush").performClick()
+        rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { down(center); moveTo(center + Offset(width * 0.3f, 0f)); up() }
+        val sel = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last().within
+        assertTrue(sel != null && app.muse.assets.get(sel)!!.hidden)
+        rule.onNodeWithContentDescription("Deselect").performClick()
+        rule.onNodeWithContentDescription("Deselect").assertDoesNotExist()
     }
 
     @Test fun fillEyedropperAndMirrorFromTheToolRail() {

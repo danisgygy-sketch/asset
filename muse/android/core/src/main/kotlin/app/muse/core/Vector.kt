@@ -107,7 +107,12 @@ fun vectorErase(strokes: List<Stroke>, path: List<Float>, radius: Float, whole: 
         return false
     }
     return strokes.flatMap { s ->
-        if (s.brush in AREA_BRUSHES) return@flatMap listOf(s)
+        if (s.brush in AREA_BRUSHES) {
+            // a lasso fill goes whole when the eraser touches its outline or crosses inside it
+            val poly = s.points.chunked(3).flatMap { it.take(2) }
+            val touched = whole && s.brush == "lasso" && (s.points.chunked(3).any { (x, y) -> hit(x, y) } || path.chunked(2).any { (x, y) -> inside(x, y, poly) })
+            return@flatMap if (touched) emptyList() else listOf(s)
+        }
         val pts = s.points.chunked(3)
         // a line counts as touched by its own width too
         val gone = pts.map { (x, y) -> hit(x, y) }

@@ -156,11 +156,34 @@ All new fields have defaults, so older files load unchanged (no format bump).
   follows later edits to the lines. `gap` closes openings up to that many px. A `lasso` stroke (brush) fills the polygon
   through its points; it also works on vector layers.
 - `mask: Mask{shape rect|ellipse|luma|alpha, x, y, width, height (fractions of the box), feather, invert, source}` on every design
-  layer and on `VideoClip` (clip masks are in frame coordinates). luma / alpha are track mattes: layer `source` (text, shape or image)
-  is hidden and shows this one where it is bright / opaque; preview and overlay export only (not main-track clips or video layers).
+  layer and on `VideoClip`. luma / alpha are track mattes: layer `source` (text, shape or image) is hidden and shows this one where it
+  is bright / opaque. Since Batch 5 they also work on main-track clips and video layers, and a clip's shape mask is in the clip's
+  own picture (it moves, scales and turns with the clip).
 - `key: Key{type chroma|luma, color, similarity, softness, spill, threshold, invert}` on clips, image and video layers; applied
   before effects. CPU (`Compositing.kt`) and GLSL (`Shaders.kt`) share the formulas.
 - `AudioClip.fadeInMs`, `fadeOutMs`, `volumeKeys: [VolumeKey{atMs, volume}]` (replace `volume` when set). Export applies them with a
   gain-envelope audio processor. Waveforms are decoded once per asset to `<file>.peaks` (50 peaks/s, little-endian floats).
-- Drawing guides are view state, not saved: perspective rulers (1–3 vanishing points) and symmetry (vertical, horizontal, quad,
-  radial with 2–32 copies, optionally mirrored). `drawing_draw_stroke` takes `perspective` and `symmetry` for agents.
+- Drawing guides: perspective rulers (1–3 vanishing points) and symmetry (vertical, horizontal, quad, radial with 2–32 copies,
+  optionally mirrored). `drawing_draw_stroke` takes `perspective` and `symmetry` for agents. Saved since Batch 5 (below).
+
+## Poster tools, references and pixel selections (Batch 5)
+
+All new fields have defaults, so older files load unchanged (no format bump).
+
+- `ShapeLayer.shape` is one of rect, ellipse, triangle, diamond, polygon, star, arrow, cross, heart, path. `sides` (3–24) for
+  polygon and star points, `inner` (0.1–0.9) for the star's inner radius and the arrow's and cross's thickness, and `path`
+  (6 numbers per node: x, y, in-handle x, y, out-handle x, y, all as fractions of the box) for a drawn shape. The outline is
+  stretched to fill the box.
+- `appearance: Appearance{outlineColor, outlineWidth, shadowColor, shadowBlur, shadowX, shadowY, glowColor, glowSize, borderColor,
+  borderWidth, cornerRadius}` on text, shape and image layers (not video layers). Outline, glow and shadow follow the layer's
+  pixels; the border is inside the box and is cut by the rounded corners. Scaling a layer scales them.
+- `guides: LayoutGuides{bleed, safe: [left, top, right, bottom]}` on design and video projects, in px from the canvas edge. They
+  only show in the editor. The named canvas presets (`canvas_presets_list`) fill them in. `studio_resize_canvas` scales or keeps
+  the content.
+- `DrawingProject.references`: image asset ids shown in the reference window (at most 8), never drawn or exported.
+- `DrawingProject.guides: DrawingGuides{ruler, symmetry}`: the ruler and symmetry, saved with the drawing.
+- `Stroke.within`: a pixel selection, which is a hidden white PNG asset whose alpha is how much shows (longest side ≤ 2048,
+  `sourceProjectId` = the drawing). The stroke, fill or gradient only paints inside it. `brush = "selection"` fills (or, with
+  `erase`, clears) the whole selection. Selections are frozen when made, so later painting does not move them. They are not
+  cleaned up when no stroke uses them.
+- `VideoClip.fadeInMs`, `fadeOutMs`, `volumeKeys`: the clip's own sound, shaped like an `AudioClip`'s.

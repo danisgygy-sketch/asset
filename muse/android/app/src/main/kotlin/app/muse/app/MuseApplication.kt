@@ -45,6 +45,23 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
 
     override fun render(project: Project, maxSize: Int, layerId: String?, format: String, timeMs: Long) = renderer.encode(project, maxSize, layerId, format, timeMs)
 
+    override fun pixels(project: DrawingProject, layerId: String?, maxSize: Int): Platform.Pixels {
+        // one layer reads at full strength even when it is faded or hidden; the whole picture reads as seen
+        val p = if (layerId == null) project else project.copy(layers = project.layers.map { if (it.id == layerId) it.copy(opacity = 1f, visible = true) else it })
+        val bmp = renderer.bitmap(p, maxSize, layerId)
+        return Platform.Pixels(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height).also { bmp.recycle() }
+    }
+
+    override fun png(p: Platform.Pixels): ByteArray {
+        val bmp = android.graphics.Bitmap.createBitmap(p.px, p.width, p.height, android.graphics.Bitmap.Config.ARGB_8888)
+        return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it); bmp.recycle() }.toByteArray()
+    }
+
+    override fun decode(bytes: ByteArray): Platform.Pixels {
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: fail("That picture could not be read.")
+        return Platform.Pixels(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height).also { bmp.recycle() }
+    }
+
     override fun export(fileName: String, image: Platform.Image): String {
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {

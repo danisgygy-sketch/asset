@@ -63,8 +63,13 @@ fun DesignLayer.transformedAbout(dx: Float, dy: Float, f: Float, degrees: Float,
     val (ux, uy) = (x + width / 2 + dx - px) * f to (y + height / 2 + dy - py) * f
     val (cx, cy) = px + ux * c - uy * s to py + ux * s + uy * c
     val (w, h) = (width * f).coerceIn(1f, Limits.MAX_COORD) to (height * f).coerceIn(1f, Limits.MAX_COORD)
-    val n = withCommon(x = cx - w / 2, y = cy - h / 2, width = w, height = h, rotation = (rotation + degrees) % 360)
-    return if (n is TextLayer && f != 1f) n.copy(fontSize = (n.fontSize * f).coerceIn(1f, 1000f), outlineWidth = n.outlineWidth * f, backgroundRadius = n.backgroundRadius * f) else n
+    val n = withCommon(x = cx - w / 2, y = cy - h / 2, width = w, height = h, rotation = (rotation + degrees) % 360, appearance = if (f != 1f) appearance?.scaled(f) else appearance)
+    if (f == 1f) return n
+    return when (n) {
+        is TextLayer -> n.copy(fontSize = (n.fontSize * f).coerceIn(1f, 1000f), outlineWidth = n.outlineWidth * f, backgroundRadius = n.backgroundRadius * f)
+        is ShapeLayer -> n.copy(strokeWidth = (n.strokeWidth * f).coerceAtMost(1000f), cornerRadius = n.cornerRadius * f)
+        else -> n
+    }
 }
 
 /** A snapped drag: the move to apply and the guide lines to show (canvas x positions, then y positions). */

@@ -117,6 +117,18 @@ interface Platform {
     fun startVideoExport(project: Project, fileName: String): Unit = fail("Video export is not available on this platform.")
 
     fun videoExportStatus(): ExportStatus = ExportStatus("idle")
+
+    /** ARGB pixels (straight alpha), row-major. */
+    class Pixels(val px: IntArray, val width: Int, val height: Int)
+
+    /** One drawing layer at full opacity (or, with [layerId] null, every visible layer on transparency), longest side at most [maxSize]. */
+    fun pixels(project: DrawingProject, layerId: String?, maxSize: Int): Pixels = fail("Reading pixels is not available on this platform.")
+
+    /** [p] as PNG bytes. */
+    fun png(p: Pixels): ByteArray = fail("Saving pictures is not available on this platform.")
+
+    /** A PNG or JPEG back to pixels. */
+    fun decode(bytes: ByteArray): Pixels = fail("Reading pictures is not available on this platform.")
 }
 
 /** state: idle, running, done or failed. */
