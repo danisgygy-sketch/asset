@@ -246,8 +246,10 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Brush").performClick()
         rule.onNodeWithText("Library").performScrollTo().performClick()
         rule.onNodeWithText("Brush library").assertExists()
-        rule.onAllNodesWithContentDescription("Add to favourites")[1].performClick()
-        assertEquals(setOf("pencil"), app.muse.library.favorites())
+        rule.onNodeWithText("Ink").performScrollTo().performClick()
+        rule.onAllNodesWithContentDescription("Add to favourites")[0].performClick()
+        assertEquals(setOf("pen"), app.muse.library.favorites())
+        rule.onNodeWithText("Favourites").assertExists()
         rule.onNodeWithText("Materials").performClick()
         rule.onNodeWithText("Patterns (fill)").assertExists()
     }

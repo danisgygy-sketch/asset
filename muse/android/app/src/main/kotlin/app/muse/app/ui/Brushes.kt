@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +130,14 @@ internal fun BrushEditorSheet(brush: String, spec: BrushSpec?, size: Float, colo
     if (naming) TextDialog("Save brush preset", "My brush", onDismiss = { naming = false }) { onSave(it); naming = false }
 }
 
+private const val FAVORITES = "Favourites"
+
+private fun BrushPreset.inGroup(g: String, favs: Set<String>) = when (g) {
+    FAVORITES -> id in favs
+    MY_BRUSHES -> !builtin
+    else -> category == g
+}
+
 /** Presets (favourites, import/export) and materials (stamps, textures, patterns); [onUse] picks a preset. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,8 +181,15 @@ internal fun BrushLibrarySheet(onDismiss: () -> Unit, onUse: (BrushPreset) -> Un
                         ctx.run("brushes_export")?.let { r -> exportData = r.str("data"); saver.launch("muse-brushes.musebrush") }
                     }, enabled = presets.any { !it.builtin }) { Icon(MuseIcons.Upload, null); Spacer(Modifier.width(6.dp)); Text("Export saved") }
                 }
+                // favourites, saved ones, then one chip per purpose: ~230 brushes stay one tap away without a long scroll
+                var group by rememberSaveable { mutableStateOf(if (favs.isNotEmpty()) FAVORITES else BRUSH_CATEGORIES.first()) }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(FAVORITES, MY_BRUSHES) + BRUSH_CATEGORIES).forEach { g ->
+                        if (g == group || presets.any { it.inGroup(g, favs) }) FilterChip(group == g, { group = g }, { Text(g) })
+                    }
+                }
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    presets.sortedBy { it.id !in favs }.forEach { p ->
+                    presets.filter { it.inGroup(group, favs) }.forEach { p ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).clickable { onUse(p) }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -869,6 +869,30 @@ internal fun builtinMask(id: String): Bitmap? {
         }, p)
         "builtin:leaf" -> c.drawPath(Path().apply { moveTo(h, 2f); quadTo(n * 1.05f, h, h, n - 2f); quadTo(n * -0.05f, h, h, 2f) }, p)
         "builtin:grain" -> { val r = kotlin.random.Random(7); repeat(140) { val a = r.nextDouble() * 2 * Math.PI; val d = h * kotlin.math.sqrt(r.nextFloat()); p.alpha = 90 + r.nextInt(165); c.drawCircle(h + (d * cos(a)).toFloat(), h + (d * sin(a)).toFloat(), 2f + r.nextFloat() * 3, p) } }
+        // bristles: a row of hairs across the tip; with followStroke + 90° they drag into streaks
+        "builtin:bristle" -> { val r = kotlin.random.Random(3); repeat(22) { val x = 6f + it * (n - 12f) / 21f; p.alpha = 120 + r.nextInt(136); c.drawCircle(x + r.nextFloat() * 2, h + (r.nextFloat() - 0.5f) * n * 0.25f, 2.5f + r.nextFloat() * 3.5f, p) } }
+        "builtin:splatter" -> { val r = kotlin.random.Random(4); repeat(28) { val a = r.nextDouble() * 2 * Math.PI; val d = h * 0.9f * r.nextFloat(); c.drawCircle(h + (d * cos(a)).toFloat(), h + (d * sin(a)).toFloat(), 1.5f + r.nextFloat() * r.nextFloat() * 14f, p) } }
+        "builtin:cloud" -> { val r = kotlin.random.Random(5); p.shader = null; repeat(9) { val a = r.nextDouble() * 2 * Math.PI; val d = h * 0.4f * r.nextFloat(); val rr = h * (0.3f + r.nextFloat() * 0.25f)
+            val cx = h + (d * cos(a)).toFloat(); val cy = h + (d * sin(a)).toFloat()
+            c.drawCircle(cx, cy, rr, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, rr, intArrayOf(0x90FFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP) }) } }
+        "builtin:grass" -> { val r = kotlin.random.Random(6); p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+            repeat(9) { val x = n * (0.15f + r.nextFloat() * 0.7f); p.strokeWidth = 2f + r.nextFloat() * 3; c.drawPath(Path().apply { moveTo(x, n - 2f); quadTo(x + (r.nextFloat() - 0.5f) * 20, n * 0.5f, x + (r.nextFloat() - 0.5f) * 50, 4f + r.nextFloat() * n * 0.35f) }, p) } }
+        "builtin:ring" -> c.drawCircle(h, h, h - 8, p.apply { style = Paint.Style.STROKE; strokeWidth = 10f })
+        "builtin:hatch" -> { p.strokeWidth = 4f; p.strokeCap = Paint.Cap.ROUND; for (i in 0..5) { val x = 14f + i * 20f; c.drawLine(x, 10f, x + 8f, n - 10f, p) } }
+        "builtin:flower" -> { repeat(5) { val a = it * 2 * Math.PI / 5 - Math.PI / 2; c.drawCircle(h + (h * 0.48f * cos(a)).toFloat(), h + (h * 0.48f * sin(a)).toFloat(), h * 0.38f, p) }
+            c.drawCircle(h, h, h * 0.22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }) }
+        // chalk and blot: rough-edged discs; blot is watery (lighter in the middle)
+        "builtin:chalk" -> { val r = kotlin.random.Random(8); pixels { x, y -> val d = hypot(x - h, y - h) / h; if (d > 0.95f) 0 else if (r.nextFloat() < d * d * 0.9f) 0 else 150 + r.nextInt(106) } }
+        "builtin:blot" -> { val r = kotlin.random.Random(9); val edge = FloatArray(32) { 0.75f + r.nextFloat() * 0.2f }
+            pixels { x, y -> val d = hypot(x - h, y - h) / h; val e = edge[(((kotlin.math.atan2(y - h, x - h) + Math.PI) / (2 * Math.PI) * 32).toInt()) % 32]; if (d > e) 0 else (120 + 135 * (d / e) * (d / e)).toInt() } }
+        "builtin:snow" -> { p.strokeWidth = 7f; p.strokeCap = Paint.Cap.ROUND; repeat(6) { val a = it * Math.PI / 3; val ex = h + (h * 0.9f * cos(a)).toFloat(); val ey = h + (h * 0.9f * sin(a)).toFloat(); c.drawLine(h, h, ex, ey, p)
+            val mx = h + (h * 0.55f * cos(a)).toFloat(); val my = h + (h * 0.55f * sin(a)).toFloat()
+            for (s in listOf(-0.6, 0.6)) c.drawLine(mx, my, mx + (h * 0.25f * cos(a + s)).toFloat(), my + (h * 0.25f * sin(a + s)).toFloat(), p) } }
+        "builtin:rough" -> { val r = kotlin.random.Random(10); val raw = IntArray(n * n) { r.nextInt(256) }
+            // coarse tooth: 3×3 mean, hard contrast, so dry media skip across it
+            pixels { x, y -> var sum = 0; for (dy in -1..1) for (dx in -1..1) sum += raw[((y + dy + n) % n) * n + (x + dx + n) % n]; 128 + (sum / 9 - 128) * 3 } }
+        "builtin:linen" -> pixels { x, y -> 160 + (40 * sin(x * Math.PI / 3)).toInt() * (if ((x / 3 + y / 3) % 2 == 0) 1 else -1) + (30 * sin(y * Math.PI / 5)).toInt() }
+        "builtin:tone" -> pixels { x, y -> val (dx, dy) = (x % 8 - 3.5f) to (y % 8 - 3.5f); ((2.6f - hypot(dx, dy)) * 255).toInt() }
         "builtin:noise" -> { val r = kotlin.random.Random(1); pixels { _, _ -> 90 + r.nextInt(166) } }
         "builtin:paper" -> {
             val r = kotlin.random.Random(2)

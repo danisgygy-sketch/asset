@@ -588,4 +588,15 @@ class RendererTest {
         cache.render(p(red), "l")
         assertEquals(smudged.rgb(65, 50), cache.render(p(red, drag), "l").getPixel(65, 50) and 0xFFFFFF)
     }
+
+    @Test fun everyBuiltInBrushAndMaterialDraws() {
+        BUILTIN_MATERIALS.forEach { m -> assertNotNull(m.id, builtinMask(m.id)) }
+        val line = (0..20).flatMap { i -> listOf(20f + i * 18f, 60f + 25f * kotlin.math.sin(i / 3f), 0.8f) }
+        BUILTIN_PRESETS.filter { it.brush !in PIXEL_BRUSHES }.forEach { p ->
+            val b = r.bitmap(DrawingProject("d", "D", 400, 120, "#FFFFFFFF", layers = listOf(DrawingLayer("l", "L",
+                strokes = listOf(Stroke("s", line, "#FF000000", p.size.coerceIn(4f, 40f), p.opacity, brush = p.brush, spec = p.spec))))), 400)
+            val inked = (0 until 400 step 2).sumOf { x -> (0 until 120 step 2).count { y -> Color.red(b.getPixel(x, y)) < 245 } }
+            assertTrue("${p.id} paints nothing", inked > 20)
+        }
+    }
 }

@@ -73,6 +73,7 @@ import app.muse.core.DASHES
 import app.muse.core.NODE
 import app.muse.core.sampleNodes
 import app.muse.core.PIXEL_BRUSHES
+import app.muse.core.BRUSH_CATEGORIES
 import app.muse.core.StylusConfig
 import app.muse.core.Tone
 import app.muse.core.Levels
@@ -280,7 +281,9 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             AssistChip({ showBrushLibrary = true }, { Text("Library") }, leadingIcon = { Icon(MuseIcons.Swatches, null, Modifier.size(18.dp)) })
                             AssistChip({ showBrushEditor = true }, { Text("Edit brush") }, leadingIcon = { Icon(MuseIcons.Sliders, null, Modifier.size(18.dp)) })
-                            val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().sortedBy { it.id !in l.favorites() } } }
+                            // a quick row: favourites and saved brushes, else the first brush of each purpose; the rest live in Library
+                            val lib = remember(libraryVersion) { app.muse.library.let { l -> l.presets().filter { it.id in l.favorites() || !it.builtin }
+                                .ifEmpty { BRUSH_CATEGORIES.mapNotNull { c -> l.presets().firstOrNull { it.category == c } } } } }
                             lib.forEach { p -> FilterChip(presetName == p.name && brush == p.brush && spec == p.spec, { usePreset(p) }, label = { Text(p.name) }) }
                             DASHES.forEach { d -> FilterChip(dash == d, { dash = d }, { Text(label(d)) }) }
                             // steadies shaky lines by averaging neighbouring points

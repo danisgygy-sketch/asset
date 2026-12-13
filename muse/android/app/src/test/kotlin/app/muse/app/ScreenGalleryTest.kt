@@ -284,6 +284,10 @@ class ScreenGalleryTest {
         app.palettes.setActive("skin")
         show { PaletteSheet("#FFC68642", {}, {}) }
         shot("54-palette-sheet")
+        app.palettes.setActive("builtin:skin-hair-skin-light")
+        show { PaletteSheet("#FFF5C7A9", {}, {}) }
+        shot("54b-palette-collections")
+        app.palettes.setActive("skin")
         app.exporter.now = { 1_760_000_000_000L }
         app.exporter.record("Poster.png", "Pictures/Muse/Poster.png", "file:///x/Poster.png", "png")
         app.exporter.record("Poster.jpg", "Pictures/Muse/Poster.jpg", "file:///x/Poster.jpg", "jpeg")

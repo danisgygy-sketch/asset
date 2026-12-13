@@ -213,13 +213,26 @@ fun PaletteSheet(current: String?, onPick: (String) -> Unit, onDismiss: () -> Un
                 Text("Recent", style = MaterialTheme.typography.labelLarge)
                 Swatches(history, current) { onPick(it) }
             }
+            // collections first (Mine, then the built-in groups), then the palettes of the chosen one
+            var group by remember { mutableStateOf(PALETTE_GROUPS.firstOrNull { (_, ps) -> ps.any { it.id == active?.id } }?.first ?: MINE) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(active == null, { lib.setActive(null); changed() }, { Text("Basic") })
-                palettes.forEach { p -> FilterChip(active?.id == p.id, { lib.setActive(p.id); changed() }, { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }) }
-                AssistChip({ naming = true }, { Text("New palette") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
+                (listOf(MINE) + PALETTE_GROUPS.map { it.first }).forEach { g -> FilterChip(group == g, { group = g }, { Text(g) }) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (group == MINE) FilterChip(active == null, { lib.setActive(null); changed() }, { Text("Basic") })
+                (if (group == MINE) palettes else PALETTE_GROUPS.first { it.first == group }.second).forEach { p ->
+                    FilterChip(active?.id == p.id, { lib.setActive(p.id); changed() }, { Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                }
+                if (group == MINE) AssistChip({ naming = true }, { Text("New palette") }, leadingIcon = { Icon(MuseIcons.Add, null, Modifier.size(18.dp)) })
             }
             if (active == null) Text("Basic colours. Make a palette to keep your own swatches.", style = MaterialTheme.typography.bodySmall)
-            else {
+            else if (active.builtin) {
+                Swatches(active.colors, current) { onPick(it) }
+                AssistChip({
+                    val p = active.copy(id = UUID.randomUUID().toString(), name = active.name.take(40))
+                    lib.save(p); lib.setActive(p.id); group = MINE; changed()
+                }, { Text("Copy to Mine") }, leadingIcon = { Icon(MuseIcons.ContentCopy, null, Modifier.size(18.dp)) })
+            } else {
                 Swatches(active.colors, current) { c ->
                     if (removing) { lib.save(active.copy(colors = active.colors - c)); changed() } else onPick(c)
                 }
@@ -240,6 +253,8 @@ fun PaletteSheet(current: String?, onPick: (String) -> Unit, onDismiss: () -> Un
         lib.save(p); lib.setActive(p.id); changed(); naming = false
     }
 }
+
+private const val MINE = "Mine"
 
 @Composable
 private fun Swatches(colors: List<String>, selected: String?, onPick: (String) -> Unit) {

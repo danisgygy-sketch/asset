@@ -198,7 +198,7 @@ private fun Muse.Ctx.spec(a: Args, base: BrushSpec?): BrushSpec? {
 
 private fun presetJson(p: BrushPreset, fav: Set<String>) = buildJsonObject {
     put("id", p.id); put("name", p.name); put("brush", p.brush); put("size", p.size); put("opacity", p.opacity)
-    put("builtin", p.builtin); put("favorite", p.id in fav)
+    put("builtin", p.builtin); put("favorite", p.id in fav); put("category", p.category.ifEmpty { MY_BRUSHES })
     p.spec?.let { put("spec", museJson.encodeToJsonElement(BrushSpec.serializer(), it)) }
 }
 
@@ -1410,10 +1410,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     // ------------------------------------------------ Brush & material library
 
-    Tool("brushes_list", "List brush presets (built-in and saved), favourites first. Paint with one by passing its id as 'preset' to drawing_draw_stroke.", true,
-        objectSchema("favoritesOnly" to sBool("Only favourites."))) { a ->
+    Tool("brushes_list", "List brush presets (built-in and saved), favourites first. Paint with one by passing its id as 'preset' to drawing_draw_stroke. There are about 230 built-in brushes: pass a category to keep the list short.", true,
+        objectSchema("favoritesOnly" to sBool("Only favourites."), "category" to sEnum("Only this category ($MY_BRUSHES = saved ones).", *(BRUSH_CATEGORIES + MY_BRUSHES).toTypedArray()))) { a ->
         val fav = muse.library.favorites()
-        val ps = muse.library.presets().filter { a.opt("favoritesOnly") { bool(it) } != true || it.id in fav }.sortedBy { it.id !in fav }
+        val cat = a.opt("category") { choice(it, BRUSH_CATEGORIES + MY_BRUSHES) }
+        val ps = muse.library.presets().filter { (a.opt("favoritesOnly") { bool(it) } != true || it.id in fav) && (cat == null || it.category.ifEmpty { MY_BRUSHES } == cat) }.sortedBy { it.id !in fav }
         buildJsonArray { ps.forEach { add(presetJson(it, fav)) } }
     },
     Tool("brushes_save_preset", "Save a custom brush preset (or overwrite a saved one by id). Built-in presets cannot be changed; start from one with 'from'.", false,

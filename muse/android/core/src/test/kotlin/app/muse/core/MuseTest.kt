@@ -670,6 +670,10 @@ class MuseTest {
         assertTrue(m3.library.presets().any { it.name == "My ink" }); assertTrue(saved in m3.library.favorites())
         m.ok("materials_remove", "id" to "stampimg")
         assertContains(m.err("materials_remove", "id" to "builtin:star"), "Built-in")
+        // ~230 built-ins: agents can ask for one purpose at a time; saved ones are "Mine"
+        val ink = m.ok("brushes_list", "category" to "Ink").jsonArray
+        assertTrue(ink.size >= 8 && ink.all { it.jsonObject["category"]!!.jsonPrimitive.content == "Ink" })
+        assertTrue(m.ok("brushes_list", "category" to "Mine").jsonArray.any { it.jsonObject["name"]!!.jsonPrimitive.content == "My ink" })
     }
 
     @Test fun `speed - constant, curves, source mapping and split ramps`() {

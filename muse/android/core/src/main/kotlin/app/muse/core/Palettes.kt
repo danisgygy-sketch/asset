@@ -5,7 +5,9 @@ import java.io.File
 
 /** A named set of colours (#AARRGGBB). */
 @Serializable
-data class Palette(val id: String, val name: String, val colors: List<String> = emptyList())
+data class Palette(val id: String, val name: String, val colors: List<String> = emptyList()) {
+    val builtin get() = id.startsWith("builtin:")
+}
 
 const val MAX_SWATCHES = 256
 const val HISTORY_SIZE = 24
@@ -19,9 +21,10 @@ class PaletteLibrary(private val file: File?) {
         try { museJson.decodeFromString(State.serializer(), f.readText()) } catch (e: Exception) { State() }
     } ?: State()
 
+    /** The user's own palettes; the built-in ones are in [PALETTE_GROUPS]. */
     @Synchronized fun palettes() = state.palettes
     @Synchronized fun history() = state.history
-    @Synchronized fun active() = state.palettes.firstOrNull { it.id == state.active }
+    @Synchronized fun active() = state.palettes.firstOrNull { it.id == state.active } ?: BUILTIN_PALETTES.firstOrNull { it.id == state.active }
     @Synchronized fun setActive(id: String?) = save(state.copy(active = id))
 
     /** Puts [color] first in the history. */
@@ -30,7 +33,7 @@ class PaletteLibrary(private val file: File?) {
         if (state.history.firstOrNull() != c) save(state.copy(history = (listOf(c) + state.history.filter { it != c }).take(HISTORY_SIZE)))
     }
 
-    @Synchronized fun save(p: Palette) = save(state.copy(palettes = state.palettes.filter { it.id != p.id } + p.copy(colors = p.colors.take(MAX_SWATCHES))))
+    @Synchronized fun save(p: Palette) = if (p.builtin) Unit else save(state.copy(palettes = state.palettes.filter { it.id != p.id } + p.copy(colors = p.colors.take(MAX_SWATCHES))))
     @Synchronized fun delete(id: String) = save(state.copy(palettes = state.palettes.filter { it.id != id }, active = state.active.takeIf { it != id }))
 
     private fun save(s: State) {

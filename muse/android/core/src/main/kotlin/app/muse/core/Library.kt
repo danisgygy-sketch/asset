@@ -16,6 +16,8 @@ data class BrushPreset(
     val opacity: Float = 1f,
     val spec: BrushSpec? = null,
     val builtin: Boolean = false,
+    /** What the brush is for, one of [BRUSH_CATEGORIES]; empty for saved presets ([MY_BRUSHES]). */
+    val category: String = "",
 )
 
 /** A stamp (brush tip), texture (grain in the paint) or pattern (bucket fill): built in ("builtin:…") or an image asset. */
@@ -29,27 +31,18 @@ val BUILTIN_TIPS = listOf("round", "soft", "square")
 val BUILTIN_MATERIALS = listOf(
     Material("builtin:star", "Star", "stamp", true), Material("builtin:heart", "Heart", "stamp", true),
     Material("builtin:sparkle", "Sparkle", "stamp", true), Material("builtin:leaf", "Leaf", "stamp", true),
-    Material("builtin:grain", "Grain", "stamp", true),
+    Material("builtin:grain", "Grain", "stamp", true), Material("builtin:bristle", "Bristles", "stamp", true),
+    Material("builtin:splatter", "Splatter", "stamp", true), Material("builtin:cloud", "Cloud", "stamp", true),
+    Material("builtin:grass", "Grass", "stamp", true), Material("builtin:ring", "Ring", "stamp", true),
+    Material("builtin:hatch", "Hatch", "stamp", true), Material("builtin:flower", "Flower", "stamp", true),
+    Material("builtin:chalk", "Chalk", "stamp", true), Material("builtin:blot", "Blot", "stamp", true),
+    Material("builtin:snow", "Snowflake", "stamp", true),
     Material("builtin:noise", "Noise", "texture", true), Material("builtin:paper", "Paper", "texture", true),
-    Material("builtin:canvas", "Canvas", "texture", true),
+    Material("builtin:canvas", "Canvas", "texture", true), Material("builtin:rough", "Rough", "texture", true),
+    Material("builtin:linen", "Linen", "texture", true),
     Material("builtin:dots", "Dots", "pattern", true), Material("builtin:stripes", "Stripes", "pattern", true),
     Material("builtin:checker", "Checker", "pattern", true), Material("builtin:grid", "Grid", "pattern", true),
-)
-
-val BUILTIN_PRESETS = listOf(
-    BrushPreset("pen", "Pen", "round", 6f, builtin = true),
-    BrushPreset("pencil", "Pencil", "pencil", 4f, builtin = true),
-    BrushPreset("marker", "Marker", "marker", 18f, builtin = true),
-    BrushPreset("airbrush", "Airbrush", "airbrush", 40f, 0.6f, builtin = true),
-    BrushPreset("smudge", "Smudge", "smudge", 30f, 0.8f, builtin = true),
-    BrushPreset("mixer", "Mixer (wet blend)", "mixer", 30f, 0.5f, builtin = true),
-    BrushPreset("ink", "Ink (tapered)", size = 10f, spec = BrushSpec(spacing = 0.05f, taperStart = 0.2f, taperEnd = 0.3f), builtin = true),
-    BrushPreset("soft", "Soft round", size = 36f, spec = BrushSpec("soft", spacing = 0.08f, flow = 0.35f, pressureOpacity = 0.6f), builtin = true),
-    BrushPreset("chisel", "Calligraphy", size = 22f, spec = BrushSpec("square", 0.04f, angle = 40f, roundness = 0.2f, taperEnd = 0.15f), builtin = true),
-    BrushPreset("dotted", "Dotted", size = 10f, spec = BrushSpec(spacing = 1.6f, pressureSize = 0f), builtin = true),
-    BrushPreset("sparkle", "Sparkle stamps", size = 28f, spec = BrushSpec("builtin:sparkle", 1.2f, scatter = 0.8f, sizeJitter = 0.5f, angleJitter = 180f, pressureSize = 0f), builtin = true),
-    BrushPreset("charcoal", "Charcoal", size = 20f, spec = BrushSpec("builtin:grain", 0.12f, angleJitter = 180f, texture = "builtin:paper", textureScale = 1.5f, flow = 0.8f), builtin = true),
-    BrushPreset("watercolor", "Watercolor", size = 48f, opacity = 0.6f, spec = BrushSpec("soft", 0.06f, flow = 0.25f, sizeJitter = 0.15f, texture = "builtin:paper", textureScale = 2f, taperEnd = 0.2f), builtin = true),
+    Material("builtin:tone", "Fine tone", "pattern", true),
 )
 
 /**
@@ -109,7 +102,7 @@ internal fun Muse.exportPresets(presets: List<BrushPreset>): String {
     val used = presets.flatMap { listOfNotNull(it.spec?.tip, it.spec?.texture) }.distinct().mapNotNull { library.material(it) }.filter { !it.builtin }
     return buildJsonObject {
         put("format", BRUSH_FILE); put("version", 1)
-        put("presets", museJson.encodeToJsonElement(ListSerializer(BrushPreset.serializer()), presets.map { it.copy(builtin = false) }))
+        put("presets", museJson.encodeToJsonElement(ListSerializer(BrushPreset.serializer()), presets.map { it.copy(builtin = false, category = "") }))
         putJsonArray("materials") {
             used.forEach { m ->
                 val a = assets.get(m.id) ?: return@forEach
@@ -143,8 +136,8 @@ internal fun Muse.importPresets(text: String): List<String> {
     mats.forEach { (old, m, _) -> ids[old] = m.id }
     val fixed = presets.map { p ->
         val spec = p.spec?.let { s -> s.copy(tip = ids[s.tip] ?: s.tip, texture = s.texture?.let { ids[it] ?: it }) }
-        if (p.brush !in BRUSHES) fail("The brush file has an unknown brush '${p.brush.take(20)}'.")
-        p.copy(id = newId(), name = p.name.take(60).ifBlank { "Brush" }, size = p.size.coerceIn(0.5f, 1000f), opacity = p.opacity.coerceIn(0f, 1f), spec = spec?.clamped(), builtin = false)
+        if (p.brush !in BRUSHES + PIXEL_BRUSHES) fail("The brush file has an unknown brush '${p.brush.take(20)}'.")
+        p.copy(id = newId(), name = p.name.take(60).ifBlank { "Brush" }, size = p.size.coerceIn(0.5f, 1000f), opacity = p.opacity.coerceIn(0f, 1f), spec = spec?.clamped(), builtin = false, category = "")
     }
     // check before changing anything: every material a preset names must be built in or in the file
     fixed.forEach { p -> p.spec?.let { s -> listOfNotNull(s.tip.takeIf { it !in BUILTIN_TIPS }, s.texture).forEach { id ->
