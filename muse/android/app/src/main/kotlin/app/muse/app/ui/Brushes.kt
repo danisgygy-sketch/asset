@@ -46,6 +46,13 @@ internal fun BrushPreview(brush: String, spec: BrushSpec?, size: Float, color: S
         val pts = (0..60).flatMap { i -> val t = i / 60f; listOf(30 + t * 540, 60 + 30 * sin(t * 2 * Math.PI).toFloat(), sin(t * Math.PI).toFloat().coerceAtLeast(0.15f)) }
         android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
             val c = android.graphics.Canvas(b)
+            if (brush in PIXEL_BRUSHES) {
+                // smudge and mixer move paint already there: show them pulling through two bands of colour
+                val px = IntArray(w * h) { i -> if ((i % w) / 100 % 2 == 0) 0xFFE53935.toInt() else 0xFF1E88E5.toInt() }
+                smudge(px, w, h, pts, size.coerceIn(2f, 48f) / 2, 0.8f, if (brush == "mixer") colorToArgb(color) else null)
+                b.setPixels(px, 0, w, 0, 0, w, h)
+                return@also
+            }
             val s = Stroke("preview", pts, color, size.coerceIn(2f, 48f), brush = brush, spec = spec)
             c.saveLayer(null, null); app.renderer.drawStroke(c, s); c.restore()
         }.asImageBitmap()

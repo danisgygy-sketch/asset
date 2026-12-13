@@ -91,6 +91,8 @@ data class DrawingLayer(
     val vector: Boolean = false,
     /** A non-destructive mask: hides parts of the layer without touching its strokes. */
     val mask: LayerMask? = null,
+    /** Tone curves, levels and a gradient map on the layer's pixels; null = none. */
+    val tone: Tone? = null,
 )
 
 /**
@@ -398,6 +400,8 @@ data class VideoProject(
     override val guides: LayoutGuides? = null,
     /** Named points in time, sorted by [Marker.atMs]. */
     val markers: List<Marker> = emptyList(),
+    /** Audio lanes by number; a lane missing here plays with [AudioTrack] defaults. */
+    val audioTracks: List<AudioTrack> = emptyList(),
 ) : LayeredProject {
     /** Also drops the timing and keyframes of overlays that no longer exist. */
     override fun withLayers(layers: List<DesignLayer>) = layers.map { it.id }.toSet().let { ids ->
@@ -494,6 +498,8 @@ data class VideoClip(
 data class AudioClip(
     val id: String, val assetId: String, val startMs: Long, val trimStartMs: Long, val trimEndMs: Long, override val volume: Float = 1f,
     override val fadeInMs: Long = 0, override val fadeOutMs: Long = 0, override val volumeKeys: List<VolumeKey> = emptyList(),
+    /** Which [VideoProject.audioTracks] lane it plays on. */
+    val track: Int = 0,
 ) : Loudness {
     override val lengthMs get() = trimEndMs - trimStartMs
 }
@@ -507,6 +513,13 @@ interface Loudness {
     val lengthMs: Long
     val shaped get() = fadeInMs > 0 || fadeOutMs > 0 || volumeKeys.isNotEmpty()
 }
+
+/**
+ * An audio lane's own controls. [voice] lanes (narration) make every lane with [duck] > 0 quieter by that much while they play.
+ * [solo] on any lane silences the lanes without it.
+ */
+@Serializable
+data class AudioTrack(val name: String = "", val volume: Float = 1f, val muted: Boolean = false, val solo: Boolean = false, val voice: Boolean = false, val duck: Float = 0f)
 
 @Serializable
 data class VolumeKey(val atMs: Long, val volume: Float)

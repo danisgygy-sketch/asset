@@ -205,3 +205,21 @@ All new fields have defaults, so older files load unchanged (no format bump).
   own strokes are never changed. Tools paint the mask with `target: "mask"`. Transforms move the mask with the layer.
   "Apply" bakes it into a picture layer, and merging a layer down bakes it too.
 - `drawing_transform_layers` moves, scales, turns or mirrors several layers as one, around the box of all their content.
+
+## Audio lanes, tone, smudge, export queue, pen and palettes (Batch 7)
+
+- `AudioClip.track` (default 0) puts a clip on an audio lane. `VideoProject.audioTracks[i]` holds lane *i*'s
+  `AudioTrack(name, volume, muted, solo, voice, duck)`; a lane missing from the list uses the defaults. Gain per sample
+  = the clip's own shape (volume / volume keys / fades) × `trackGain(lane, timelineMs)`: lane volume, mute, solo (any
+  solo lane silences the others), and ducking — a lane with `duck` > 0 drops by that fraction while a clip on an
+  unmuted `voice` lane plays, ramping over `DUCK_RAMP_MS` (300 ms) on each side. Tools: `track` on
+  `studio_add_audio_track` / `studio_trim_clip`, and `studio_set_audio_track`.
+- `DrawingLayer.tone: Tone?` — levels (`inBlack`, `inWhite`, `gamma`, `outBlack`, `outWhite`), curves (`curve` on all
+  channels, `red`, `green`, `blue`; x, y pairs in 0..1 joined by a monotone spline), and a gradient map (`gradient`
+  colours dark → light, `gradientAmount`). Applied to the layer's pixels in that order. Tool: `drawing_set_layer_tone`.
+  Merging down and applying a mask bake filters and tone in, so the merged layer no longer carries them.
+- Stroke brushes `smudge` and `mixer` move paint already on the layer (opacity = strength, size = width); mixer also
+  blends in the stroke colour. They work on paint layers only (not vector layers, masks, or with erase / custom tips).
+- App-level files (not in projects or bundles): `exports.json` (the export queue and the last 50 finished exports;
+  queued or running jobs read back as `interrupted`), `palettes.json` (palettes, active palette, colour history), and the
+  `stylus` setting (`StylusConfig`: pressure curve, minimum pressure, tilt, palm rejection, finger offset in dp).

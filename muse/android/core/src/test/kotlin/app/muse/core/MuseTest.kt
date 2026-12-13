@@ -1409,4 +1409,119 @@ class MuseTest {
         m.ok("drawing_update_layer", "projectId" to pid, "layerId" to l2, "locked" to true)
         assertContains(m.err("drawing_transform_layers", "projectId" to pid, "layerIds" to buildJsonArray { add(l); add(l2) }, "dx" to 5), "locked")
     }
+
+    @Test fun `audio lanes - volume, mute, solo and ducking under a voice lane`() {
+        val m = muse()
+        val clip = m.assets.add("va", "beach.mp4", byteArrayOf(0), "video/mp4", 1920, 1080, null, 0, durationMs = 8000)
+        val song = m.assets.add("s", "song.mp3", byteArrayOf(0), "audio/mpeg", 0, 0, null, 0, durationMs = 8000)
+        val vid = m.ok("studio_create_video_project", "name" to "Reel", "preset" to "9:16").s("projectId")
+        fun v() = m.project(vid) as VideoProject
+        m.ok("studio_add_video_clip", "projectId" to vid, "assetId" to clip.id)
+        m.ok("studio_add_audio_track", "projectId" to vid, "assetId" to song.id)
+        val voice = m.ok("studio_add_audio_track", "projectId" to vid, "assetId" to song.id, "startMs" to 2000, "trimEndMs" to 1000, "track" to 1).s("clipId")
+        assertEquals(1, v().audio.first { it.id == voice }.track)
+        assertEquals(1f, v().trackGain(0, 2500)) // nothing set yet
+        m.ok("studio_set_audio_track", "projectId" to vid, "track" to 1, "voice" to true, "name" to "Voice")
+        m.ok("studio_set_audio_track", "projectId" to vid, "track" to 0, "duck" to 0.75, "volume" to 0.8)
+        assertEquals(2, v().audioTracks.size)
+        assertEquals(0.2f, v().trackGain(0, 2500), 0.001f) // under the voice: 0.8 × (1 − 0.75)
+        assertEquals(0.8f, v().trackGain(0, 500), 0.001f) // far from it
+        assertEquals(0.5f, v().trackGain(0, 2000 - DUCK_RAMP_MS / 2), 0.001f) // halfway down the ramp
+        assertEquals(1f, v().trackGain(1, 2500)) // the voice itself is not ducked
+        assertFalse(v().trackSteady(0)); assertTrue(v().trackSteady(1))
+        m.ok("studio_set_audio_track", "projectId" to vid, "track" to 1, "solo" to true)
+        assertEquals(0f, v().trackGain(0, 500))
+        m.ok("studio_set_audio_track", "projectId" to vid, "track" to 1, "solo" to false, "muted" to true)
+        assertEquals(0f, v().trackGain(1, 2500)); assertEquals(0.8f, v().trackGain(0, 2500), 0.001f) // a muted voice ducks nothing
+        m.ok("studio_trim_clip", "projectId" to vid, "clipId" to voice, "track" to 3)
+        assertEquals(3, v().audio.first { it.id == voice }.track)
+        assertContains(m.err("studio_trim_clip", "projectId" to vid, "clipId" to v().clips[0].id, "track" to 1), "audio")
+        assertContains(m.err("studio_set_audio_track", "projectId" to vid, "track" to 9), "track")
+    }
+
+    @Test fun `export queue runs in order, retries, and recovers after a restart`() {
+        val f = File(dir, "exports.json")
+        val q = ExportQueue(f, keep = 2)
+        q.add(ExportJob("a", "p", "A", "a.mp4", "mp4")); q.add(ExportJob("b", "p", "B", "b.mp4", "mp4"))
+        assertEquals("a", q.next()!!.id)
+        q.update("a") { it.copy(state = "running") }
+        assertNull(q.next()) // one at a time
+        q.update("a") { it.copy(state = "failed", error = "boom") }
+        assertEquals("b", q.next()!!.id)
+        q.retry("a"); assertEquals("queued", q.get("a")!!.state); assertNull(q.get("a")!!.error)
+        q.update("b") { it.copy(state = "running") }
+        // the app dies: what was queued or running comes back interrupted, ready to retry
+        val again = ExportQueue(f, keep = 2)
+        assertEquals(listOf("interrupted", "interrupted"), again.jobs.map { it.state })
+        assertTrue(again.get("a")!!.canRetry)
+        listOf("c", "d").forEach { again.add(ExportJob(it, null, it, "$it.png", "png", state = "done")) }
+        assertEquals(listOf("c", "d"), again.jobs.map { it.id }) // only the newest finished ones are kept
+        again.remove("c"); assertEquals(listOf("d"), again.jobs.map { it.id })
+        assertFalse(again.get("d")!!.canRetry) // an image export has no project to redo
+    }
+
+    @Test fun `palettes - history, swatches, gpl round trip`() {
+        val f = File(dir, "palettes.json")
+        val lib = PaletteLibrary(f)
+        listOf("#ff112233", "#FF445566", "#FF112233").forEach(lib::used)
+        assertEquals(listOf("#FF112233", "#FF445566"), lib.history())
+        lib.save(Palette("p1", "Skin", listOf("#FFFFCCAA", "#80102030")))
+        lib.setActive("p1")
+        val back = PaletteLibrary(f)
+        assertEquals("Skin", back.active()!!.name)
+        val gpl = back.palettes()[0].toGpl()
+        assertTrue(gpl.startsWith("GIMP Palette"))
+        val read = parsePalette(gpl, "p2", "x")
+        assertEquals("Skin", read.name); assertEquals("#FFFFCCAA", read.colors[0]); assertEquals("#FF102030", read.colors[1]) // .gpl has no alpha
+        assertEquals(listOf("#FFABCDEF", "#80123456"), parsePalette("abcdef\n#80123456\nnot a colour", "p3", "Hex").colors)
+        assertFailsWith<CommandException> { parsePalette("hello", "p4", "x") }
+        back.delete("p1"); assertNull(back.active())
+    }
+
+    @Test fun `tone curves, levels, gradient map, smudge and mixer`() {
+        assertEquals((0..255).toList(), curveTable(listOf(0f, 0f, 1f, 1f)).toList())
+        val s = curveTable(listOf(0f, 0f, 0.25f, 0.5f, 1f, 1f)) // brighter mid-tones, never overshooting
+        assertTrue(s[64] in 125..130); assertTrue(s.toList().zipWithNext().all { (a, b) -> b >= a })
+        assertEquals(255, Levels(inWhite = 0.5f).table()[128]); assertEquals(0, Levels(inBlack = 0.5f).table()[100])
+        val px = intArrayOf(0xFF808080.toInt(), 0x00FFFFFF)
+        Tone(gradient = listOf("#FF000000", "#FFFF0000")).apply(px)
+        assertEquals(0xFF800000.toInt(), px[0]); assertEquals(0x00FFFFFF, px[1]) // red by brightness; transparent untouched
+        val inv = intArrayOf(0xFF204060.toInt()); Tone(curve = listOf(0f, 1f, 1f, 0f)).apply(inv)
+        assertEquals(0xFFDFBF9F.toInt(), inv[0])
+
+        // smudge drags the red half into the white half; mixer leaves its colour on a blank canvas
+        val w = 40
+        val canvas = IntArray(w * 10) { if (it % w < 20) 0xFFFF0000.toInt() else -1 }
+        smudge(canvas, w, 10, listOf(15f, 5f, 1f, 30f, 5f, 1f), 4f, 0.9f)
+        val c = canvas[5 * w + 25]
+        assertTrue((c shr 8 and 255) < 200, "green dropped: ${Integer.toHexString(c)}")
+        val blank = IntArray(w * 10)
+        smudge(blank, w, 10, listOf(5f, 5f, 1f, 35f, 5f, 1f), 3f, 0.8f, 0xFF0000FF.toInt())
+        assertTrue((blank[5 * w + 20] ushr 24) > 0 && (blank[5 * w + 20] and 255) > 200)
+
+        val m = muse()
+        val d = m.ok("drawing_create_document", "name" to "D", "width" to 100, "height" to 100)
+        val pid = d.s("projectId"); val l = d.s("layerId")
+        fun layer() = (m.project(pid) as DrawingProject).layers.first { it.id == l }
+        m.ok("drawing_draw_stroke", "projectId" to pid, "layerId" to l, "points" to pts(10f, 10f, 50f, 10f), "brush" to "smudge", "opacity" to 0.7)
+        assertEquals("smudge", layer().strokes[0].brush)
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to l, "points" to pts(1f, 1f), "brush" to "mixer", "erase" to true), "erase")
+        m.ok("drawing_set_layer_tone", "projectId" to pid, "layerId" to l, "curve" to pts(0f, 0f, 0.5f, 0.7f, 1f, 1f), "gamma" to 1.5, "gradientMap" to buildJsonArray { add("#000000"); add("#FFFFFF") })
+        assertEquals(Levels(gamma = 1.5f), layer().tone!!.levels); assertEquals(6, layer().tone!!.curve.size); assertEquals(2, layer().tone!!.gradient.size)
+        assertContains(m.err("drawing_set_layer_tone", "projectId" to pid, "layerId" to l, "inBlack" to 0.8, "inWhite" to 0.5), "white point")
+        assertContains(m.err("drawing_set_layer_tone", "projectId" to pid, "layerId" to l, "red" to pts(0f, 0f)), "points")
+        m.ok("drawing_set_layer_tone", "projectId" to pid, "layerId" to l, "reset" to true)
+        assertNull(layer().tone)
+    }
+
+    @Test fun `stylus pressure curve, minimum and tilt`() {
+        assertEquals(0.5f, StylusConfig().pressure(0.5f), 0.01f)
+        assertTrue(StylusConfig(curve = StylusConfig.SOFT).pressure(0.5f) > 0.7f)
+        assertTrue(StylusConfig(curve = StylusConfig.FIRM).pressure(0.5f) < 0.3f)
+        assertEquals(0.3f, StylusConfig(minPressure = 0.3f).pressure(0f), 0.001f)
+        assertEquals(0.75f, StylusConfig(tilt = 1f).pressure(0.5f, (Math.PI / 4).toFloat()), 0.01f) // half tilted: 1.5×
+        assertEquals(1f, StylusConfig(tilt = 1f).pressure(0.9f, 1.5f), 0.001f)
+        val json = museJson.encodeToString(StylusConfig.serializer(), StylusConfig(curve = StylusConfig.SOFT, palmRejection = true))
+        assertEquals(StylusConfig(curve = StylusConfig.SOFT, palmRejection = true), museJson.decodeFromString(StylusConfig.serializer(), json))
+    }
 }

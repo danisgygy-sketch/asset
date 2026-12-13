@@ -72,6 +72,10 @@ import app.muse.core.snap
 import app.muse.core.DASHES
 import app.muse.core.NODE
 import app.muse.core.sampleNodes
+import app.muse.core.PIXEL_BRUSHES
+import app.muse.core.StylusConfig
+import app.muse.core.Tone
+import app.muse.core.Levels
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.hypot
@@ -149,6 +153,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
     var view by remember(id) { mutableStateOf(View()) }
     var panel by remember { mutableStateOf<String?>(null) } // "brush" while its options are open
     var showLayers by remember { mutableStateOf(false) }
+    var showExports by remember { mutableStateOf(false) }
+    var showStylus by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var dash by remember { mutableStateOf("solid") }
     var fillRef by remember { mutableStateOf<String?>(null) } // which lines a bucket fill reads: null = this layer, "all", or a layer id
@@ -224,8 +230,10 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Export time-lapse video") }, onClick = {
                                 menu = false
-                                ctx.run("projects_export", "projectId" to id, "format" to "mp4")?.let { ctx.toast("Making the time-lapse… it goes to Movies/Muse") }
+                                ctx.run("projects_export", "projectId" to id, "format" to "mp4")?.let { ctx.toast("Time-lapse queued… it goes to Movies/Muse") }
                             })
+                            DropdownMenuItem(text = { Text("Exports…") }, onClick = { menu = false; showExports = true })
+                            DropdownMenuItem(text = { Text("Pen & touch settings…") }, onClick = { menu = false; showStylus = true })
                             DropdownMenuItem(text = { Text("Send artwork to Asset Library") }, onClick = {
                                 menu = false
                                 ctx.run("drawing_publish_to_library", "projectId" to id)?.let { ctx.toast("Added to the Asset Library") }
@@ -446,6 +454,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
                             // on the mask the paint shows as a red tint (hide) or green (show again) until it lands
                             else -> (if (maskEdit) MuseStroke("live", shape(pts), if (erase) "#8834C759" else "#88FF3B30", size, 1f, brush = brush, within = pixelSel)
+                                // smudge and mixer work on pixels once the stroke lands: meanwhile a faint trail shows where
+                                else if (brush in PIXEL_BRUSHES && !erase) MuseStroke("live", shape(pts), if (brush == "mixer") color else "#FF888888", size, 0.3f, within = pixelSel)
                                 else MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel)).let { s ->
                                 symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
                             }
@@ -483,7 +493,7 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
                             if (erase && layer.vector && wholeErase && !maskEdit) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
                             else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
-                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within, *target)
+                                "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to if (erase && brush in PIXEL_BRUSHES) "round" else brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within, *target)
                         }
                     }
                 }
@@ -502,6 +512,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         }
     }
 
+    if (showExports) ExportsSheet { showExports = false }
+    if (showStylus) StylusSheet { showStylus = false }
     if (showLayers) LayersSheet(project, layerId, { layerId = it }, onEditMask = { maskEdit = true; showLayers = false }, onDismiss = { showLayers = false })
     if (showBrushEditor) BrushEditorSheet(brush, spec, size, color, onDismiss = { showBrushEditor = false }, onChange = { spec = it; presetName = "Custom" }) { name ->
         ctx.run("brushes_save_preset", "name" to name, "brush" to brush, "size" to size, "opacity" to opacity, *specArgs(spec ?: BrushSpec(spacing = 0.05f)))
@@ -630,6 +642,9 @@ private fun DrawingCanvas(
     val strokeDone by rememberUpdatedState(onStroke)
     val lassoing by rememberUpdatedState(outline != null && currentSplit == null)
     val currentPath by rememberUpdatedState(path)
+    val stylus by LocalContext.current.museApp.stylus.collectAsState()
+    val pen by rememberUpdatedState(stylus)
+    var penSeen by remember { mutableStateOf(false) } // palm rejection starts once a pen has touched the canvas
     var pathDrag by remember { mutableStateOf<Triple<PathHit, Offset, Offset>?>(null) } // what is dragged, from, to
 
     Canvas(
@@ -647,11 +662,27 @@ private fun DrawingCanvas(
                     val handles = currentRuler?.handles.orEmpty() + listOfNotNull(currentSymmetry?.let { it.cx to it.cy })
                     val grab = if (lassoing) null else handles.indexOfFirst { (x, y) -> hypot(start.x - x, start.y - y) <= reach }.takeIf { it >= 0 }
                     val pts = ArrayList<Float>()
-                    fun add(position: Offset, pressure: Float, type: PointerType) {
-                        val d = toDoc(position)
-                        val p = if (type == PointerType.Stylus) pressure.coerceIn(0.05f, 1f) else 1f
+                    val cfg = pen
+                    val offset = Offset(cfg.offsetX.dp.toPx(), cfg.offsetY.dp.toPx())
+                    fun add(position: Offset, pressure: Float, type: PointerType, tilt: Float = 0f) {
+                        // fingers draw a little away from the finger (touch offset); the pen through its pressure curve
+                        val d = toDoc(if (type == PointerType.Stylus) position else position + offset)
+                        val p = if (type == PointerType.Stylus) cfg.pressure(pressure, tilt) else 1f
                         pts += d.x; pts += d.y; pts += p
                         live += d.x; live += d.y; live += p
+                    }
+                    if (down.type == PointerType.Stylus) penSeen = true
+                    if (cfg.palmRejection && penSeen && down.type != PointerType.Stylus && !lassoing) {
+                        // shortcut: a gesture that starts with a finger only moves the view, even if the pen joins; split pointers per tool if that bites
+                        down.consume()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.changes.none { it.pressed }) break
+                            val v = currentView
+                            viewChanged(v.copy(zoom = (v.zoom * ev.calculateZoom()).coerceIn(0.2f, 20f), pan = v.pan + ev.calculatePan(), angle = (v.angle + ev.calculateRotation()) % 360f))
+                            ev.changes.forEach { it.consume() }
+                        }
+                        return@awaitEachGesture
                     }
                     val pathMode = currentPath
                     if (pathMode != null) {
@@ -677,7 +708,8 @@ private fun DrawingCanvas(
                     var transforming = false
                     while (true) {
                         val ev = awaitPointerEvent()
-                        val pressed = ev.changes.filter { it.pressed }
+                        // with palm rejection a resting hand does not turn a pen stroke into a pinch
+                        val pressed = ev.changes.filter { it.pressed && !(cfg.palmRejection && down.type == PointerType.Stylus && it.type != PointerType.Stylus) }
                         if (pressed.isEmpty()) break
                         if (pressed.size > 1) {
                             if (!transforming) { transforming = true; live.clear() }
@@ -702,7 +734,9 @@ private fun DrawingCanvas(
                                     else -> r.copy(x1 = r.x1 + d.x, y1 = r.y1 + d.y)
                                 })
                             } else if (moveMode) { moveBy += toDocStep(c.position - last); last = c.position }
-                            else if (c.positionChanged()) add(c.position, c.pressure, c.type)
+                            else if (c.positionChanged()) add(c.position, c.pressure, c.type, ev.motionEvent?.let { m ->
+                                (0 until m.pointerCount).firstOrNull { m.getPointerId(it).toLong() == c.id.value }?.let { m.getAxisValue(android.view.MotionEvent.AXIS_TILT, it) }
+                            } ?: 0f)
                             c.consume()
                         }
                     }
@@ -880,6 +914,8 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                 }
                 val below = project.layers.indexOf(l) > 0
                 var filters by remember { mutableStateOf(false) }
+                var toning by remember { mutableStateOf(false) }
+                if (toning) ToneSheet(project, l.id) { toning = false }
                 var into by remember { mutableStateOf(false) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(l.locked, { ctx.run("drawing_update_layer", "projectId" to id, "layerId" to l.id, "locked" to !l.locked) }, { Text("Lock") },
@@ -901,6 +937,7 @@ private fun LayersSheet(project: DrawingProject, selected: String, onSelect: (St
                     AssistChip({ ctx.run("drawing_merge_down", "projectId" to id, "layerId" to l.id)?.let { onSelect(it.str("layerId")) } },
                         { Text("Merge down") }, enabled = below, leadingIcon = { Icon(MuseIcons.Merge, null, Modifier.size(18.dp)) })
                     FilterChip(filters, { filters = !filters }, { Text("Filters") }, leadingIcon = { Icon(MuseIcons.Tune, null, Modifier.size(18.dp)) })
+                    FilterChip(l.tone != null, { toning = true }, { Text("Curves & levels") }, enabled = !project.isLocked(l))
                     // a mask hides parts without erasing them; "Hide all" starts hidden, then paint shows what you want
                     fun mask(vararg a: Pair<String, Any?>) = ctx.run("drawing_set_layer_mask", "projectId" to id, "layerId" to l.id, *a)
                     if (l.mask == null) {

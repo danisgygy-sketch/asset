@@ -113,7 +113,7 @@ interface Platform {
     /** Saves an image where the user can find it (e.g. Pictures/Muse) and says where. */
     fun export(fileName: String, image: Image): String
 
-    /** Starts encoding [project] to MP4 in the background (one job at a time): a video, or a drawing's time-lapse. Progress via [videoExportStatus]. */
+    /** Queues encoding [project] to MP4 in the background (jobs run one at a time): a video, or a drawing's time-lapse. Progress via [videoExportStatus]. */
     fun startVideoExport(project: Project, fileName: String): Unit = fail("Video export is not available on this platform.")
 
     fun videoExportStatus(): ExportStatus = ExportStatus("idle")
@@ -131,6 +131,6 @@ interface Platform {
     fun decode(bytes: ByteArray): Pixels = fail("Reading pictures is not available on this platform.")
 }
 
-/** state: idle, running, done or failed. */
+/** state: idle, queued, running, done, failed, cancelled or interrupted. */
 @Serializable
 data class ExportStatus(val state: String, val progress: Float = 0f, val projectId: String? = null, val savedTo: String? = null, val error: String? = null)

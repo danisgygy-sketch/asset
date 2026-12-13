@@ -5,6 +5,9 @@ val BRUSHES = listOf("round", "pencil", "marker", "airbrush")
 /** Stroke kinds that are not painted along their points (see [Stroke.brush]). */
 val AREA_BRUSHES = setOf("fill", "gradient", "radial", "lasso", "selection")
 
+/** Brushes that move paint already on the layer instead of adding a line: see [smudge]. */
+val PIXEL_BRUSHES = listOf("smudge", "mixer")
+
 /**
  * Steadies a hand-drawn line: each point's x and y become the average of up to [window] neighbours on each side.
  * [points] holds [stride] values per point (x, y first); the other values and both ends stay as they are.

@@ -71,6 +71,8 @@ fun VideoScreen(id: String, back: () -> Unit) {
     var addingText by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf<TextLayer?>(null) }
     var exportMenu by remember { mutableStateOf(false) }
+    var showExports by remember { mutableStateOf(false) }
+    if (showExports) ExportsSheet { showExports = false }
     var showCanvas by remember { mutableStateOf(false) }
     // magnetic timeline: drags snap to edit points, and deleting or trimming a clip ripples what follows
     var magnet by remember { mutableStateOf(true) }
@@ -138,7 +140,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                 actions = {
                     IconButton({ showCanvas = true }) { Icon(MuseIcons.FrameCorners, "Canvas size and guides") }
                     Box(Modifier.padding(end = 8.dp)) {
-                        Button(onClick = { exportMenu = true }, enabled = export.state != "running") { Text("Export") }
+                        Button(onClick = { exportMenu = true }) { Text("Export") }
                         DropdownMenu(exportMenu, onDismissRequest = { exportMenu = false }) {
                             DropdownMenuItem(text = { Text("MP4 video") }, onClick = {
                                 exportMenu = false
@@ -148,6 +150,7 @@ fun VideoScreen(id: String, back: () -> Unit) {
                                 exportMenu = false
                                 ctx.run("projects_export", "projectId" to id, "timeMs" to playhead)?.let { ctx.toast("Saved to ${it.str("savedTo")}") }
                             })
+                            DropdownMenuItem(text = { Text("Export queue…") }, onClick = { exportMenu = false; showExports = true })
                         }
                     }
                 },
@@ -157,7 +160,10 @@ fun VideoScreen(id: String, back: () -> Unit) {
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (export.state == "running" && export.projectId == id) {
                 LinearProgressIndicator({ export.progress }, Modifier.fillMaxWidth())
-                Text("Exporting MP4… ${(export.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Exporting MP4… ${(export.progress * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp).weight(1f))
+                    TextButton({ showExports = true }) { Text("Queue") }
+                }
             }
             Row(Modifier.weight(1f)) {
             Column(Modifier.weight(1f)) {
@@ -315,12 +321,15 @@ private fun Timeline(p: VideoProject, playhead: Long, selected: Pair<Track, Stri
                             gesture = Modifier.movable(l.id, t.startMs, len) { s -> ctx.run("studio_update_layer", "projectId" to p.id, "layerId" to l.id, "startMs" to s, "endMs" to s + len) }) { onSelect(Track.OVERLAY to l.id) }
                     }
                 }
-                TrackRow {
-                    p.audio.forEach { a ->
+                // one row per audio lane; a muted (or not soloed) lane shows faded
+                for (lane in 0..(p.audio.maxOfOrNull { it.track } ?: 0)) TrackRow {
+                    val t = p.audioTrack(lane)
+                    val silent = t.muted || (p.audioTracks.any { it.solo } && !t.solo)
+                    p.audio.filter { it.track == lane }.forEach { a ->
                         val asset = app.muse.assets.get(a.assetId)
                         val peaks by produceState<FloatArray?>(null, a.assetId) { value = asset?.let { withContext(Dispatchers.IO) { app.waveforms.peaks(it) } } }
                         val shown = drag?.takeIf { it.first == a.id }?.second ?: a.startMs
-                        Bar(shown.dp(), a.lengthMs.dp(), "♪ " + (asset?.name ?: "missing"), Color(0xFF00695C), selected == Track.AUDIO to a.id,
+                        Bar(shown.dp(), a.lengthMs.dp(), (if (t.voice) "🎙 " else "♪ ") + (asset?.name ?: "missing"), Color(0xFF00695C).copy(alpha = if (silent) 0.35f else 1f), selected == Track.AUDIO to a.id,
                             overlay = { drawWaveform(a, peaks) }, gesture = Modifier.movable(a.id, a.startMs, a.lengthMs) { s -> ctx.run("studio_trim_clip", "projectId" to p.id, "clipId" to a.id, "startMs" to s) }) { onSelect(Track.AUDIO to a.id) }
                     }
                 }
@@ -527,6 +536,7 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, playhead: Long, magnet: Bo
     fun shape(vararg x: Pair<String, Any?>) = ctx.run("studio_set_audio", "projectId" to p.id, "clipId" to a.id, *x)
     fun keys(k: List<VolumeKey>) = shape("volumeKeys" to JsonArray(k.map { JsonArray(listOf(JsonPrimitive(it.atMs), JsonPrimitive(it.volume))) }))
     PanelHeader("${asset?.name ?: "Audio"} · ${formatMs(a.lengthMs)}", onDone)
+    var renamingLane by remember { mutableStateOf(false) }
     var start by remember(a) { mutableFloatStateOf(a.startMs.toFloat()) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Starts ${formatMs(start.toLong())}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(112.dp))
@@ -564,6 +574,24 @@ private fun AudioPanel(p: VideoProject, a: AudioClip, playhead: Long, magnet: Bo
                 { Text("Crossfade into next") }, leadingIcon = { Icon(MuseIcons.Waveform, null, Modifier.size(16.dp)) })
         }
     }
+    // the lane this clip plays on, and that lane's own controls (they apply to every clip on it)
+    val t = p.audioTrack(a.track)
+    fun lane(vararg x: Pair<String, Any?>) = ctx.run("studio_set_audio_track", "projectId" to p.id, "track" to a.track, *x)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Lane", style = MaterialTheme.typography.labelMedium)
+        val lanes = minOf(Limits.MAX_AUDIO_TRACKS, (p.audio.maxOfOrNull { it.track } ?: 0) + 2)
+        for (i in 0 until lanes) FilterChip(a.track == i, { update("track" to i) }, { Text(p.audioTrack(i).name.ifBlank { "${i + 1}" }) })
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(t.muted, { lane("muted" to !t.muted) }, { Text("Mute lane") })
+        FilterChip(t.solo, { lane("solo" to !t.solo) }, { Text("Solo") })
+        FilterChip(t.voice, { lane("voice" to !t.voice) }, { Text("Voice-over") })
+        AssistChip({ renamingLane = true }, { Text("Name lane") })
+    }
+    FilterSlider("Lane volume", t.volume, 0f..2f, "${(t.volume * 100).roundToInt()}%") { lane("volume" to it) }
+    // ducking: this lane gets quieter while a voice-over lane plays
+    if (!t.voice) FilterSlider("Duck under voice", t.duck, 0f..1f, if (t.duck == 0f) "off" else "−${(t.duck * 100).roundToInt()}%") { lane("duck" to it) }
+    if (renamingLane) TextDialog("Lane name", t.name.ifBlank { "Lane ${a.track + 1}" }, onDismiss = { renamingLane = false }) { lane("name" to it.take(40)); renamingLane = false }
 }
 
 @Composable

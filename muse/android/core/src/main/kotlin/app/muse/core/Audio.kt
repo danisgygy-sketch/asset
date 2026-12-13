@@ -14,6 +14,24 @@ fun Loudness.gainAt(ms: Long): Float {
     return v * fin * fout
 }
 
+fun VideoProject.audioTrack(i: Int) = audioTracks.getOrNull(i) ?: AudioTrack()
+
+const val DUCK_RAMP_MS = 300L
+
+/** Lane [i]'s gain at [atMs] on the timeline: its volume, mute and solo, and ducking that ramps in and out around voice clips. */
+fun VideoProject.trackGain(i: Int, atMs: Long): Float {
+    val t = audioTrack(i)
+    if (t.muted || (audioTracks.any { it.solo } && !t.solo)) return 0f
+    if (t.duck <= 0f || t.voice) return t.volume
+    val voices = audio.filter { c -> audioTrack(c.track).let { it.voice && !it.muted } }
+    // 0 inside a voice clip, growing to DUCK_RAMP_MS away from the nearest one
+    val away = voices.minOfOrNull { c -> maxOf(0L, c.startMs - atMs, atMs - (c.startMs + c.lengthMs)) } ?: return t.volume
+    return t.volume * (1f - t.duck * (1f - away.toFloat() / DUCK_RAMP_MS).coerceIn(0f, 1f))
+}
+
+/** Whether lane [i] plays at an unchanging gain (so no per-sample envelope is needed). */
+fun VideoProject.trackSteady(i: Int) = audioTrack(i).let { it.duck <= 0f || it.voice || it.muted } || audio.none { c -> audioTrack(c.track).voice }
+
 /**
  * Builds a waveform: the loudest sample (0–1) of every 1/[perSecond] s of 16-bit PCM fed to [add], all channels together.
  * The app decodes the audio in pieces and feeds each piece as it comes.

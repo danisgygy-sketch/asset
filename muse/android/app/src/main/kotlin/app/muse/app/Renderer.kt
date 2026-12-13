@@ -260,30 +260,34 @@ class Renderer(private val assets: AssetStore) {
             }
         }
         val look = filter(colorMatrix(l.adjust))
-        if (l.strokes.none { it.brush == "fill" } && l.blur <= 0f && look == null) { content(c); l.strokes.forEach { drawStroke(c, it, w, h) }; return }
+        if (l.strokes.none { it.brush == "fill" || it.brush in PIXEL_BRUSHES } && l.blur <= 0f && look == null && l.tone == null) { content(c); l.strokes.forEach { drawStroke(c, it, w, h) }; return }
         // fills read the pixels painted so far and filters work on pixels, so such a layer is painted on a bitmap of its own
         val s = minOf(1f, FILL_MAX / maxOf(w, h).toFloat())
         val bmp = Bitmap.createBitmap(maxOf(1, (w * s).roundToInt()), maxOf(1, (h * s).roundToInt()), Bitmap.Config.ARGB_8888)
         val bc = Canvas(bmp).apply { scale(s, s) }
         content(bc)
         l.strokes.forEach { st ->
-            if (st.brush != "fill") return@forEach drawStroke(bc, st, w, h)
+            if (st.brush != "fill" && st.brush !in PIXEL_BRUSHES) return@forEach drawStroke(bc, st, w, h)
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             val argb = colorToArgb(st.color).let { (((it ushr 24) * st.opacity).roundToInt() shl 24) or (it and 0xFFFFFF) }
             val before = if (st.spec?.texture != null || st.within != null) px.copyOf() else null
             val locked = if (st.alphaLock) px.copyOf() else null
-            val o = st.fill ?: FillOpts()
-            val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
-            floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
-            st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) } }
+            if (st.brush == "fill") {
+                val o = st.fill ?: FillOpts()
+                val ref = o.ref?.let { reference(p, l, st, it, bmp.width, bmp.height, s) }
+                floodFill(px, bmp.width, bmp.height, (st.points[0] * s).toInt(), (st.points[1] * s).toInt(), argb, o.tolerance, ref ?: px, (o.gap * s).roundToInt(), (o.expand * s).roundToInt())
+                st.spec?.texture?.let { t -> material(t, false)?.let { m -> patterned(px, before!!, bmp.width, m, MASK_SIZE * st.spec!!.textureScale * s) } }
+            } else smudge(px, bmp.width, bmp.height, st.points.mapIndexed { i, v -> if (i % 3 == 2) v else v * s }, st.size / 2 * s, st.opacity,
+                if (st.brush == "mixer") colorToArgb(st.color) else null)
             // inside a selection: only as much of the fill as the mask lets through
             st.within?.let { id -> val m = image(id); if (m == null) before!!.copyInto(px) else selected(px, before!!, bmp.width, bmp.height, m) }
             if (st.alphaLock) locked?.let { old -> for (k in px.indices) px[k] = ((old[k] ushr 24) shl 24) or (px[k] and 0xFFFFFF) }
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
-        if (l.blur > 0f) {
+        if (l.blur > 0f || l.tone != null) {
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
-            blur(px, bmp.width, bmp.height, (l.blur * s).roundToInt())
+            if (l.blur > 0f) blur(px, bmp.width, bmp.height, (l.blur * s).roundToInt())
+            l.tone?.apply(px)
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         }
         c.drawBitmap(bmp, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = look })
@@ -450,7 +454,7 @@ class Renderer(private val assets: AssetStore) {
     private fun paintStroke(c: Canvas, s: Stroke) {
         val pts = s.points
         val n = pts.size / 3
-        if (n == 0 || s.brush == "fill") return
+        if (n == 0 || s.brush == "fill" || s.brush in PIXEL_BRUSHES) return
         if (s.brush == "selection") return c.drawPaint(strokePaint(s.color, s.opacity, false).apply { style = Paint.Style.FILL })
         if (s.spec != null && s.brush !in AREA_BRUSHES) return drawStamped(c, s, s.spec!!)
         if (s.brush == "lasso") {
@@ -742,8 +746,8 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         if (i == g0) base = l
 
         val old = activeLayer
-        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.mask?.enabled != true && old.mask == l.mask &&
-            old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" }
+        val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.mask?.enabled != true && old.mask == l.mask &&
+            old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || it.brush in PIXEL_BRUSHES }
         if (appended) {
             val c = canvas(active!!)
             l.strokes.drop(old!!.strokes.size).forEach { r.drawStroke(c, it, p.width, p.height); strokesDrawn++ }

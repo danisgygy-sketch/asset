@@ -20,6 +20,12 @@ class MuseApplication : Application() {
     lateinit var agent: AgentController; private set
     lateinit var exporter: VideoExporter; private set
     lateinit var waveforms: Waveforms; private set
+    lateinit var palettes: PaletteLibrary; private set
+
+    /** Pen and touch settings (app-wide, not per project). */
+    val stylus by lazy { MutableStateFlow(runCatching { museJson.decodeFromString(StylusConfig.serializer(), prefs.getString("stylus", null)!!) }.getOrDefault(StylusConfig())) }
+    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    fun setStylus(c: StylusConfig) { stylus.value = c; prefs.edit().putString("stylus", museJson.encodeToString(StylusConfig.serializer(), c)).apply() }
 
     /** Bumped on every change, so Compose screens re-read the projects they show. */
     val changes = MutableStateFlow(0L)
@@ -28,8 +34,9 @@ class MuseApplication : Application() {
         super.onCreate()
         val assets = AssetStore(File(filesDir, "assets"))
         renderer = Renderer(assets)
-        exporter = VideoExporter(this, assets, renderer)
+        exporter = VideoExporter(this, assets, renderer) { id -> muse.project(id) }
         waveforms = Waveforms(assets)
+        palettes = PaletteLibrary(File(filesDir, "palettes.json"))
         muse = Muse(ProjectStore(File(filesDir, "projects")), assets, AndroidPlatform(this, renderer, exporter), library = BrushLibrary(File(filesDir, "library.json")))
         muse.addListener { changes.update { it + 1 } }
         agent = AgentController(this, muse)
@@ -72,12 +79,12 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
             val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: fail("The gallery refused the export.")
             context.contentResolver.openOutputStream(uri)!!.use { it.write(image.bytes) }
-            return "Pictures/Muse/$fileName"
+            return "Pictures/Muse/$fileName".also { exporter.record(fileName, it, uri.toString(), image.mimeType.substringAfter('/')) }
         }
         // shortcut: before Android 10 we save to the app's own Pictures folder, upgrade if users on 8/9 need the gallery
         val f = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), fileName)
         f.writeBytes(image.bytes)
-        return f.path
+        return f.path.also { exporter.record(fileName, it, android.net.Uri.fromFile(f).toString(), image.mimeType.substringAfter('/')) }
     }
 }
 

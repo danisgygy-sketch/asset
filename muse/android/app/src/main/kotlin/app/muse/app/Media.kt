@@ -98,49 +98,97 @@ fun importAsset(context: Context, uri: Uri): Asset {
     }
 }
 
-/** Encodes video projects to MP4 with Media3 Transformer, one at a time, and saves them to Movies/Muse. */
+/**
+ * Encodes video projects (and drawings' time-lapses) to MP4 with Media3 Transformer and saves them to Movies/Muse. Jobs
+ * wait in [queue] and run one at a time; a job can be cancelled, retried after a failure, and its file opened, shared or
+ * deleted. A job runs the project as it is when its turn comes.
+ */
 @OptIn(UnstableApi::class)
-class VideoExporter(private val context: Context, private val assets: AssetStore, private val renderer: Renderer) {
-    val status = MutableStateFlow(ExportStatus("idle"))
+class VideoExporter(private val context: Context, private val assets: AssetStore, private val renderer: Renderer, private val load: (String) -> Project?) {
+    private val queue = ExportQueue(File(context.filesDir, "exports.json"))
+    val jobs = MutableStateFlow(queue.jobs)
+    /** The job running now, else the latest one, in the shape the export-status tool reports. */
+    val status = MutableStateFlow(statusOf(queue.jobs))
     private val main = Handler(Looper.getMainLooper())
+    private var transformer: Transformer? = null
+    private var runningId: String? = null
+    internal var now: () -> Long = System::currentTimeMillis // tests pin the time shown in the list
+
+    private fun statusOf(js: List<ExportJob>) = (js.firstOrNull { it.state == "running" } ?: js.lastOrNull { it.format == "mp4" })
+        ?.let { ExportStatus(it.state, it.progress, it.projectId, it.savedTo, it.error) } ?: ExportStatus("idle")
+
+    private fun changed() { jobs.value = queue.jobs; status.value = statusOf(queue.jobs) }
+    private fun update(id: String, f: (ExportJob) -> ExportJob) { queue.update(id, f); changed() }
 
     fun start(p: Project, fileName: String) {
-        status.value = ExportStatus("running", 0f, p.id)
-        // Transformer must be built and driven on a thread with a Looper
-        main.post {
-            try {
-                run(p, fileName)
-            } catch (e: Exception) {
-                status.value = ExportStatus("failed", 0f, p.id, error = e.message ?: e.javaClass.simpleName)
-            }
+        queue.add(ExportJob(UUID.randomUUID().toString(), p.id, p.name, fileName, "mp4", createdAt = now()))
+        changed()
+        main.post(::pump)
+    }
+
+    /** Lists an image export in the history (it is already saved). */
+    fun record(fileName: String, savedTo: String, uri: String?, format: String) {
+        queue.add(ExportJob(UUID.randomUUID().toString(), null, fileName.substringBeforeLast('.'), fileName, format, "done", 1f, savedTo, uri, createdAt = now()))
+        changed()
+    }
+
+    fun cancel(id: String) = main.post {
+        if (id == runningId) transformer?.cancel()
+        update(id) { if (it.finished) it else it.copy(state = "cancelled") }
+        if (id == runningId) { runningId = null; transformer = null; File(context.cacheDir, "export-$id.mp4").delete() }
+        pump()
+    }
+
+    fun retry(id: String) { queue.retry(id); changed(); main.post(::pump) }
+
+    /** Removes a finished job from the list; with [deleteFile], its saved file too. */
+    fun remove(id: String, deleteFile: Boolean) {
+        val j = queue.get(id) ?: return
+        if (!j.finished) return
+        if (deleteFile) j.uri?.let { u -> runCatching { if (u.startsWith("content:")) context.contentResolver.delete(Uri.parse(u), null, null) else File(Uri.parse(u).path!!).delete() } }
+        queue.remove(id); changed()
+    }
+
+    // on the main thread: Transformer must be built and driven on a thread with a Looper
+    private fun pump() {
+        if (runningId != null) return
+        val j = queue.next() ?: return
+        val p = j.projectId?.let(load)
+        if (p == null) { update(j.id) { it.copy(state = "failed", error = "The project is gone.") }; return pump() }
+        runningId = j.id
+        update(j.id) { it.copy(state = "running", progress = 0f, error = null) }
+        try {
+            run(j.id, p, j.fileName)
+        } catch (e: Exception) {
+            finish(j.id) { it.copy(state = "failed", error = e.message ?: e.javaClass.simpleName) }
         }
     }
 
-    private fun run(p: Project, fileName: String) {
-        val out = File(context.cacheDir, "export-${p.id}.mp4").apply { delete() }
+    private fun finish(id: String, f: (ExportJob) -> ExportJob) {
+        if (runningId != id) return // cancelled meanwhile
+        runningId = null; transformer = null
+        update(id, f)
+        pump()
+    }
+
+    private fun run(id: String, p: Project, fileName: String) {
+        val out = File(context.cacheDir, "export-$id.mp4").apply { delete() }
         val composition = when (p) {
             is VideoProject -> composition(p, assets, renderer)
             is DrawingProject -> timelapse(p, renderer, context.cacheDir)
             else -> error("Only videos and drawings export to MP4.")
         }
         val progress = ProgressHolder()
-        lateinit var transformer: Transformer
-        val poll = object : Runnable {
-            override fun run() {
-                if (status.value.state != "running") return
-                if (transformer.getProgress(progress) == Transformer.PROGRESS_STATE_AVAILABLE) status.value = status.value.copy(progress = progress.progress / 100f)
-                main.postDelayed(this, 500)
-            }
-        }
-        transformer = Transformer.Builder(context)
+        val t = Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, result: ExportResult) {
-                    status.value = try {
-                        ExportStatus("done", 1f, p.id, savedTo = save(out, fileName))
+                    try {
+                        val (where, uri) = save(out, fileName)
+                        finish(id) { it.copy(state = "done", progress = 1f, savedTo = where, uri = uri) }
                     } catch (e: Exception) {
-                        ExportStatus("failed", 1f, p.id, error = "Saving failed: ${e.message}")
+                        finish(id) { it.copy(state = "failed", error = "Saving failed: ${e.message}") }
                     } finally {
                         out.delete()
                     }
@@ -148,15 +196,24 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
 
                 override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
                     out.delete()
-                    status.value = ExportStatus("failed", 0f, p.id, error = "${e.errorCodeName}: ${e.message}")
+                    finish(id) { it.copy(state = "failed", error = "${e.errorCodeName}: ${e.message}") }
                 }
             })
             .build()
-        transformer.start(composition, out.path)
+        transformer = t
+        t.start(composition, out.path)
+        val poll = object : Runnable {
+            override fun run() {
+                if (runningId != id) return
+                if (t.getProgress(progress) == Transformer.PROGRESS_STATE_AVAILABLE) update(id) { it.copy(progress = progress.progress / 100f) }
+                main.postDelayed(this, 500)
+            }
+        }
         main.post(poll)
     }
 
-    private fun save(file: File, fileName: String): String {
+    /** Where it was saved (for people) and its uri (to open, share or delete it). */
+    private fun save(file: File, fileName: String): Pair<String, String> {
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
@@ -165,12 +222,12 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
             }
             val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("The gallery refused the video.")
             context.contentResolver.openOutputStream(uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
-            return "Movies/Muse/$fileName"
+            return "Movies/Muse/$fileName" to uri.toString()
         }
         // shortcut: before Android 10 the video stays in the app's own Movies folder, upgrade if users on 8/9 need the gallery
         val f = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), fileName)
         file.copyTo(f, overwrite = true)
-        return f.path
+        return f.path to Uri.fromFile(f).toString()
     }
 }
 
@@ -180,7 +237,7 @@ class VideoExporter(private val context: Context, private val assets: AssetStore
  * shortcut: assumes the position offset counts from the clip's own start; check on a device if fades drift after seeking.
  */
 @OptIn(UnstableApi::class)
-private class GainEnvelope(private val clip: Loudness) : androidx.media3.common.audio.BaseAudioProcessor() {
+private class GainEnvelope(private val gain: (Long) -> Float) : androidx.media3.common.audio.BaseAudioProcessor() {
     private var startUs = 0L
     private var frames = 0L
     override fun onConfigure(f: androidx.media3.common.audio.AudioProcessor.AudioFormat) =
@@ -192,7 +249,7 @@ private class GainEnvelope(private val clip: Loudness) : androidx.media3.common.
         val out = replaceOutputBuffer(input.remaining())
         input.order(java.nio.ByteOrder.nativeOrder())
         while (input.remaining() >= 2 * ch) {
-            val g = clip.gainAt((startUs / 1000) + frames * 1000 / rate)
+            val g = gain((startUs / 1000) + frames * 1000 / rate)
             repeat(ch) { out.putShort((input.short * g).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()) }
             frames++
         }
@@ -232,7 +289,7 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
             // the preview player needs the source's full length (export finds it alone); images take it from setImageDurationMs
             .apply { if (a.type == "image") setFrameRate(p.fps) else setDurationUs((a.durationMs ?: c.trimEndMs).coerceAtLeast(1) * 1000) }
             .apply { if (a.type != "image" && (c.speed != 1f || c.ramp != null)) setSpeed(SpeedParameters(speedOf(c), c.keepPitch)) }
-            .setEffects(Effects(listOfNotNull(if (c.shaped) GainEnvelope(c) else volume(c.volume)), video))
+            .setEffects(Effects(listOfNotNull(if (c.shaped) GainEnvelope(c::gainAt) else volume(c.volume)), video))
             .build()
     }
     // picture-in-picture: one sequence per video layer, topmost first (the compositor draws input 0 on top), each as long
@@ -276,7 +333,10 @@ fun composition(p: VideoProject, assets: AssetStore, renderer: Renderer): Compos
         val (a, uri) = source(ac.assetId)
         sequences += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
             .apply { if (ac.startMs > 0) addGap(ac.startMs * 1000) }
-            .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(if (ac.shaped) GainEnvelope(ac) else volume(ac.volume)), emptyList())).build())
+            .addItem(EditedMediaItem.Builder(clipped(uri, ac.trimStartMs, ac.trimEndMs)).setRemoveVideo(true).setDurationUs((a.durationMs ?: ac.trimEndMs).coerceAtLeast(1) * 1000).setEffects(Effects(listOfNotNull(
+                // the clip's own shape times its lane's volume, mute, solo and ducking (timeline time)
+                if (ac.shaped || !p.trackSteady(ac.track)) GainEnvelope { ms -> ac.gainAt(ms) * p.trackGain(ac.track, ac.startMs + ms) }
+                else volume(ac.volume * p.trackGain(ac.track, ac.startMs))), emptyList())).build())
             .build()
     }
     return Composition.Builder(sequences)

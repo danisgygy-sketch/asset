@@ -17,6 +17,8 @@ import app.muse.core.Keyframe
 import app.muse.core.Mask
 import app.muse.core.Key
 import app.muse.core.Appearance
+import app.muse.core.StylusConfig
+import app.muse.core.Palette
 import org.junit.Rule
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -250,5 +252,31 @@ class ScreenGalleryTest {
         rule.onNodeWithContentDescription("Move layer").performClick()
         rule.onAllNodes(androidx.compose.ui.test.hasText("+ ", substring = true))[0].performScrollTo().performClick()
         shot("51-move-layers")
+
+        // batch 7: tone, pen settings, palettes, the export queue, audio lanes
+        fun pairs(vararg v: Float) = kotlinx.serialization.json.JsonArray(v.toList().chunked(2).map { kotlinx.serialization.json.JsonArray(it.map { x -> kotlinx.serialization.json.JsonPrimitive(x) }) })
+        f.call("drawing_set_layer_tone", "projectId" to drawing, "layerId" to maskLayer, "curve" to pairs(0f, 0f, 0.3f, 0.5f, 1f, 1f), "gamma" to 1.4,
+            "gradientMap" to kotlinx.serialization.json.JsonArray(listOf("#FF2B1055", "#FFD53369", "#FFFFD26F").map { kotlinx.serialization.json.JsonPrimitive(it) }), "gradientAmount" to 0.6)
+        show { ToneSheet(app.muse.project(drawing) as app.muse.core.DrawingProject, maskLayer) {} }
+        shot("52-tone-sheet")
+        app.setStylus(StylusConfig(curve = StylusConfig.SOFT, tilt = 0.4f, palmRejection = true, offsetY = -24f))
+        show { StylusSheet {} }
+        shot("53-stylus-sheet")
+        listOf("#FFE53935", "#FF1E88E5", "#FF43A047").forEach(app.palettes::used)
+        app.palettes.save(Palette("skin", "Skin tones", listOf("#FFFFE0BD", "#FFFFCD94", "#FFEAC086", "#FFC68642", "#FF8D5524")))
+        app.palettes.setActive("skin")
+        show { PaletteSheet("#FFC68642", {}, {}) }
+        shot("54-palette-sheet")
+        app.exporter.now = { 1_760_000_000_000L }
+        app.exporter.record("Poster.png", "Pictures/Muse/Poster.png", "file:///x/Poster.png", "png")
+        app.exporter.record("Poster.jpg", "Pictures/Muse/Poster.jpg", "file:///x/Poster.jpg", "jpeg")
+        show { ExportsSheet {} }
+        shot("55-exports-sheet")
+        val voice = f.call("studio_add_audio_track", "projectId" to video, "assetId" to song.id, "startMs" to 1000, "trimEndMs" to 1500, "track" to 1).str("clipId")
+        f.call("studio_set_audio_track", "projectId" to video, "track" to 1, "voice" to true, "name" to "Voice")
+        f.call("studio_set_audio_track", "projectId" to video, "track" to 0, "duck" to 0.7)
+        show { VideoScreen(video, back = {}) }
+        rule.onNodeWithText("🎙 song.mp3").performClick()
+        shot("56-audio-lanes")
     }
 }

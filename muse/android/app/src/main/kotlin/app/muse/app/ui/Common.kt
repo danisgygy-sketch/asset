@@ -90,9 +90,24 @@ val PALETTE = listOf(
 
 @Composable
 fun ColorRow(selected: String?, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+    val lib = LocalContext.current.museApp.palettes
+    val v = paletteVersion
+    // the active palette's swatches, else the basic colours; every pick goes into the colour history
+    val swatches = remember(v) { lib.active()?.colors?.map { it to "Colour ${it.drop(3)}" } ?: PALETTE }
+    val recent = remember(v) { lib.history().take(6).filter { h -> swatches.none { it.first.equals(h, ignoreCase = true) } } }
+    val pick = { c: String -> lib.used(c); paletteVersion++; onPick(c) }
+    var managing by remember { mutableStateOf(false) }
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-        item { CustomColor(selected, onPick) } // first, so it is never scrolled out of sight
-        items(PALETTE) { (hex, name) ->
+        item { CustomColor(selected, pick) } // first, so it is never scrolled out of sight
+        item {
+            Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { managing = true }
+                .semantics { contentDescription = "Palettes" }, contentAlignment = Alignment.Center) { Icon(MuseIcons.Palette, null, Modifier.size(20.dp)) }
+        }
+        items(recent) { hex ->
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(colorToArgb(hex))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                .clickable { pick(hex) }.semantics { contentDescription = "Recent colour ${hex.drop(3)}" })
+        }
+        items(swatches) { (hex, name) ->
             val isSel = hex.equals(selected, ignoreCase = true)
             Box(
                 Modifier
@@ -100,11 +115,12 @@ fun ColorRow(selected: String?, onPick: (String) -> Unit, modifier: Modifier = M
                     .clip(CircleShape)
                     .background(Color(colorToArgb(hex)))
                     .border(if (isSel) 3.dp else 1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                    .clickable { onPick(hex) }
+                    .clickable { pick(hex) }
                     .semantics { contentDescription = name; this.selected = isSel }
             )
         }
     }
+    if (managing) PaletteSheet(selected, { pick(it) }, onDismiss = { managing = false })
 }
 
 /** The first swatch in a [ColorRow]: shows a picked custom color and opens the HSV picker. */

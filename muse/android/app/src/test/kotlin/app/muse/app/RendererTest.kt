@@ -572,5 +572,20 @@ class RendererTest {
         val more = p(LayerMask(listOf(hide))).let { it.copy(layers = listOf(it.layers[0].copy(strokes = listOf(ink, ink.copy(id = "t", points = listOf(50f, 60f, 1f, 50f, 60f, 1f)))))) }
         assertEquals(0xFFFFFF, cache.render(more, "l").getPixel(50, 60) and 0xFFFFFF)
     }
-}
 
+    @Test fun smudgeMovesPaintAndToneRecolours() {
+        val red = Stroke("r", listOf(10f, 50f, 1f, 45f, 50f, 1f), "#FFFF0000", 30f)
+        val drag = Stroke("s", listOf(30f, 50f, 1f, 80f, 50f, 1f), "#FF000000", 20f, opacity = 0.9f, brush = "smudge")
+        fun p(vararg s: Stroke, tone: Tone? = null) = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(DrawingLayer("l", "l", strokes = s.toList(), tone = tone)))
+        assertEquals(0xFFFFFF, r.bitmap(p(red), 100).rgb(65, 50))
+        val smudged = r.bitmap(p(red, drag), 100)
+        assertTrue("red dragged into the white: ${Integer.toHexString(smudged.rgb(65, 50))}", (smudged.rgb(65, 50) shr 8 and 255) < 230)
+        // the gradient map turns black-to-white into black-to-blue; the white paper (background) is not on the layer
+        val blue = r.bitmap(p(red, tone = Tone(gradient = listOf("#FF000000", "#FF0000FF"))), 100).rgb(20, 50)
+        assertEquals(0, blue shr 16 and 255); assertTrue(Integer.toHexString(blue), (blue and 255) in 60..90) // red's brightness ≈ 30%
+        // the cache agrees after a smudge is added
+        val cache = DrawingCache(r, 100)
+        cache.render(p(red), "l")
+        assertEquals(smudged.rgb(65, 50), cache.render(p(red, drag), "l").getPixel(65, 50) and 0xFFFFFF)
+    }
+}

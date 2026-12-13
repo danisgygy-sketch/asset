@@ -89,6 +89,8 @@ fun HomeScreen(open: (Screen) -> Unit) {
         }
     }
 
+    var showExports by remember { mutableStateOf(false) }
+    var showStylus by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(listOf("Muse", "Projects", "Library")[tab], style = MaterialTheme.typography.headlineSmall) }, actions = {
@@ -97,8 +99,12 @@ fun HomeScreen(open: (Screen) -> Unit) {
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Back up all projects…") }, onClick = { menu = false; backup.launch("muse-backup.muse.zip") })
                         DropdownMenuItem(text = { Text("Restore from backup…") }, onClick = { menu = false; restore.launch(arrayOf("application/zip", "application/octet-stream")) })
+                        DropdownMenuItem(text = { Text("Exports…") }, onClick = { menu = false; showExports = true })
+                        DropdownMenuItem(text = { Text("Pen & touch settings…") }, onClick = { menu = false; showStylus = true })
                     }
                 }
+                if (showExports) ExportsSheet { showExports = false }
+                if (showStylus) StylusSheet { showStylus = false }
             })
         },
         bottomBar = {

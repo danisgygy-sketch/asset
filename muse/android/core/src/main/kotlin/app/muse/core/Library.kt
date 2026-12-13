@@ -41,6 +41,8 @@ val BUILTIN_PRESETS = listOf(
     BrushPreset("pencil", "Pencil", "pencil", 4f, builtin = true),
     BrushPreset("marker", "Marker", "marker", 18f, builtin = true),
     BrushPreset("airbrush", "Airbrush", "airbrush", 40f, 0.6f, builtin = true),
+    BrushPreset("smudge", "Smudge", "smudge", 30f, 0.8f, builtin = true),
+    BrushPreset("mixer", "Mixer (wet blend)", "mixer", 30f, 0.5f, builtin = true),
     BrushPreset("ink", "Ink (tapered)", size = 10f, spec = BrushSpec(spacing = 0.05f, taperStart = 0.2f, taperEnd = 0.3f), builtin = true),
     BrushPreset("soft", "Soft round", size = 36f, spec = BrushSpec("soft", spacing = 0.08f, flow = 0.35f, pressureOpacity = 0.6f), builtin = true),
     BrushPreset("chisel", "Calligraphy", size = 22f, spec = BrushSpec("square", 0.04f, angle = 40f, roundness = 0.2f, taperEnd = 0.15f), builtin = true),

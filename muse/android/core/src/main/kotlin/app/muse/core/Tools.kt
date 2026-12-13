@@ -24,6 +24,7 @@ object Limits {
     /** Picture-in-picture tracks: each is decoded alongside the main track, so phones run out of decoders past a few. */
     const val MAX_VIDEO_TRACKS = 4
     const val MAX_AUDIO = 20
+    const val MAX_AUDIO_TRACKS = 8
     const val MAX_KEYFRAMES = 50
     const val MAX_VIDEO_MS = 10 * 60 * 1000L
     const val MIN_CLIP_MS = 100L
@@ -38,6 +39,10 @@ private val layerId = "layerId" to sStr("Layer id from projects_get_state or an 
 private val coord = { d: String -> sNum(d, -Limits.MAX_COORD, Limits.MAX_COORD) }
 private val size = { d: String -> sNum(d, 1, Limits.MAX_COORD) }
 private val opacity = "opacity" to sNum("0 = invisible, 1 = opaque.", 0, 1)
+private fun curveProp(what: String) = buildJsonObject {
+    put("type", "array"); put("description", "$what: [[x, y], ...] in 0..1, 2-16 points, joined smoothly; [] removes it.")
+    putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
+}
 private val PRESET_IDS = PRESETS.keys.toList() + CANVAS_PRESETS.map { it.id }
 private val presetOrSize = arrayOf(
     "preset" to sEnum("Size preset: an aspect ratio, or a named size (canvas_presets_list: social posts, thumbnails, covers, print with bleed). Give either this or width and height.", *PRESET_IDS.toTypedArray()),
@@ -73,6 +78,7 @@ private fun drawingState(p: DrawingProject, includeStrokes: Boolean) = buildJson
                 put("id", l.id); put("name", l.name); put("visible", l.visible); put("opacity", l.opacity)
                 l.folder?.let { put("folder", it) }; if (l.locked) put("locked", true); if (l.alphaLock) put("alphaLock", true); if (l.vector) put("vector", true)
                 put("strokeCount", l.strokes.size)
+                l.tone?.let { put("tone", museJson.encodeToJsonElement(Tone.serializer(), it)) }
                 l.mask?.let { m -> putJsonObject("mask") { put("strokeCount", m.strokes.size); put("enabled", m.enabled); put("invert", m.invert) } }
                 l.image?.let { put("image", museJson.encodeToJsonElement(PlacedImage.serializer(), it)) }
                 if (includeStrokes) put("strokes", museJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Stroke.serializer()), l.strokes))
@@ -527,11 +533,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 else -> fail("mp4 export needs a video project, or a drawing (its time-lapse).")
             }
             if (a.has("layerId") || a.has("maxSize")) fail("mp4 export takes no 'layerId' or 'maxSize'; it uses the project size.")
-            if (muse.platform.videoExportStatus().state == "running") fail("Another video is being exported. Check projects_get_export_status.")
+            // exports queue up and run one at a time
             muse.platform.startVideoExport(p, if (p is DrawingProject) "$base-timelapse.mp4" else "$base.mp4")
             return@Tool buildJsonObject {
                 put("started", true); put("durationMs", (p as? VideoProject)?.durationMs ?: timelapseMs(p as DrawingProject))
-                put("note", "Poll projects_get_export_status until state is done or failed.")
+                put("note", "Queued behind any running export. Poll projects_get_export_status until state is done, failed or cancelled.")
             }
         }
         val lid = a.opt("layerId") { str(it) }?.also { (p as? DrawingProject ?: fail("'layerId' only applies to drawings.")).layer(it) }
@@ -540,7 +546,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val where = muse.platform.export(base + (lid?.let { "-layer" } ?: "") + (if (p is VideoProject) "-${t}ms" else "") + if (format == "jpeg") ".jpg" else ".png", img)
         buildJsonObject { put("savedTo", where); put("width", img.width); put("height", img.height) }
     },
-    Tool("projects_get_export_status", "Progress of the current or last video export.", true, objectSchema()) {
+    Tool("projects_get_export_status", "Progress of the running video export, else the last one (state queued, running, done, failed, cancelled or interrupted).", true, objectSchema()) {
         museJson.encodeToJsonElement(ExportStatus.serializer(), muse.platform.videoExportStatus())
     },
 
@@ -643,7 +649,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val both = p.copy(background = "#00000000", layers = listOf(low.copy(visible = true, blend = "normal", clip = false), top.copy(visible = true)))
         val png = muse.platform.render(both, max(p.width, p.height))
         val asset = muse.assets.add(muse.newId(), "${p.name} – ${low.name} (merged)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
-        val merged = low.copy(opacity = 1f, strokes = emptyList(), vector = false, mask = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+        val merged = low.copy(opacity = 1f, strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
         muse.commit(this, "drawing_merge_down", p, p.copy(layers = p.layers.take(i - 1) + merged + p.layers.drop(i + 1)).tidy())
         buildJsonObject { put("layerId", merged.id) }
     },
@@ -753,7 +759,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "size" to sNum("Brush diameter in px, default 8.", 0.5, 1000),
             opacity,
             "erase" to sBool("Erase instead of paint. Default false."),
-            "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft.", *BRUSHES.toTypedArray()),
+            "brush" to sEnum("Brush type, default round: pencil is grainy, marker flat and translucent, airbrush soft. smudge drags the paint already on the layer along the stroke (opacity = strength); mixer blends color into it like a wet brush.", *(BRUSHES + PIXEL_BRUSHES).toTypedArray()),
             "mirror" to sBool("Symmetry: also paint the stroke mirrored left-right about the canvas centre. Default false."),
             symmetryProp, withinProp,
             "perspective" to buildJsonObject { put("type", "array"); put("description", "Perspective ruler: 1-3 vanishing points [[x, y], ...]; the stroke snaps to the guide (toward a point, or vertical / horizontal) nearest the way it runs."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
@@ -767,7 +773,11 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
         val s0 = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
-            a.opt("brush") { choice(it, BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
+            a.opt("brush") { choice(it, BRUSHES + PIXEL_BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
+        if (s0.brush in PIXEL_BRUSHES) {
+            if (l.vector || a.onMask(l)) fail("${s0.brush} works on paint layers, not on a vector layer or a mask.")
+            if (s0.erase || s0.spec != null) fail("${s0.brush} takes no 'erase' or custom tip.")
+        }
         val sym = a.symmetry(p)
         val s = a.opt("perspective") { k ->
             val vp = points(k).chunked(3).flatMap { it.take(2) }
@@ -1048,6 +1058,30 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_transform_layers", p, p.transformedTogether(members, a) { "Those layers are empty; nothing to transform." })
         buildJsonObject { put("layers", members.size) }
     },
+    Tool("drawing_set_layer_tone", "Tone adjustment on a drawing layer's pixels, non-destructive: levels, curves (master and per channel), and a gradient map (recolour by brightness). Give only what changes; reset removes it all.", false,
+        objectSchema(projectId, layerId,
+            "curve" to curveProp("Master curve on R, G and B"), "red" to curveProp("Red curve"), "green" to curveProp("Green curve"), "blue" to curveProp("Blue curve"),
+            "inBlack" to sNum("Levels: input black point 0-1.", 0, 1), "inWhite" to sNum("Levels: input white point 0-1.", 0, 1), "gamma" to sNum("Levels: mid-tones, 0.1-10 (>1 brighter).", 0.1, 10),
+            "outBlack" to sNum("Levels: output black 0-1.", 0, 1), "outWhite" to sNum("Levels: output white 0-1.", 0, 1),
+            "gradientMap" to buildJsonObject { put("type", "array"); put("description", "Colours from dark to light (2-8); [] removes the map."); putJsonObject("items") { put("type", "string") } },
+            "gradientAmount" to sNum("How much of the gradient map shows, 0-1.", 0, 1),
+            "reset" to sBool("Remove the whole tone adjustment."), required = listOf("projectId", "layerId"))) { a ->
+        val p = drawing(a)
+        val l = p.editable(a.str("layerId"))
+        val t0 = if (a.opt("reset") { bool(it) } == true) Tone() else l.tone ?: Tone()
+        fun curve(k: String, old: List<Float>) = a.opt(k) { v ->
+            val pts = array(v).flatMap { e -> (e as? JsonArray)?.takeIf { it.size == 2 }?.map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'$k' takes [x, y] points.") } ?: fail("'$k' takes [x, y] points.") }
+            if (pts.isNotEmpty() && (pts.size !in 4..32 || pts.any { it !in 0f..1f })) fail("'$k' takes 2 to 16 points [x, y] in 0..1.")
+            pts.chunked(2).sortedBy { it[0] }.distinctBy { it[0] }.flatten().also { if (it.size < pts.size) fail("'$k' has two points at the same x.") }
+        } ?: old
+        val lv = t0.levels.let { o -> Levels(a.opt("inBlack") { float(it, 0f, 1f) } ?: o.inBlack, a.opt("inWhite") { float(it, 0f, 1f) } ?: o.inWhite,
+            a.opt("gamma") { float(it, 0.1f, 10f) } ?: o.gamma, a.opt("outBlack") { float(it, 0f, 1f) } ?: o.outBlack, a.opt("outWhite") { float(it, 0f, 1f) } ?: o.outWhite) }
+        if (lv.inWhite <= lv.inBlack) fail("The input white point must be above the black point.")
+        val map = a.opt("gradientMap") { v -> array(v).map { e -> (e as? JsonPrimitive)?.contentOrNull?.let(::normalizeColor) ?: fail("'gradientMap' takes colours like #RRGGBB.") }.also { if (it.isNotEmpty() && it.size !in 2..8) fail("'gradientMap' takes 2 to 8 colours.") } } ?: t0.gradient
+        val t = Tone(curve("curve", t0.curve), curve("red", t0.red), curve("green", t0.green), curve("blue", t0.blue), lv, map, a.opt("gradientAmount") { float(it, 0f, 1f) } ?: t0.gradientAmount)
+        muse.commit(this, "drawing_set_layer_tone", p, p.withLayer(l.copy(tone = t.takeUnless { it.identity })))
+        buildJsonObject { put("layerId", l.id); put("tone", !t.identity) }
+    },
     Tool("drawing_set_layer_mask", "Non-destructive layer mask: hide parts of a drawing layer without erasing them. action add (fill reveal: all shows; hide: nothing shows until painted back), remove (the layer shows whole again), apply (bake it in: hidden parts are really removed and the layer becomes a picture). Without action: turn it off/on (enabled) or swap what shows (invert). Paint the mask with target mask on drawing_draw_stroke, drawing_gradient, drawing_fill (lasso) and drawing_selection (fill / delete).", false,
         objectSchema(projectId, layerId, "action" to sEnum("What to do; leave out to only change enabled / invert.", "add", "remove", "apply"),
             "fill" to sEnum("With add: reveal (default) or hide.", "reveal", "hide"), "enabled" to sBool("Use the mask (true) or show the layer whole for now."),
@@ -1066,7 +1100,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
                 val alone = p.copy(background = "#00000000", layers = listOf(l.copy(visible = true, opacity = 1f, blend = "normal", clip = false, folder = null)), folders = emptyList())
                 val png = muse.platform.render(alone, max(p.width, p.height))
                 val asset = muse.assets.add(muse.newId(), "${p.name} – ${l.name} (masked)".take(100), png.bytes, "image/png", png.width, png.height, p.id, muse.clock(), hidden = true)
-                l.copy(strokes = emptyList(), vector = false, mask = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
+                l.copy(strokes = emptyList(), vector = false, mask = null, adjust = null, blur = 0f, tone = null, image = PlacedImage(asset.id, 0f, 0f, p.width.toFloat(), p.height.toFloat()))
             }
             else -> {
                 val m = l.mask ?: fail("Layer '${l.name}' has no mask; add one with action add.")
@@ -1767,7 +1801,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("studio_add_audio_track", "Add music or a voice-over from an audio asset, starting at startMs on the timeline.", false,
         objectSchema(projectId, "assetId" to sStr("Audio asset id from assets_search."), "startMs" to ms("Where on the timeline it starts. Default 0."),
             "trimStartMs" to ms("Where in the source to start. Default 0."), "trimEndMs" to ms("Where in the source to stop. Default its end, or the end of the video."),
-            "volume" to sNum("0 = silent, 1 = original.", 0, 2), required = listOf("projectId", "assetId"))) { a ->
+            "volume" to sNum("0 = silent, 1 = original.", 0, 2), "track" to sInt("Audio lane 0-${Limits.MAX_AUDIO_TRACKS - 1}, see studio_set_audio_track. Default 0.", 0, Limits.MAX_AUDIO_TRACKS - 1),
+            required = listOf("projectId", "assetId"))) { a ->
         val p = video(a)
         if (p.audio.size >= Limits.MAX_AUDIO) fail("A video can have at most ${Limits.MAX_AUDIO} audio clips.")
         val asset = media(a.str("assetId"), "audio")
@@ -1776,7 +1811,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         // by default stop where the video ends, so music does not run on in silence
         val fitEnd = if (p.durationMs > start) min(asset.durationMs ?: Long.MAX_VALUE, trimStart + p.durationMs - start) else null
         val (s, e) = a.trim(asset, trimStart, fitEnd)
-        val c = AudioClip(muse.newId(), asset.id, start, s, e, a.opt("volume") { float(it, 0f, 2f) } ?: 1f)
+        val c = AudioClip(muse.newId(), asset.id, start, s, e, a.opt("volume") { float(it, 0f, 2f) } ?: 1f, track = a.opt("track") { int(it, 0, Limits.MAX_AUDIO_TRACKS - 1) } ?: 0)
         muse.commit(this, "studio_add_audio_track", p, p.copy(audio = p.audio + c))
         buildJsonObject { put("clipId", c.id); put("startMs", start); put("lengthMs", c.lengthMs) }
     },
@@ -1801,6 +1836,20 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "studio_set_audio", p, after)
         buildJsonObject { put("fadeInMs", fin); put("fadeOutMs", fout); put("volumeKeys", keys.size) }
     },
+    Tool("studio_set_audio_track", "Set an audio lane's own controls: name, volume, mute, solo, and ducking. Mark the narration lane voice=true and give music lanes duck (0-1): they get that much quieter while a voice clip plays.", false,
+        objectSchema(projectId, "track" to sInt("Lane 0-${Limits.MAX_AUDIO_TRACKS - 1}.", 0, Limits.MAX_AUDIO_TRACKS - 1), "name" to sStr("Lane name."), "volume" to sNum("Lane volume, 0-2.", 0, 2),
+            "muted" to sBool("Silence the lane."), "solo" to sBool("Play only solo lanes."), "voice" to sBool("This lane is narration: it ducks the others."),
+            "duck" to sNum("How much quieter this lane gets under a voice lane, 0 (not at all) to 1 (silent).", 0, 1), required = listOf("projectId", "track"))) { a ->
+        val p = video(a)
+        val i = a.int("track", 0, Limits.MAX_AUDIO_TRACKS - 1)
+        val t = p.audioTrack(i)
+        val n = t.copy(name = a.opt("name") { str(it).take(40) } ?: t.name, volume = a.opt("volume") { float(it, 0f, 2f) } ?: t.volume,
+            muted = a.opt("muted") { bool(it) } ?: t.muted, solo = a.opt("solo") { bool(it) } ?: t.solo, voice = a.opt("voice") { bool(it) } ?: t.voice,
+            duck = a.opt("duck") { float(it, 0f, 1f) } ?: t.duck)
+        val lanes = (0..maxOf(i, p.audioTracks.lastIndex)).map { if (it == i) n else p.audioTrack(it) }
+        muse.commit(this, "studio_set_audio_track", p, p.copy(audioTracks = lanes))
+        buildJsonObject { put("track", i) }
+    },
     Tool("studio_crossfade_audio", "Crossfade two audio clips: the second moves to start durationMs before the first ends, the first fades out and the second fades in over that time.", false,
         objectSchema(projectId, "fromClipId" to sStr("The audio clip that ends."), "toClipId" to sStr("The audio clip that follows."), "durationMs" to ms("Crossfade length, default 1000."),
             required = listOf("projectId", "fromClipId", "toClipId"))) { a ->
@@ -1818,10 +1867,12 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("studio_trim_clip", "Trim a video or audio clip, change its volume, or (audio) move it on the timeline. Give only what changes.", false,
         objectSchema(projectId, "clipId" to sStr("Clip id from projects_get_state."), "trimStartMs" to ms("New start in the source."), "trimEndMs" to ms("New end in the source."),
             "durationMs" to ms("Image clips: new duration."), "volume" to sNum("0 = silent, 1 = original.", 0, 2), "startMs" to ms("Audio only: new position on the timeline."),
+            "track" to sInt("Audio only: move to this lane.", 0, Limits.MAX_AUDIO_TRACKS - 1),
             "ripple" to sBool("Ripple: overlays, audio and markers after the change move with it, so no gap or overlap opens. Default false."), required = listOf("projectId", "clipId"))) { a ->
         val p = video(a)
         val id = a.str("clipId")
         val after = p.clip(id)?.let { c ->
+            if (a.has("track")) fail("'track' only applies to audio clips.")
             if (a.has("startMs")) fail("'startMs' only applies to audio clips; reorder video clips with studio_move_clip.")
             val asset = muse.assets.get(c.assetId) ?: fail("The asset of clip '$id' is missing.")
             val n = if (asset.type == "image") {
@@ -1839,7 +1890,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             if (a.has("durationMs")) fail("Audio clips take trimStartMs/trimEndMs.")
             val asset = muse.assets.get(c.assetId) ?: fail("The asset of clip '$id' is missing.")
             val (s, e) = a.trim(asset, c.trimStartMs, c.trimEndMs)
-            val n = c.copy(trimStartMs = s, trimEndMs = e, volume = a.opt("volume") { float(it, 0f, 2f) } ?: c.volume, startMs = a.opt("startMs") { ms(it) } ?: c.startMs)
+            val n = c.copy(trimStartMs = s, trimEndMs = e, volume = a.opt("volume") { float(it, 0f, 2f) } ?: c.volume, startMs = a.opt("startMs") { ms(it) } ?: c.startMs,
+                track = a.opt("track") { int(it, 0, Limits.MAX_AUDIO_TRACKS - 1) } ?: c.track)
             p.copy(audio = p.audio.map { if (it.id == id) n else it })
         } ?: fail("No clip '$id'. Clips: ${(p.clips.map { it.id } + p.audio.map { it.id }).joinToString()}.")
         muse.commit(this, "studio_trim_clip", p, after)
