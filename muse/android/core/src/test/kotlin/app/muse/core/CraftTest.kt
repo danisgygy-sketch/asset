@@ -3,6 +3,7 @@ package app.muse.core
 import kotlinx.serialization.json.*
 import java.io.File
 import java.nio.file.Files
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.*
 
@@ -206,5 +207,38 @@ class CraftTest {
         assertTrue(e["error"]!!.jsonPrimitive.content.contains("dir"))
         val both = m.call("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer); put("points", pts(1, 1, 2, 2)); put("pen", buildJsonObject { put("from", "chin") }) })
         assertTrue(both["error"]!!.jsonPrimitive.content.contains("one of them"))
+    }
+
+    @Test fun `a figure bends along its line of action and keeps its proportions`() {
+        val straight = figureGuide("stand", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, action = listOf(500f, 100f, 500f, 1600f))
+        val hp = straight.head.r * 2.42f
+        assertEquals(1500f / 7.5f, hp, 5f) // as tall as the line, 7.5 heads
+        assertEquals(500f, straight.marks["chest"]!!.first, 0.5f)
+        val bent = figureGuide("stand", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, action = penPath(500f to 100f, listOf(PenMove(to = 500f to 1600f, bend = 0.2f))).chunked(3).flatMap { it.take(2) })
+        assertTrue(bent.marks["waist"]!!.first < 450f, "waist ${bent.marks["waist"]}") // bulges to the right of the way down: the viewer's left
+        assertTrue(abs(bent.head.roll) > 10f) // the head tilts with the line
+        // arms stay their length however the body bends
+        fun arm(c: Construction) = hypot(c.marks["elbow_left"]!!.first - c.marks["shoulder_left"]!!.first, c.marks["elbow_left"]!!.second - c.marks["shoulder_left"]!!.second) / (c.head.r * 2.42f)
+        assertEquals(arm(straight), arm(bent), 0.01f)
+        val female = figureGuide("stand", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, "female", listOf(500f, 100f, 500f, 1600f))
+        fun width(c: Construction, a: String, b: String) = abs(c.marks[b]!!.first - c.marks[a]!!.first)
+        assertTrue(width(female, "shoulder_left", "shoulder_right") < width(straight, "shoulder_left", "shoulder_right"))
+        assertTrue(width(female, "hip_left", "hip_right") > width(straight, "hip_left", "hip_right"))
+        // shoulders and hips tilt against each other in contrapposto
+        val tilted = figureGuide("contrapposto", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, action = listOf(500f, 100f, 500f, 1600f), shoulderTilt = -10f, hipTilt = 10f)
+        fun slope(c: Construction, a: String, b: String) = Math.toDegrees(kotlin.math.atan2((c.marks[b]!!.second - c.marks[a]!!.second).toDouble(), (c.marks[b]!!.first - c.marks[a]!!.first).toDouble()))
+        assertTrue(slope(tilted, "shoulder_left", "shoulder_right") < slope(straight, "shoulder_left", "shoulder_right") - 5)
+        assertTrue(slope(tilted, "hip_left", "hip_right") > slope(figureGuide("contrapposto", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, action = listOf(500f, 100f, 500f, 1600f)), "hip_left", "hip_right") + 5)
+        // through the tools: a pen line of action, proportions back, and measuring in heads
+        val (pid, _) = doc()
+        ok("drawing_create_document", buildJsonObject { put("name", "Big"); put("width", 800); put("height", 1600) })
+        val big = m.projectList().first { it.name == "Big" }.id
+        val r = ok("drawing_construct", buildJsonObject { put("projectId", big); put("build", "female")
+            put("lineOfAction", buildJsonObject { putJsonArray("from") { add(400); add(100) }; putJsonArray("moves") { addJsonObject { putJsonArray("to") { add(420); add(1500) }; put("bend", -0.1) } } }) })["result"]!!.jsonObject
+        assertEquals(7.5f, r["proportions"]!!.jsonObject["heightInHeads"]!!.jsonPrimitive.float, 0.3f)
+        val meas = ok("drawing_measure", buildJsonObject { put("projectId", big); put("from", "shoulder_left"); put("to", "shoulder_right") })["result"]!!.jsonObject
+        assertEquals(r["proportions"]!!.jsonObject["shouldersInHeads"]!!.jsonPrimitive.float, meas["heads"]!!.jsonPrimitive.float, 0.02f)
+        assertEquals(2, drawing(big).layers.last().strokes.count { it.color == "#FFE0475B" } + 1) // the red line of action is on the guide
+        assertTrue(m.call("drawing_construct", buildJsonObject { put("projectId", pid); put("lineOfAction", buildJsonObject { putJsonArray("from") { add(1); add(1) }; putJsonArray("moves") { addJsonObject { putJsonArray("to") { add(2); add(3) } } } }) })["error"]!!.jsonPrimitive.content.contains("64 px"))
     }
 }

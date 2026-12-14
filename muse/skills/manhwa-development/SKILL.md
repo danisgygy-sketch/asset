@@ -27,7 +27,7 @@ Open these pictures (Read the PNG files next to this skill) before drawing. They
 | `images/webtoon-panels.png` | laying out an episode |
 | `images/bridgman/*.jpg` | construction: gesture, body masses, head blocks, eyes, nose/mouth, hands (public-domain plates, 1920) |
 
-Deeper notes, read when the task needs them: `references/light-and-form.md`, `references/anatomy.md`,
+Deeper notes, read when the task needs them: `references/gesture.md` (first), `references/light-and-form.md`, `references/anatomy.md`,
 `references/lineart.md`, `references/colour-and-shading.md`, `references/webtoon-panels.md`,
 `references/model-sheet.md`, and `references/muse-recipes.md` (exact tool calls — read this one every time).
 `references/sources.md` lists video tutorials (YouTube) and articles per topic, and the licences of these pictures.
@@ -38,8 +38,17 @@ Deeper notes, read when the task needs them: `references/light-and-form.md`, `re
    palette of 4–6 base colours with shadow and light versions (see shadow-colours.png).
 2. **Canvas and layers**: `drawing_create_document` (character 1600×2000; webtoon 1600 wide), then layers from
    bottom to top: `Sketch`, `Flats`, `Shadow` (multiply, clip), `Light` (screen or add, clip), `Lines`, `Effects`.
-3. **Construction**: `projects_watch` first, so every change shows you the picture. Then one
-   `drawing_construct` call (pose, view, framing, heads) lays a mannequin or a turned Loomis head on its own faint
+3. **Line of action and proportion first: they matter more than anything after them** (read
+   references/gesture.md before the first figure). A figure with a stiff
+   spine or wrong lengths stays amateur however well it is rendered. `projects_watch` first, so every change shows
+   you the picture. Decide the gesture in one long curve (C for a lean or a bend, S for contrapposto and walking;
+   never a straight line unless the pose is meant to be stiff) and draw it as `lineOfAction` in
+   `drawing_construct` with `build` (male: shoulders ~2 heads wide, hips ~1.3; female: shoulders ~1.5-1.7, hips
+   wider than the waist), `shoulderTilt` / `hipTilt` (against each other: contrapposto) and `heads` (7.5 adult, 8 heroic or long-legged manhwa, 6 teen, 3-4 chibi). The spine,
+   hips and legs bend along it and the head tilts with it. Read `proportions` in the result, and every few strokes
+   check your own lines with `drawing_measure` (shoulder to shoulder, shoulder to wrist ~3 heads, hip to ankle
+   ~3.5 heads, more on stylised legs; the angle of the shoulders against the hips). Fix drift before inking.
+   Without a line of action, one `drawing_construct` call (pose, view, framing, heads) lays a mannequin or a turned Loomis head on its own faint
    layer, fitted to the canvas, and names its points (crown, eye_left, nose, mouth, chin, jaw_left, ear_right,
    shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
    From now on **draw by name, not by guessing pixels**: `"points": ["ear_left", "jaw_left", "chin", "jaw_right",

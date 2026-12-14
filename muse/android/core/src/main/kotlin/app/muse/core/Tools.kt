@@ -1288,6 +1288,10 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "place" to sEnum("Where across the box it stands, default center.", *PLACES.keys.toTypedArray()),
             "box" to buildJsonObject { put("type", "array"); put("description", "Fit inside this box [x, y, width, height] (e.g. a panel) instead of the whole canvas."); putJsonObject("items") { put("type", "number") } },
             "flip" to sBool("Mirror the pose left-right. Default false."),
+            "build" to sEnum("Body build, default male: female has narrower shoulders and wider hips.", "male", "female"),
+            "shoulderTilt" to sNum("Tilt the shoulder line, degrees (+ clockwise: the viewer's left shoulder goes up). In contrapposto it tilts against hipTilt: the hip over the weight-bearing leg goes up, the shoulder above it down.", -45, 45),
+            "hipTilt" to sNum("Tilt the hip line, degrees (+ clockwise).", -45, 45),
+            "lineOfAction" to buildJsonObject { put("type", "object"); put("description", "Draw the line of action first, like an artist: one long C or S curve from the top of the head to the feet, as a pen {from, moves} (see drawing_draw_stroke). The figure is as tall as the line and its spine, hips and legs bend along it, the head tilting with it; framing, box and place are ignored. A straight line gives a stiff figure: curve it.") },
             "prefix" to sStr("Name the landmarks prefix.name (e.g. \"b\" gives b.chin) for a second character; default none. Landmarks with the same prefix are replaced."),
             "layerId" to sStr("Draw on this layer instead of a new Construction layer."),
             "color" to sColor("Guide colour, default blue."), required = listOf("projectId"))) { a ->
@@ -1295,15 +1299,22 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val framing = a.opt("framing") { choice(it, FRAMINGS) } ?: "full"
         val box = a.opt("box") { k -> array(k).map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'box' must be 4 numbers.") }.also { if (it.size != 4 || it[2] < 16 || it[3] < 16) fail("'box' must be [x, y, width, height], at least 16 px.") } }
             ?: listOf(0f, 0f, p.width.toFloat(), p.height.toFloat())
+        val action = if (a.has("lineOfAction")) Args(buildJsonObject { put("pen", a.obj("lineOfAction")) }).pen(p).also { pts ->
+            val n = pts.size / 3
+            if (n < 2 || hypot(pts[pts.size - 3] - pts[0], pts[pts.size - 2] - pts[1]) < 64) fail("'lineOfAction' must run at least 64 px from the head to the feet.")
+        } else null
         val yaw = a.opt("yaw") { float(it, -90f, 90f) } ?: HEAD_VIEWS[a.opt("view") { choice(it, HEAD_VIEWS.keys.toList()) } ?: "front"]!!
         val c = figureGuide(a.opt("pose") { choice(it, POSES.keys.toList()) } ?: "stand", framing, box[0], box[1], box[2], box[3],
             PLACES[a.opt("place") { choice(it, PLACES.keys.toList()) } ?: "center"]!!, a.opt("heads") { float(it, 2f, 9f) } ?: 7.5f,
-            yaw, a.opt("pitch") { float(it, -60f, 60f) } ?: 0f, a.opt("roll") { float(it, -60f, 60f) } ?: 0f, a.opt("flip") { bool(it) } ?: false)
+            yaw, a.opt("pitch") { float(it, -60f, 60f) } ?: 0f, a.opt("roll") { float(it, -60f, 60f) } ?: 0f, a.opt("flip") { bool(it) } ?: false,
+            a.opt("build") { choice(it, listOf("male", "female")) } ?: "male", action?.chunked(3)?.flatMap { it.take(2) },
+            a.opt("shoulderTilt") { float(it, -45f, 45f) } ?: 0f, a.opt("hipTilt") { float(it, -45f, 45f) } ?: 0f)
         val prefix = a.opt("prefix") { str(it, 20).trim().also { x -> if (!Regex("[a-z0-9_]+").matches(x)) fail("'prefix' takes a-z, 0-9 and _.") } }?.let { "$it." } ?: ""
         val head = c.marks["head"]!!; val chin = c.marks["chin"]!!
         val weight = maxOf(2f, hypot(chin.first - head.first, chin.second - head.second) / 40)
         val color = a.opt("color") { color(it) } ?: "#FF3D7EFF"
-        val strokes = c.lines.map { ln -> Stroke(muse.newId(), ln.chunked(2).flatMap { listOf(it[0], it[1], 1f) }, color, weight, at = muse.clock()) }
+        val strokes = c.lines.map { ln -> Stroke(muse.newId(), ln.chunked(2).flatMap { listOf(it[0], it[1], 1f) }, color, weight, at = muse.clock()) } +
+            (action?.let { listOf(Stroke(muse.newId(), it, "#FFE0475B", weight * 2, at = muse.clock())) } ?: emptyList()) // the line of action, in red like an artist's
         val kept = p.landmarks - CONSTRUCTION_NAMES.map { prefix + it }.toSet() // a new construction replaces its own points, not names set by hand
         val marks = kept + c.marks.map { (k, v) -> prefix + k to listOf(v.first, v.second) }
         if (marks.size > MAX_LANDMARKS) fail("A drawing keeps at most $MAX_LANDMARKS landmarks; remove some with drawing_landmarks.")
@@ -1320,7 +1331,31 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             put("layerId", if (a.has("layerId")) a.str("layerId") else next.layers.last().id)
             putJsonObject("landmarks") { c.marks.forEach { (k, v) -> putJsonArray(prefix + k) { add(v.first.roundToInt()); add(v.second.roundToInt()) } } }
             if (c.hidden.isNotEmpty()) putJsonArray("turnedAway") { c.hidden.forEach { add(prefix + it) } }
+            val hp = c.head.r * HEAD_RADII
+            fun d(a1: String, b1: String) = c.marks[a1]?.let { x -> c.marks[b1]?.let { y -> (hypot(x.first - y.first, x.second - y.second) / hp * 100).roundToInt() / 100f } }
+            putJsonObject("proportions") {
+                put("headPx", hp.roundToInt())
+                d("crown", "ground")?.let { put("heightInHeads", it) }
+                d("shoulder_left", "shoulder_right")?.let { put("shouldersInHeads", it) }
+                d("hip_left", "hip_right")?.let { put("hipsInHeads", it) }
+                d("hip_left", "ankle_left")?.let { put("legInHeads", it) }
+                put("check", "Measure your drawing against these with drawing_measure (e.g. shoulder to shoulder, chin to navel) and fix lengths that drift.")
+            }
             put("next", "Draw over it on a new layer using the names (e.g. a jaw: points [\"${prefix}ear_left\", \"${prefix}jaw_left\", \"${prefix}chin\", \"${prefix}jaw_right\", \"${prefix}ear_right\"] with smooth), then hide this layer.")
+        }
+    },
+    Tool("drawing_measure", "Measure like an artist holding up a pencil: the distance between two points (named or [x, y]) in px and in heads (the construction's head height), and the angle of the line between them (0 = right, 90 = down). Use it to check proportions (shoulders about 2 heads wide on a man, 1.5 on a woman; arm from shoulder to wrist about 3 heads; leg from hip to ankle about 3.5 heads, longer on stylised manhwa figures) and tilts (shoulders against hips).", true,
+        objectSchema(projectId, "from" to sStr("First point (a name such as \"shoulder_left\", \"40%,30%\")."), "to" to sStr("Second point."), required = listOf("projectId", "from", "to"))) { a ->
+        val p = drawing(a)
+        val (x1, y1) = p.point(a.str("from", 120), "'from'"); val (x2, y2) = p.point(a.str("to", 120), "'to'")
+        val px = hypot(x2 - x1, y2 - y1)
+        // heads of the character the point belongs to ("b.knee_left" is b's)
+        val pre = a.str("from", 120).substringBefore('.', "")
+        val head = (p.heads[pre] ?: p.heads[""] ?: p.heads.values.firstOrNull())?.let { it[2] * HEAD_RADII }
+        buildJsonObject {
+            put("px", (px * 10).roundToInt() / 10f)
+            head?.let { put("heads", (px / it * 100).roundToInt() / 100f) }
+            put("angle", (Math.toDegrees(kotlin.math.atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())) * 10).roundToInt() / 10.0)
         }
     },
     Tool("drawing_landmarks", "Name points on a drawing to draw by later (\"hand_hold\": [x, y] or any named point like \"wrist_right@20,0\"), remove names, or list them. Points named here work wherever points are taken: drawing_draw_stroke, lasso, wand, at, to.", false,

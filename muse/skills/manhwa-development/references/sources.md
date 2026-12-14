@@ -11,6 +11,13 @@
 Modern anime and manhwa tutorials are almost never CC0, so they are linked here rather than copied.
 
 ## Videos (checked to be online)
+Gesture and anatomy: line of action, tilt lines, pose, proportion (chosen by the Muse user; summed up in gesture.md)
+- king felli, "How to Hack the Line of Action. For the Last Time.": https://www.youtube.com/watch?v=g9amRCOg0Ec
+- Tanna_-, "Video Ini Tentang Pose dan Gesture": https://www.youtube.com/watch?v=_ukisz3rNxM
+- Miun Cartoon, "Cara menggambar gestur | Memahami Line of Action | Video 1": https://www.youtube.com/watch?v=00pwQUavD30
+- Arthantu Ikrar, "Menggambar Anatomi dan Pose, Ini Cara Simpel Belajarnya": https://www.youtube.com/watch?v=G0olHoMcxM8
+- mimhantu san, "Cara Benar Belajar Gambar Anatomi": https://www.youtube.com/watch?v=2d1_U9-19fg
+
 Learning path, from zero (Indonesian, chosen by the Muse user): what to learn in which order
 - mibambakso, "Baru Mulai Gambar?": https://www.youtube.com/watch?v=-_hSdzlgfzk
 - Riana Terbalik, "Tahapan Belajar Menggambar Anime": https://www.youtube.com/watch?v=t_Y33DmaJsE

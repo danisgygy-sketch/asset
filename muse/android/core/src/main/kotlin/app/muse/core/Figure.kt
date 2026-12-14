@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -78,17 +79,46 @@ fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Fl
     lines += visible(ring(0.38f, -70, 70))
     // the side plane: where the cranium is cut flat at the temple
     for (s in listOf(-1, 1)) lines += visible((0..360 step 10).map { d -> v(s * 0.75, 0.1 + 0.62 * sin(d.toFloat().rad()), 0.62 * cos(d.toFloat().rad())) }, 0.05f)
-    val jaw = listOf("ear_left", "jaw_left", "chin", "jaw_right", "ear_right").map { FACE[it]!! }
-    lines += visible(jaw, -0.35f)
+    lines += faceOutline(h)
     lines += visible(listOf(v(0, 0.6, 0.97), FACE["nose"]!!))
     val marks = LinkedHashMap<String, Pair<Float, Float>>(); val hidden = ArrayList<String>()
     marks["head"] = cx to cy
     FACE.forEach { (k, p) -> val t = turn(p); marks[k] = screen(t); if (t.z < -0.15f) hidden += k }
     for (s in listOf("left" to -1, "right" to 1)) {
         val t = turn(v(s.second * 0.42, 1.55, -0.15)); marks["neck_${s.first}"] = screen(t)
-        lines += visible(listOf(v(s.second * 0.42, 1.0, -0.15), v(s.second * 0.45, 2.3, -0.15)), -0.6f)
+        lines += visible(listOf(v(s.second * 0.42, 1.25, -0.15), v(s.second * 0.45, 2.3, -0.15)), -0.6f)
     }
     return Construction(lines, marks, hidden, h)
+}
+
+private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t.coerceIn(0f, 1f)
+/** Half the face's width at height y (cranium radii): the ball above the eyes, then a soft V to a small round chin. */
+private fun halfW(y: Float) = if (y < 0.4f) sqrt(maxOf(0.0001f, 1 - y * y))
+    else ((y - 0.4f) / 1.02f).coerceIn(0f, 1f).let { t -> 0.06f + 0.84f * (1 - t.pow(1.8f)).coerceAtLeast(0f).pow(0.75f) }
+private fun midZ(y: Float) = when { y < 0.4f -> sqrt(maxOf(0f, 1 - y * y)); y < 1.1f -> 0.92f; else -> lerp(0.92f, 0.55f, (y - 1.1f) / 0.32f) }
+/** A point on the face seen from the front at (x, y), with the nose and lips standing out. */
+private fun onFace(x: Float, y: Float): V {
+    val z = midZ(y) * sqrt(maxOf(0.02f, 1 - (x / halfW(y)).pow(2)))
+    val nose = 0.13f * maxOf(0f, 1 - abs(y - 0.84f) / 0.3f) * maxOf(0f, 1 - abs(x) / 0.14f)
+    val lips = 0.04f * maxOf(0f, 1 - abs(y - 1.1f) / 0.08f) * maxOf(0f, 1 - abs(x) / 0.16f)
+    return V(x, y, z + nose + lips)
+}
+
+/**
+ * The face's outline as it is turned: at each height, the points of the face that reach furthest left and right.
+ * On a turned face the trailing side's edge runs into the side of the head, so there only the jaw is drawn.
+ */
+private fun faceOutline(h: HeadPose): List<List<Float>> {
+    val left = ArrayList<Float>(); val right = ArrayList<Float>()
+    val (fromL, fromR) = when { h.yaw > 20 -> 0.85f to 0.15f; h.yaw < -20 -> 0.15f to 0.85f; else -> 0.15f to 0.15f }
+    var y = 0.15f
+    while (y <= 1.43f) {
+        val row = (0..48).map { i -> h.turn(onFace(-halfW(y) + 2 * halfW(y) * i / 48, y)) }
+        if (y >= fromL) h.screen(row.minBy { it.x }).let { left += it.first; left += it.second }
+        if (y >= fromR) h.screen(row.maxBy { it.x }).let { right += it.first; right += it.second }
+        y += 0.03f
+    }
+    return listOf(left + right.chunked(2).reversed().flatten())
 }
 
 /** Every name a construction gives a point. */
@@ -138,45 +168,106 @@ val POSES: Map<String, Map<String, Pair<Float, Float>>> = mapOf(
  * A mannequin to draw a character over: head (as [headGuide]), spine, rib cage, pelvis, limbs and joints, hands and feet.
  * Fitted into the box ([bx], [by], [bw], [bh]) so that [framing] fills it: full shows the whole figure, the others crop
  * at the knees, waist, bust or under the chin. [heads] is the figure's height in heads (7.5 adult, 6 teen, 3 chibi).
- * [place] is where across the box it stands (0-1); [flip] mirrors the pose.
+ * [place] is where across the box it stands (0-1); [flip] mirrors the pose; female narrows the shoulders and widens the hips.
+ * With [action] (a line of action, x, y pairs from the top of the head to the feet) the box is ignored: the figure is
+ * as tall as the line and bends along it, spine, hips and legs, and the head tilts with it.
  */
-fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, bh: Float, place: Float, heads: Float, yaw: Float, pitch: Float, roll: Float, flip: Boolean): Construction {
+fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, bh: Float, place: Float, heads: Float, yaw: Float, pitch: Float, roll: Float, flip: Boolean,
+                build: String = "male", action: List<Float>? = null, shoulderTilt: Float = 0f, hipTilt: Float = 0f): Construction {
     val j = LinkedHashMap(STAND).apply { putAll(POSES[pose] ?: error("pose")) }
+    if (build == "female") for ((n, xy) in j.toList()) {
+        val f = when { n.startsWith("hip") -> 1.15f; n.startsWith("knee") || n.startsWith("ankle") || n.startsWith("toe") || n == "pelvis" || n == "waist" || n == "chest" || n == "neck" -> 1f; else -> 0.78f }
+        j[n] = xy.first * f to xy.second
+    }
     val k = (heads - 1) / 6.5f // body length in heads
     val kx = maxOf(k, 0.55f)
     val ground = j.values.maxOf { it.second } * k
-    val cut = when (framing) { "full" -> ground + 0.08f; "knees" -> j["knee_left"]!!.second * k; "waist" -> j["pelvis"]!!.second * k; "bust" -> j["chest"]!!.second * k + 0.35f * k; else -> 0.45f }
-    val span = cut + 1f // crown is 1 head above the chin
-    val across = if (framing == "head") 1.05f else 2 * kx * j.values.maxOf { abs(it.first) } + 0.4f
-    var hp = minOf(bh * (if (framing == "full") 0.9f else 0.95f) / span, bw * 0.9f / across)
-    if (framing == "full") hp = minOf(hp, bh * 0.9f / span)
-    val top = if (framing == "full") by + (bh - span * hp) / 2 else by + bh * 0.05f
-    val cx = bx + bw * place
     val s = if (flip) -1f else 1f
-    fun at(n: String) = j[n]!!.let { (x, y) -> (cx + s * x * kx * hp) to (top + (1 + y * k) * hp) }
+    // where a point (x across, y down from the chin, both in heads) lands, and the way the body runs there (degrees from straight down)
+    val place2: (Float, Float) -> Pair<Pair<Float, Float>, Float>
+    val hp: Float
+    if (action != null && action.size >= 4) {
+        val pts = action.chunked(2).map { it[0] to it[1] }
+        val cum = MutableList(pts.size) { 0f }
+        for (i in 1 until pts.size) cum[i] = cum[i - 1] + hypot(pts[i].first - pts[i - 1].first, pts[i].second - pts[i - 1].second)
+        val len = cum.last().coerceAtLeast(1f)
+        hp = len / (1 + ground + 0.02f)
+        place2 = { x, y ->
+            val d = (1 + y) * hp
+            val i = (1 until pts.size).firstOrNull { cum[it] >= d } ?: (pts.size - 1)
+            val (a0, a1) = pts[i - 1] to pts[i]
+            val seg = (cum[i] - cum[i - 1]).coerceAtLeast(0.001f)
+            val t = (d - cum[i - 1]) / seg // past either end it carries on straight
+            val (tx, ty) = (a1.first - a0.first) / seg to (a1.second - a0.second) / seg
+            val (px, py) = a0.first + tx * seg * t to a0.second + ty * seg * t
+            // the normal points to the figure's right of the way down the line
+            val off = x * kx * hp * s
+            (px + ty * off to py - tx * off) to (atan2(ty, tx) * 180 / PI.toFloat() - 90f)
+        }
+    } else {
+        val cut = when (framing) { "full" -> ground + 0.08f; "knees" -> j["knee_left"]!!.second * k; "waist" -> j["pelvis"]!!.second * k; "bust" -> j["chest"]!!.second * k + 0.35f * k; else -> 0.45f }
+        val span = cut + 1f // crown is 1 head above the chin
+        // only what is above the cut needs to fit across
+        val across = if (framing == "head") 1.05f else 2 * kx * (j.values.filter { it.second * k <= cut }.maxOfOrNull { abs(it.first) } ?: 1f) + 0.4f
+        var h = minOf(bh * (if (framing == "full") 0.9f else 0.95f) / span, bw * 0.9f / across)
+        if (framing == "full") h = minOf(h, bh * 0.9f / span)
+        hp = h
+        val top = if (framing == "full") by + (bh - span * hp) / 2 else by + bh * 0.05f
+        val cx = bx + bw * place
+        place2 = { x, y -> (cx + s * x * kx * hp to top + (1 + y) * hp) to 0f }
+    }
+    fun bent(n: String) = j[n]!!.let { (x, y) -> place2(x, y * k).first }
+    fun turned(p: Pair<Float, Float>, c: Pair<Float, Float>, deg: Float): Pair<Float, Float> {
+        val a = deg * PI.toFloat() / 180; val (u, w) = p.first - c.first to p.second - c.second
+        return c.first + u * cos(a) - w * sin(a) to c.second + u * sin(a) + w * cos(a)
+    }
+    // the tilt lines: shoulders turn about the neck and hips about the pelvis, usually against each other (contrapposto)
+    fun warped(n: String) = when {
+        n.startsWith("shoulder_") && shoulderTilt != 0f -> turned(bent(n), bent("neck"), shoulderTilt)
+        n.startsWith("hip_") && hipTilt != 0f -> turned(bent(n), bent("pelvis"), hipTilt)
+        else -> bent(n)
+    }
+    fun at(n: String): Pair<Float, Float> {
+        val arm = Regex("(elbow|wrist|hand)_(left|right)").matchEntire(n) ?: return warped(n)
+        // arms hang off the shoulder as one piece, turned with the chest; only the body bends along the line of action
+        val sh = "shoulder_${arm.groupValues[2]}"
+        val (x0, y0) = j[sh]!!; val (x1, y1) = j[n]!!
+        val th = place2(0f, j["chest"]!!.second * k).second * PI.toFloat() / 180
+        val (u, w) = (x1 - x0) * kx * hp * s to (y1 - y0) * k * hp
+        val (bx0, by0) = warped(sh)
+        return bx0 + u * cos(th) - w * sin(th) to by0 + u * sin(th) + w * cos(th)
+    }
+    fun tilt(n: String) = j[n]!!.let { (_, y) -> place2(0f, y * k).second }
     val r = hp / HEAD_RADII
-    val chinY = top + hp
-    val head = headGuide(cx, chinY - 1.42f * r, r, s * yaw, pitch, roll)
+    val (hc, headTilt) = place2(0f, -1.42f * r / hp)
+    val head = headGuide(hc.first, hc.second, r, s * yaw, pitch, roll + headTilt)
     val lines = ArrayList(head.lines)
     val marks = LinkedHashMap(head.marks)
-    if (framing != "head") {
+    if (framing != "head" || action != null) {
         j.keys.forEach { marks[it] = at(it) }
-        marks["ground"] = cx to (top + (1 + ground) * hp)
+        marks["ground"] = place2(0f, ground).first
         fun line(vararg ns: String) { lines += ns.flatMap { at(it).toList() } }
         fun oval(x: Float, y: Float, rx: Float, ry: Float, ang: Float = 0f) { lines += (0..36).flatMap { i -> val t = 2 * PI.toFloat() * i / 36; val (u, w) = rx * cos(t) to ry * sin(t); listOf(x + u * cos(ang) - w * sin(ang), y + u * sin(ang) + w * cos(ang)) } }
-        lines += listOf(cx, chinY - 0.1f * hp) + at("neck").toList()
+        lines += place2(0f, -0.1f).first.toList() + at("neck").toList()
         line("shoulder_left", "neck", "shoulder_right")
+        // tilt lines through shoulders and hips, drawn long like an artist's, to compare their angles
+        for ((a1, b1) in listOf("shoulder_left" to "shoulder_right", "hip_left" to "hip_right")) {
+            val (p1, p2) = at(a1) to at(b1); val (dx, dy) = (p2.first - p1.first) * 0.35f to (p2.second - p1.second) * 0.35f
+            lines += listOf(p1.first - dx, p1.second - dy, p2.first + dx, p2.second + dy)
+        }
         lines += catmullRom(listOf("neck", "chest", "waist", "pelvis").flatMap { at(it).let { (x, y) -> listOf(x, y, 1f) } }, step = hp / 20).chunked(3).flatMap { it.take(2) }
         val (sl, sr) = at("shoulder_left") to at("shoulder_right")
-        val (wx, wy) = at("waist")
-        oval((sl.first + sr.first) / 2 * 0.5f + at("chest").first * 0.5f, (at("neck").second + wy) / 2 + 0.1f * hp * k, abs(sr.first - sl.first) * 0.32f, (wy - at("neck").second) * 0.4f)
+        // rib cage: an egg between the shoulders and the waist, turned with the body there
+        val (nx, ny) = at("neck"); val (wx, wy) = at("waist")
+        oval((nx + wx) / 2 * 0.9f + at("chest").first * 0.1f, (ny + wy) / 2 + 0.1f * hp * k, hypot(sr.first - sl.first, sr.second - sl.second) * 0.28f,
+            hypot(wx - nx, wy - ny) * 0.45f, tilt("chest") * PI.toFloat() / 180)
         val (hl, hr) = at("hip_left") to at("hip_right")
-        oval(at("pelvis").first, (hl.second + hr.second) / 2, abs(hr.first - hl.first) * 0.8f, 0.42f * k * hp, atan2(hr.second - hl.second, hr.first - hl.first))
+        oval(at("pelvis").first, (hl.second + hr.second) / 2, hypot(hr.first - hl.first, hr.second - hl.second) * 0.8f, 0.42f * k * hp, atan2(hr.second - hl.second, hr.first - hl.first))
         for (side in listOf("left", "right")) {
             line("shoulder_$side", "elbow_$side", "wrist_$side"); line("hip_$side", "knee_$side", "ankle_$side", "toe_$side")
             for (n in listOf("elbow_", "wrist_", "knee_", "ankle_")) at(n + side).let { (x, y) -> oval(x, y, 0.09f * hp, 0.09f * hp) }
             val (ax, ay) = at("wrist_$side"); val (tx, ty) = at("hand_$side")
-            oval((ax + tx) / 2, (ay + ty) / 2, hypot(tx - ax, ty - ay) / 2, 0.16f * hp * kx, atan2(ty - ay, tx - ax))
+            oval((ax + tx) / 2, (ay + ty) / 2, hypot(tx - ax, ty - ay) / 2, 0.12f * hp * kx, atan2(ty - ay, tx - ax))
         }
     }
     return Construction(lines, marks, head.hidden, head.head)

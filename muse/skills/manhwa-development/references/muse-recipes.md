@@ -22,9 +22,16 @@ Then one `projects_batch` (ids come back in each result; add layers bottom to to
 
 ## Construction without coordinates
 
+The line of action comes first: one C or S curve from the top of the head to the feet. The figure is as tall as
+the line, so its length sets the size; `bend` sets how much the body bends (0.1 gentle, 0.25 strong action).
+An S needs two moves: `[{"to": "52%,50%", "bend": 0.1}, {"to": "47%,94%", "bend": -0.1}]`.
+Without `lineOfAction`, `framing` and `box` place a stiffer figure (fine for a calm portrait).
+
 ```json
 {"tool": "projects_watch", "args": {"projectId": "P"}}
-{"tool": "drawing_construct", "args": {"projectId": "P", "pose": "contrapposto", "view": "three_quarter_left", "framing": "knees", "heads": 7.5}}
+{"tool": "drawing_construct", "args": {"projectId": "P", "pose": "contrapposto", "view": "three_quarter_left", "build": "female", "heads": 7.5,
+  "lineOfAction": {"from": "50%,6%", "moves": [{"to": "48%,94%", "bend": -0.12}]}}}
+{"tool": "drawing_measure", "args": {"projectId": "P", "from": "shoulder_left", "to": "shoulder_right"}}
 ```
 The result lists every landmark. Draw over it by name (left = the viewer's left):
 ```json
