@@ -11,6 +11,12 @@
 Modern anime and manhwa tutorials are almost never CC0, so they are linked here rather than copied.
 
 ## Videos (checked to be online)
+Learning path, from zero (Indonesian, chosen by the Muse user): what to learn in which order
+- mibambakso, "Baru Mulai Gambar?": https://www.youtube.com/watch?v=-_hSdzlgfzk
+- Riana Terbalik, "Tahapan Belajar Menggambar Anime": https://www.youtube.com/watch?v=t_Y33DmaJsE
+- Arthantu Ikrar, "Tahapan Belajar Menggambar | Tutorial Menggambar Anime / Manga": https://www.youtube.com/watch?v=0FF5IoW2DII
+- Arthantu Ikrar, "Menggambar Dasar 01 | Tutorial Menggambar Anime / Manga": https://www.youtube.com/watch?v=ZCutn4HvPa4
+
 Light, form and shading
 - Proko, "Shading Light and Form – Basics": https://www.youtube.com/watch?v=V3WmrWUEIJo
 - Proko, "Practical Guide to Realistic Shading": https://www.youtube.com/watch?v=n9iqa_uC9NQ
