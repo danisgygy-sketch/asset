@@ -13,7 +13,11 @@ const STATUS_TOOL = {
 
 const INSTRUCTIONS = 'Muse is a creative app on this phone with a Drawing Studio and a Creative Studio (posters). ' +
   'Start with projects_list or a create tool, read state with projects_get_state, and check your work with projects_render_preview. ' +
-  'Every change is undoable; projects_undo_last_agent_transaction reverts your last call.';
+  'Every change is undoable; projects_undo_last_agent_transaction reverts your last call. ' +
+  'To illustrate well: sketch, then ink with drawing_draw_stroke smooth+autoWeight (a few points make a clean curve); ' +
+  'drawing_auto_flat colours every closed area of the line art; drawing_select (wand on the flats) + drawing_shade gives form shadows and rim light; ' +
+  'put shadows on a multiply layer clipped to the flats. Send many strokes in one projects_batch, pass returnPreview to see each change, ' +
+  'zoom with projects_render_preview region (+ grid to read coordinates), and read exact colours and bounds with drawing_inspect.';
 
 /** Turns an adapter reply into MCP tool-call content. */
 export function toContent(reply) {
@@ -24,7 +28,10 @@ export function toContent(reply) {
     return { content: [{ type: 'image', data: imageBase64, mimeType: mimeType || 'image/png' }, { type: 'text', text: JSON.stringify(rest) }] };
   }
   const changed = reply.changed?.length ? { changed: reply.changed } : {};
-  return { content: [{ type: 'text', text: JSON.stringify({ ...changed, result }) }] };
+  const content = [{ type: 'text', text: JSON.stringify({ ...changed, result }) }];
+  // returnPreview: the picture after the change
+  if (typeof reply.preview?.imageBase64 === 'string') content.push({ type: 'image', data: reply.preview.imageBase64, mimeType: reply.preview.mimeType || 'image/png' });
+  return { content };
 }
 
 export function createServer(client = new AppClient(loadConfig())) {

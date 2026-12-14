@@ -63,7 +63,16 @@ class Muse(
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val openTx = HashMap<String, Tx>()
 
-    val tools: List<Tool> = buildTools()
+    /** Every change to a project also takes returnPreview: the picture after the change comes back with the result. */
+    val tools: List<Tool> = buildTools().map { t ->
+        if (t.readOnly || "projectId" !in t.allowedKeys) t
+        else Tool(t.name, t.description, false, buildJsonObject {
+            t.inputSchema.forEach { (k, v) ->
+                if (k == "properties") putJsonObject(k) { v.jsonObject.forEach { (pk, pv) -> put(pk, pv) }; put("returnPreview", sBool("Also return a small picture of the project after this change, to check it without another call. Default false.")) }
+                else put(k, v)
+            }
+        }, t.handler)
+    }
     private val toolMap = tools.associateBy { it.name }
 
     /** Project files that failed to load (corrupt or from a newer version). */
@@ -111,10 +120,14 @@ class Muse(
         }
         if (!t.readOnly) addLog(LogEntry(0, clock(), actor, tool, true, ctx.projectId, summarize(args)))
         if (ctx.changed.isNotEmpty() || !t.readOnly) listeners.forEach { it() }
+        // a failed picture never fails the change that already happened
+        val shot = if ((args["returnPreview"] as? JsonPrimitive)?.booleanOrNull != true) null
+            else ctx.projectId?.let { snapshot[it] }?.let { p -> try { platform.render(p, PREVIEW_SIZE) } catch (e: Exception) { null } }
         return buildJsonObject {
             put("ok", true)
             put("result", result)
             putJsonArray("changed") { ctx.changed.forEach { add(it) } }
+            shot?.let { putJsonObject("preview") { put("mimeType", it.mimeType); put("width", it.width); put("height", it.height); put("imageBase64", java.util.Base64.getEncoder().encodeToString(it.bytes)) } }
         }
     }
 
@@ -221,5 +234,6 @@ class Muse(
     companion object {
         const val MAX_HISTORY = 300
         const val MAX_LOG = 300
+        const val PREVIEW_SIZE = 768
     }
 }

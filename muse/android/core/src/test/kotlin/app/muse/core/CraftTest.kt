@@ -1,0 +1,120 @@
+package app.muse.core
+
+import kotlinx.serialization.json.*
+import java.io.File
+import java.nio.file.Files
+import kotlin.math.hypot
+import kotlin.test.*
+
+class CraftTest {
+    private val dir: File = Files.createTempDirectory("craft").toFile()
+    private var n = 0
+    private val fake = FakePlatform().apply {
+        // a black ring outline (r 30 around 50,50) on transparency, like a line art layer
+        picture = { p, max ->
+            val s = minOf(1f, max.toFloat() / maxOf(p.width, p.height)); val w = (p.width * s).toInt(); val h = (p.height * s).toInt()
+            Platform.Pixels(IntArray(w * h) { i -> val d = hypot(i % w / s - 50f, i / w / s - 50f); if (d in 29f..31.5f) -0x1000000 else 0 }, w, h)
+        }
+    }
+    private val m = Muse(ProjectStore(File(dir, "projects")), AssetStore(File(dir, "assets")), fake, newId = { "id${++n}" }, clock = { 1000L })
+    private val agent = agentActor("s1")
+
+    private fun ok(tool: String, a: JsonObject, actor: String = USER): JsonObject {
+        val r = m.call(tool, a, actor)
+        assertTrue(r["ok"]!!.jsonPrimitive.boolean, "$tool failed: ${r["error"]}")
+        return r
+    }
+    private fun pts(vararg xy: Number) = buildJsonArray { xy.toList().chunked(2).forEach { (x, y) -> add(buildJsonArray { add(x); add(y) }) } }
+    private fun doc(): Pair<String, String> = ok("drawing_create_document", buildJsonObject { put("name", "D"); put("width", 100); put("height", 100) })["result"]!!.jsonObject
+        .let { it["projectId"]!!.jsonPrimitive.content to it["layerId"]!!.jsonPrimitive.content }
+    private fun drawing(id: String) = m.project(id) as DrawingProject
+
+    @Test fun `smooth curves pass through the points and auto weight tapers the ends`() {
+        val c = catmullRom(listOf(0f, 0f, 1f, 50f, 40f, 1f, 100f, 0f, 1f))
+        assertTrue(c.size / 3 > 20)
+        assertTrue(c.chunked(3).any { (x, y) -> hypot(x - 50f, y - 40f) < 0.01f })
+        assertEquals(listOf(100f, 0f), c.takeLast(3).take(2))
+        val w = autoWeight(c)
+        val mid = w[(w.size / 3 / 2) * 3 + 2]
+        assertTrue(w[2] < 0.2f && w[w.size - 1] < 0.2f && mid > 0.5f, "ends ${w[2]} mid $mid")
+        val closed = catmullRom(listOf(0f, 0f, 1f, 10f, 0f, 1f, 10f, 10f, 1f, 0f, 10f, 1f), closed = true)
+        assertTrue(hypot(closed[closed.size - 3] - closed[0], closed[closed.size - 2] - closed[1]) < 3f) // ends just before the start
+    }
+
+    @Test fun `shade follows the form away from the light`() {
+        val w = 40
+        val disk = IntArray(w * w) { i -> if (hypot(i % w - 20f, i / w - 20f) <= 15f) 255 else 0 }
+        val s = shadeMask(disk, w, w, -1f, -1f, 6f)
+        assertTrue(s[(20 + 13) * w + 20 + 5] > 0) // bottom right rim is in shadow
+        assertEquals(0, s[(20 - 13) * w + 20 - 5]) // top left is lit
+        assertEquals(0, s[20 * w + 20]) // the middle too
+        assertTrue(s.indices.all { s[it] == 0 || disk[it] > 0 }) // never outside the form
+        val hi = shadeMask(disk, w, w, -1f, -1f, 6f, highlight = true)
+        assertTrue(hi[(20 - 13) * w + 20 - 5] > 0)
+    }
+
+    @Test fun `auto flat fills every closed area under the lines and shade paints a crescent`() {
+        val (pid, lines) = doc()
+        val r = ok("drawing_auto_flat", buildJsonObject { put("projectId", pid); put("lineLayerId", lines) })["result"]!!.jsonObject
+        val areas = r["areas"]!!.jsonArray
+        assertEquals(1, areas.size) // the inside of the ring; the outside touches the border
+        val seed = areas[0].jsonObject["seed"]!!.jsonArray.map { it.jsonPrimitive.float }
+        assertTrue(hypot(seed[0] - 50f, seed[1] - 50f) < 3f, "seed $seed")
+        val d = drawing(pid)
+        assertEquals(listOf(r["layerId"]!!.jsonPrimitive.content, lines), d.layers.map { it.id }) // flats go under the lines
+        assertEquals(FillOpts(ref = lines, gap = 2f), d.layers[0].strokes[0].fill)
+
+        val shadow = ok("drawing_add_layer", buildJsonObject { put("projectId", pid) })["result"]!!.jsonObject["layerId"]!!.jsonPrimitive.content
+        val sel = ok("drawing_select", buildJsonObject { put("projectId", pid); put("lasso", pts(30, 30, 70, 30, 70, 70, 30, 70)) })["result"]!!.jsonObject["selectionId"]!!.jsonPrimitive.content
+        val sh = ok("drawing_shade", buildJsonObject { put("projectId", pid); put("layerId", shadow); put("selection", sel); put("light", "left"); put("depth", 10) })["result"]!!.jsonObject
+        val st = drawing(pid).layers.first { it.id == shadow }.strokes.single()
+        assertEquals("selection", st.brush); assertEquals(sh["selectionId"]!!.jsonPrimitive.content, st.within)
+        val mask = fake.decode(m.assets.file(m.assets.get(st.within!!)!!).readBytes())
+        assertTrue(mask.px[50 * 100 + 65] ushr 24 > 0); assertEquals(0, mask.px[50 * 100 + 35] ushr 24) // right side, away from the light
+        assertContains(m.call("drawing_shade", buildJsonObject { put("projectId", pid); put("layerId", shadow); put("selection", "nope") })["error"]!!.jsonPrimitive.content, "drawing_select")
+    }
+
+    @Test fun `inspect, zoomed and gridded previews, filled shapes, smooth lasso`() {
+        val (pid, lid) = doc()
+        val r = ok("drawing_inspect", buildJsonObject { put("projectId", pid); put("layerId", lid); put("points", pts(80, 50, 50, 50)) })["result"]!!.jsonObject
+        assertEquals(listOf("#FF000000", "#00000000"), r["colors"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val b = r["bounds"]!!.jsonArray.map { it.jsonPrimitive.float }
+        assertTrue(b[0] in 18f..20f && b[2] in 62f..64f, "bounds $b")
+        // the whole picture sits on the white background
+        assertEquals("#FFFFFFFF", ok("drawing_inspect", buildJsonObject { put("projectId", pid); put("points", pts(50, 50)) })["result"]!!.jsonObject["colors"]!!.jsonArray[0].jsonPrimitive.content)
+
+        val z = ok("projects_render_preview", buildJsonObject { put("projectId", pid); put("region", buildJsonArray { add(10); add(20); add(40); add(30) }); put("grid", 10) })["result"]!!.jsonObject
+        assertEquals(40, z["width"]!!.jsonPrimitive.int); assertEquals(30, z["height"]!!.jsonPrimitive.int)
+        val img = fake.decode(java.util.Base64.getDecoder().decode(z["imageBase64"]!!.jsonPrimitive.content))
+        assertNotEquals(-1, img.px[5 * 40 + 10]) // a grid line at canvas x = 20
+        assertEquals(m.call("projects_render_preview", buildJsonObject { put("projectId", pid); put("region", buildJsonArray { add(500); add(500); add(4); add(4) }) })["ok"]!!.jsonPrimitive.boolean, false)
+
+        ok("drawing_create_shape", buildJsonObject { put("projectId", pid); put("layerId", lid); put("shape", "ellipse"); put("x", 40); put("y", 40); put("width", 10); put("height", 10); put("fill", true) })
+        assertEquals("lasso", drawing(pid).layers[0].strokes.last().brush)
+        ok("drawing_fill", buildJsonObject { put("projectId", pid); put("layerId", lid); put("lasso", pts(10, 10, 30, 10, 20, 30)); put("smooth", true) })
+        assertTrue(drawing(pid).layers[0].strokes.last().points.size / 3 > 10)
+        ok("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", lid); put("points", pts(0, 0, 50, 40, 100, 0)); put("smooth", true); put("autoWeight", true) })
+        assertTrue(drawing(pid).layers[0].strokes.last().points[2] < 0.2f)
+    }
+
+    @Test fun `a batch is one undo step, returnPreview sends a picture, and state shows blend and clip`() {
+        val (pid, lid) = doc()
+        val ops = buildJsonArray {
+            repeat(3) { i -> addJsonObject { put("tool", "drawing_draw_stroke"); putJsonObject("args") { put("layerId", lid); put("points", pts(i, 0, i, 50)) } } }
+            addJsonObject { put("tool", "drawing_update_layer"); putJsonObject("args") { put("layerId", lid); put("blend", "multiply"); put("clip", true) } }
+        }
+        val r = ok("projects_batch", buildJsonObject { put("projectId", pid); put("ops", ops); put("returnPreview", true) }, agent)
+        assertEquals(4, r["result"]!!.jsonObject["done"]!!.jsonPrimitive.int)
+        assertNotNull(r["preview"]!!.jsonObject["imageBase64"])
+        val layer = ok("projects_get_state", buildJsonObject { put("projectId", pid) })["result"]!!.jsonObject["layers"]!!.jsonArray[0].jsonObject
+        assertEquals("multiply", layer["blend"]!!.jsonPrimitive.content); assertEquals(true, layer["clip"]!!.jsonPrimitive.boolean)
+        assertNull(layer["strokes"]); assertNull(layer["locked"]) // defaults stay out
+        ok("projects_undo_last_agent_transaction", buildJsonObject {}, agent)
+        assertTrue(drawing(pid).layers[0].strokes.isEmpty())
+
+        val bad = ok("projects_batch", buildJsonObject { put("projectId", pid); put("ops", buildJsonArray { addJsonObject { put("tool", "drawing_fill"); putJsonObject("args") { put("layerId", "nope") } }; addJsonObject { put("tool", "projects_rename"); putJsonObject("args") { put("name", "X") } } }) })
+        assertEquals(0, bad["result"]!!.jsonObject["done"]!!.jsonPrimitive.int)
+        assertEquals(1, bad["result"]!!.jsonObject["results"]!!.jsonArray.size)
+        assertContains(m.call("projects_batch", buildJsonObject { put("projectId", pid); put("ops", buildJsonArray { addJsonObject { put("tool", "projects_batch") } }) })["error"]!!.jsonPrimitive.content, "another batch")
+    }
+}

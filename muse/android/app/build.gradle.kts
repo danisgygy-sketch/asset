@@ -16,8 +16,8 @@ android {
         applicationId = "app.muse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 101
-        versionName = "1.0.1"
+        versionCode = 102
+        versionName = "1.0.2"
     }
 
     // The release key lives outside the repo (docs/release.md): MUSE_KEYSTORE_PROPERTIES or ~/.muse/keystore.properties
@@ -58,6 +58,19 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+// The Manhwa Development skill ships inside the APK; the agent server hands it to Claude Code on the phone.
+val skillDir = layout.buildDirectory.dir("generated/skill")
+val packSkill by tasks.registering(Tar::class) {
+    from(rootProject.file("../skills")) { include("manhwa-development/**"); exclude("**/tools/**", "**/__pycache__/**") }
+    archiveFileName.set("manhwa-development.tgz")
+    destinationDirectory.set(skillDir.map { it.dir("bridge") })
+    compression = Compression.GZIP
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+android.sourceSets["main"].assets.srcDir(skillDir)
+tasks.named("preBuild") { dependsOn(packSkill) }
 
 dependencies {
     implementation(project(":adapter"))

@@ -290,6 +290,25 @@ class RendererTest {
         assertEquals(0xFFFFFF, shown.rgb(12, 60)) // outside the base: clipped away
     }
 
+    @Test fun aClippedMultiplyShadowDarkensTheBaseAndTheCacheAgrees() {
+        // skin base with a grey multiply shadow clipped to it: the shadow must darken the skin, not paint grey over it
+        val p = DrawingProject("d", "D", 100, 100, "#FFFFFFFF", listOf(
+            DrawingLayer("skin", "skin", strokes = listOf(Stroke("s", listOf(50f, 0f, 1f, 50f, 100f, 1f), "#FFFFC080", 40f))),
+            DrawingLayer("shadow", "shadow", clip = true, blend = "multiply", strokes = listOf(Stroke("h", listOf(0f, 50f, 1f, 100f, 50f, 1f), "#FF808080", 20f))),
+            DrawingLayer("line", "line", clip = true, strokes = listOf(Stroke("l", listOf(0f, 80f, 1f, 100f, 80f, 1f), "#FF0000FF", 6f))),
+        ))
+        val b = r.bitmap(p, 100)
+        assertEquals(128.0, Color.red(b.getPixel(50, 50)).toDouble(), 3.0)       // 255 × 0.5
+        assertEquals(96.0, Color.green(b.getPixel(50, 50)).toDouble(), 3.0)      // 192 × 0.5: skin's hue stays
+        assertEquals(0xFFFFFF, b.rgb(5, 50))                                      // nothing outside the skin
+        assertEquals(0x0000FF, b.rgb(50, 80)); assertEquals(0xFFFFFF, b.rgb(5, 80)) // a normal clipped layer still clips
+        for (id in listOf("skin", "shadow", "line")) {
+            val got = DrawingCache(r, 100).render(p, id)
+            for ((x, y) in listOf(50 to 50, 5 to 50, 50 to 80, 5 to 80, 50 to 20)) for (sh in listOf(0, 8, 16))
+                assertEquals("active $id at $x,$y", (b.getPixel(x, y) ushr sh and 0xFF).toDouble(), (got.getPixel(x, y) ushr sh and 0xFF).toDouble(), 3.0)
+        }
+    }
+
     @Test fun gradientsFiltersAndTurnedImages() {
         val g = r.bitmap(DrawingProject("d", "D", 100, 10, "#FFFFFFFF", listOf(DrawingLayer("a", "a", strokes = listOf(
             Stroke("g", listOf(0f, 5f, 1f, 100f, 5f, 1f), "#FF000000", 1f, brush = "gradient"))))), 100)

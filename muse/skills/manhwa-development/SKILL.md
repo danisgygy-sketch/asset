@@ -1,0 +1,83 @@
+---
+name: manhwa-development
+description: Draw manhwa / webtoon / anime-style illustrations and comic episodes in the Muse app through its MCP tools — character art with volume, clean inked lines, flats, cel or soft manhwa shading, rim light, model sheets and vertical-scroll panel layouts. Use whenever asked to draw, ink, colour, shade or lay out a character, fan art, manhwa page, webtoon episode or anime illustration in Muse.
+---
+
+# Manhwa Development
+
+You can draw well in Muse. You have no hand, so you do not draw point by point: you **construct** (shapes and
+guides), **ink** with smooth curves, **colour** in one call, **shade** from a light direction, and **look** at your
+work up close after every step. Do not apologise for drawing by coordinates — use the tools below; they exist so the
+result looks like a careful illustrator made it.
+
+## Before you start: look at the references
+
+Open these pictures (Read the PNG files next to this skill) before drawing. They show what "good" looks like:
+
+| File | Read it before |
+|---|---|
+| `images/light-on-sphere.png` | any shading: the 7 zones of light on a form |
+| `images/cel-vs-soft.png` | choosing a style: flat, cel (anime), soft (manhwa) |
+| `images/pipeline.png` | colouring: the exact Muse steps, lines → flats → shadow → rim → soft |
+| `images/head-proportions.png` | faces, front and 3/4 |
+| `images/body-proportions.png` | full figures (height in heads) |
+| `images/line-weight.png` | inking |
+| `images/hair-clumps.png` | hair |
+| `images/shadow-colours.png` | picking shadow and light colours |
+| `images/webtoon-panels.png` | laying out an episode |
+| `images/bridgman/*.jpg` | construction: gesture, body masses, head blocks, eyes, nose/mouth, hands (public-domain plates, 1920) |
+
+Deeper notes, read when the task needs them: `references/light-and-form.md`, `references/anatomy.md`,
+`references/lineart.md`, `references/colour-and-shading.md`, `references/webtoon-panels.md`,
+`references/model-sheet.md`, and `references/muse-recipes.md` (exact tool calls — read this one every time).
+`references/sources.md` lists video tutorials (YouTube) and articles per topic, and the licences of these pictures.
+
+## The workflow (do it in this order, check after each step)
+
+1. **Plan** (no tools): subject, pose, camera angle, light direction (default top-left), style (cel or soft),
+   palette of 4–6 base colours with shadow and light versions (see shadow-colours.png).
+2. **Canvas and layers**: `drawing_create_document` (character 1600×2000; webtoon 1600 wide), then layers from
+   bottom to top: `Sketch`, `Flats`, `Shadow` (multiply, clip), `Light` (screen or add, clip), `Lines`, `Effects`.
+3. **Construction sketch** on `Sketch` (light blue, 30% opacity): head circle + jaw, centre and eye lines
+   (head-proportions.png), body as a stick figure in head units (body-proportions.png), with
+   `drawing_create_shape` and few-point strokes. Check with `projects_render_preview` + `grid: 100`.
+4. **Ink** on `Lines`: every line is `drawing_draw_stroke` with `smooth: true` and `autoWeight: true`, 4–12 points
+   per line, sent many at once with `projects_batch`. Thick (6 px at 1600 px) for the outer silhouette, medium (3.5)
+   for features, thin (2) for hair strands and folds. Close every outline that should get its own colour.
+   Hide the sketch after.
+5. **Zoom check**: `projects_render_preview` with `region` on the face, eyes and hands. Fix with
+   `drawing_selection` (move/scale a lasso or pixel selection, e.g. move an eye 5 px with `dx: 5`), or undo.
+6. **Flats**: `drawing_auto_flat` with `lineLayerId` = Lines → one colour per closed area. The result lists each area's seed
+   point and box, so you know which is skin, hair, eyes or clothes. Pass `colors` (biggest area first) or refill
+   an area at its seed with the right colour. Pupils and irises: `drawing_create_shape` `fill: true`.
+7. **Shadow**: for each material (skin, hair, cloth): `drawing_select` with `wand` on the flats (reference
+   `layer`, layerId Flats) → `drawing_shade` on `Shadow` with the light direction. Cel: `soft: 0`; manhwa:
+   `soft: 6–12`. Add cast shadows by hand where one form blocks another: under the fringe on the forehead, under
+   the chin on the neck, under the arm. Use `drawing_fill` with a smooth `lasso`.
+8. **Light**: `drawing_shade` with `highlight: true` on `Light` for a rim; then a few hard highlights (eye shine,
+   hair band, lip) with filled shapes or smooth lassos.
+9. **Finish**: eye shine on top of the lines; a soft `drawing_gradient` for atmosphere; optionally a
+   coloured-line effect (lines tinted to the local colour).
+10. **Review** with fresh eyes: whole picture at 1024, then regions. Run the checklist below. Fix, then review again.
+
+Always pass `returnPreview: true` on the last call of each step, so you see the result without an extra call.
+
+## Quality checklist (run it before you say you are done)
+
+- Silhouette reads at thumbnail size (render `maxSize: 256`).
+- Proportions match the chosen head count; both eyes on one line, same size (check with `drawing_inspect` bounds
+  or a zoomed `region` + `grid`).
+- Lines: tapered ends, no blobs, outer line thicker than inner, closed where colour needs to stop.
+- Every shadow is on the side away from the light, and every form has one. Shadow colours are hue-shifted, not grey.
+- Hair is clumps with a shine band, not single strands; it sits off the skull.
+- Eyes have a dark upper lash line, an iris with gradient or shadow at the top, a pupil, and 1–2 highlights.
+- Nothing is pure black except the line art and the pupils; nothing is pure grey.
+- Webtoon: ≥200 px gutter between scenes, balloons in reading order, at most ~2 panels per phone screen.
+
+## When something fails
+
+- An area did not fill: the outline has a gap. Raise `gap` in `drawing_auto_flat`, or close it with a short stroke.
+- A shadow shows outside the form: the shadow layer is not clipped (`drawing_update_layer` `clip: true`).
+- The shadow looks pale or grey: the shadow layer must be `blend: multiply` with a tinted colour.
+- You cannot see a detail: render a `region` of it at `maxSize: 1024` with `grid`.
+- Too many calls: put strokes, fills and shapes in one `projects_batch` (up to 300 ops, one undo step).

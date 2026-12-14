@@ -30,11 +30,12 @@ class BridgeEndToEndTest {
         val token = AgentServer.newToken()
         // below the ephemeral range (32768+), so a port Gradle just used for a connection is never in TIME_WAIT here
         val bundle = File("../app/src/main/assets/bridge/muse-bridge.mjs").canonicalFile
-        val server = AgentServer(muse, { token }, { false }, port = 17698, files = { if (it == "muse-bridge.mjs") bundle.readBytes() else null }).apply { start() }
+        val server = AgentServer(muse, { token }, { false }, port = 17698, files = { when (it) { "muse-bridge.mjs" -> bundle.readBytes(); "skill.tgz" -> byteArrayOf(31, -117); else -> null } }).apply { start() }
 
         // 1. curl -fsS http://127.0.0.1:17698/muse-bridge.mjs -o muse-bridge.mjs
         fun get(path: String) = (java.net.URI("http://127.0.0.1:17698/$path").toURL().openConnection() as java.net.HttpURLConnection)
         assertEquals(404, get("secret.json").responseCode)
+        get("skill.tgz").let { c -> assertEquals("application/gzip", c.contentType); assertEquals(listOf<Byte>(31, -117), c.inputStream.readBytes().toList()) }
         val bridge = File(dir, "muse-bridge.mjs").apply { writeBytes(get("muse-bridge.mjs").inputStream.readBytes()) }
         assertContentEquals(bundle.readBytes(), bridge.readBytes())
         // 2. node muse-bridge.mjs pair <token> --port 17698

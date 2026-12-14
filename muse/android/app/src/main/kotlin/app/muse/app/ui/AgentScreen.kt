@@ -121,6 +121,8 @@ fun AgentScreen(back: () -> Unit) {
                         OutlinedButton(onClick = { agent.rotateToken(); token++; copy("Muse pairing", agent.pairCommand, secret = true); ctx.toast("New token copied. Paste it in Termux to pair again.") }, shape = androidx.compose.foundation.shape.CircleShape) { Text("New token") }
                         OutlinedButton(onClick = { copy("Update bridge", agent.fetchCommand, secret = false) }, enabled = running, shape = androidx.compose.foundation.shape.CircleShape) { Text("Update bridge") }
                         OutlinedButton(onClick = { copy("MCP config", agent.clientConfig, secret = false) }, shape = androidx.compose.foundation.shape.CircleShape) { Text("Other apps (JSON)") }
+                        // the drawing skill: references and recipes Claude Code reads before it draws
+                        OutlinedButton(onClick = { copy("Drawing skill", agent.skillCommand, secret = false) }, enabled = running, shape = androidx.compose.foundation.shape.CircleShape) { Text("Drawing skill") }
                     }
                 }
             }

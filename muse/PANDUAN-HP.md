@@ -1,4 +1,4 @@
-# Panduan Muse 1.0.0 di HP
+# Panduan Muse 1.0.2 di HP
 
 Panduan ini berisi cara memasang Muse, lalu menghubungkannya ke AI agent (Claude Code) lewat MCP. Semuanya berjalan di satu HP.
 
@@ -70,12 +70,49 @@ Setiap perubahan dari AI tercatat di **AI agent → Activity**:
 - **Undo AI** membatalkan satu tugas terakhir AI sekaligus.
 - **Read-only mode** membuat AI hanya bisa melihat proyek, tidak bisa mengubah.
 
+## 4b. Menggambar ilustrasi dan manhwa (skill "Manhwa Development")
+
+Muse membawa skill khusus untuk Claude Code. Isinya:
+- **Gambar referensi**:
+  - diagram cahaya dan bentuk, gaya cel vs soft, pipeline pewarnaan, proporsi kepala dan tubuh, line weight, rambut, warna bayangan, tata panel webtoon;
+  - 10 plat anatomi Bridgman (public domain, 1920).
+- **Panduan teks**, ditambah daftar video YouTube dan artikel per topik.
+- **Resep tool Muse** langkah demi langkah.
+
+Pasang sekali, di tempat Claude Code berjalan (misalnya di proot Debian):
+1. Nyalakan AI agent di Muse.
+2. Tap **Drawing skill** di layar AI agent untuk menyalin perintahnya, lalu paste di terminal:
+   ```
+   mkdir -p ~/.claude/skills && curl -fsS http://127.0.0.1:47615/manhwa-development.tgz | tar xz -C ~/.claude/skills
+   ```
+3. Jalankan ulang `claude`. Skill terpakai otomatis saat kamu minta gambar, misalnya:
+   - "gambar fan art karakter cewek rambut ungu gaya manhwa, cahaya dari kiri atas, shading soft"
+   - "buat model sheet karakter ini: depan, 3/4, samping, ekspresi"
+   - "buat episode webtoon 1600×12000 dengan 8 panel"
+
+Alat menggambar yang dipakai AI (baru di 1.0.2):
+
+| Tool / opsi | Fungsi |
+|---|---|
+| `smooth`, `autoWeight` (stroke & lasso) | Beberapa titik jadi kurva mulus; garis meruncing di ujung seperti tinta |
+| `projects_batch` | Puluhan stroke/fill sekaligus dalam satu panggilan, satu kali undo |
+| `returnPreview` (semua tool pengubah) | Gambar hasil langsung dikirim balik |
+| `projects_render_preview` `region` + `grid` | Zoom ke bagian tertentu, ada grid koordinat |
+| `drawing_inspect` | Warna persis di suatu titik, dan kotak batas isi layer |
+| `drawing_create_shape` `fill` | Bentuk terisi (pupil, iris, highlight) |
+| `drawing_auto_flat` | Warna dasar otomatis untuk setiap area tertutup lineart (seperti colorize di CSP) |
+| `drawing_shade` | Bayangan/rim light yang mengikuti bentuk, dari arah cahaya |
+| `drawing_selection` + `dx`/`dy` | Geser/ubah ukuran bagian, misalnya mata digeser 5 px |
+
+Perbaikan: layer multiply yang di-clip sekarang benar-benar menggelapkan (dulu tampil seperti normal). `projects_get_state` sekarang juga menampilkan blend, clip, alphaLock, dan properti layer lainnya.
+
 ## 5. Tombol lain di layar AI agent
 
 | Tombol | Fungsi |
 |---|---|
 | **New token** | Memutus pairing lama dan menyalin perintah pair baru. Paste perintah itu di terminal. |
 | **Update bridge** | Menyalin perintah `curl` untuk mengunduh bridge terbaru setelah Muse di-update. |
+| **Drawing skill** | Menyalin perintah pasang skill Manhwa Development (lihat bagian 4b). |
 | **Other apps (JSON)** | Menyalin konfigurasi untuk klien MCP lain (misalnya Gemini CLI). Kalau pakai proot, ganti path-nya jadi `/root/muse-bridge.mjs`. |
 
 Daftar tool selalu diambil dari app, jadi tool baru di versi Muse berikutnya langsung muncul tanpa perlu mengganti bridge.

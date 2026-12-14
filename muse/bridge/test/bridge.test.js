@@ -36,7 +36,10 @@ function fakeMuse(port) {
           reply = { ok: true, result: { tools: [
             { name: 'projects_list', description: 'List', readOnly: true, inputSchema: { type: 'object', properties: {} } },
             { name: 'projects_render_preview', description: 'Render', readOnly: true, inputSchema: { type: 'object', properties: { projectId: { type: 'string' } } } },
+            { name: 'drawing_fill', description: 'Fill', readOnly: false, inputSchema: { type: 'object', properties: { returnPreview: { type: 'boolean' } } } },
           ] } };
+        } else if (msg.tool === 'drawing_fill') {
+          reply = { ok: true, result: { strokeId: 's1' }, changed: ['p1'], preview: { mimeType: 'image/png', imageBase64: 'iVBP', width: 1, height: 1 } };
         } else if (msg.tool === 'projects_render_preview') {
           reply = { ok: true, result: { mimeType: 'image/png', imageBase64: 'iVBO', width: 1, height: 1 } };
         } else if (msg.tool === 'projects_list') {
@@ -62,11 +65,16 @@ test('lists the app tools and forwards calls, images included', async () => {
   const client = await connect({ MUSE_TOKEN: TOKEN, MUSE_PORT: '47701' });
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name), ['muse_status', 'projects_list', 'projects_render_preview']);
+    assert.deepEqual(tools.map((t) => t.name), ['muse_status', 'projects_list', 'projects_render_preview', 'drawing_fill']);
     assert.equal(tools[1].annotations.readOnlyHint, true);
 
     const list = await client.callTool({ name: 'projects_list', arguments: {} });
     assert.deepEqual(JSON.parse(list.content[0].text), { result: [{ id: 'p1' }] });
+
+    // returnPreview: the result text, then the picture after the change
+    const filled = await client.callTool({ name: 'drawing_fill', arguments: { returnPreview: true } });
+    assert.deepEqual(JSON.parse(filled.content[0].text), { changed: ['p1'], result: { strokeId: 's1' } });
+    assert.deepEqual([filled.content[1].type, filled.content[1].data], ['image', 'iVBP']);
 
     const img = await client.callTool({ name: 'projects_render_preview', arguments: { projectId: 'p1' } });
     assert.equal(img.content[0].type, 'image');

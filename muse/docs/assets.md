@@ -89,3 +89,11 @@ These are seamless grey tiles, 512 px each. Light parts take paint.
 | `doodles` | 28 hand-drawn people, 640 px transparent PNG (also used on Home's empty screens) | [Open Doodles](https://www.opendoodles.com) by Pablo Stanley, rendered from SVG | CC0 1.0 |
 
 The credits and licence texts are in the app under Settings → **Credits & licences** (`assets/licenses/CREDITS.txt`, together with the fonts' and Twemoji's licences).
+
+## Manhwa Development skill (`skills/manhwa-development/`, packed into `assets/bridge/manhwa-development.tgz` at build)
+
+| Files | Source | Licence |
+|---|---|---|
+| `images/*.png` | Drawn for Muse by `tools/make_figures.py` | CC0 1.0 |
+| `images/bridgman/*.jpg` | G. B. Bridgman, *Constructive Anatomy* (1920), Cornell scan, https://archive.org/details/cu31924014504371 | Public domain |
+| `SKILL.md`, `references/*.md` | Written for Muse; video and article links only | CC0 1.0 |

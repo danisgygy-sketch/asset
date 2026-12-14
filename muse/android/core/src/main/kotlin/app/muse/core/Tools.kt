@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object Limits {
@@ -15,6 +16,7 @@ object Limits {
     const val MAX_CAPTIONS = 2000
     const val MAX_LAYERS = 100
     const val MAX_POINTS = 10_000
+    const val MAX_BATCH = 300
     const val MAX_STROKES_PER_LAYER = 20_000
     const val MAX_TEXT = 2_000
     const val MAX_COORD = 100_000f
@@ -73,17 +75,21 @@ private fun summary(p: Project) = buildJsonObject {
 }
 
 /** A drawing project for inspection: strokes are summarized unless asked for. */
+private val NEW_LAYER = museJson.encodeToJsonElement(DrawingLayer.serializer(), DrawingLayer("", "")).jsonObject
+private val LAYER_LISTED = setOf("id", "name", "visible", "opacity", "blend", "strokes", "mask", "balloons")
+
 private fun drawingState(p: DrawingProject, includeStrokes: Boolean) = buildJsonObject {
     summary(p).forEach { (k, v) -> put(k, v) }
     putJsonArray("layers") {
         p.layers.forEach { l ->
             addJsonObject {
-                put("id", l.id); put("name", l.name); put("visible", l.visible); put("opacity", l.opacity)
-                l.folder?.let { put("folder", it) }; if (l.locked) put("locked", true); if (l.alphaLock) put("alphaLock", true); if (l.vector) put("vector", true)
+                put("id", l.id); put("name", l.name); put("visible", l.visible); put("opacity", l.opacity); put("blend", l.blend)
+                // every other property that differs from a new layer (clip, alphaLock, adjust, effects, …), so nothing set is hidden
+                val all = museJson.encodeToJsonElement(DrawingLayer.serializer(), l).jsonObject
+                all.forEach { (k, v) -> if (k !in LAYER_LISTED && v != NEW_LAYER[k]) put(k, v) }
                 put("strokeCount", l.strokes.size)
-                l.tone?.let { put("tone", museJson.encodeToJsonElement(Tone.serializer(), it)) }
                 l.mask?.let { m -> putJsonObject("mask") { put("strokeCount", m.strokes.size); put("enabled", m.enabled); put("invert", m.invert) } }
-                l.image?.let { put("image", museJson.encodeToJsonElement(PlacedImage.serializer(), it)) }
+                if (l.balloons.isNotEmpty()) put("balloonCount", l.balloons.size)
                 if (includeStrokes) put("strokes", museJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Stroke.serializer()), l.strokes))
             }
         }
@@ -271,6 +277,10 @@ private fun Muse.Ctx.maskPixels(id: String, w: Int, h: Int): IntArray {
 }
 
 /** Longest side of selection masks and of the pixels they read. */
+/** Light directions for drawing_shade: a step toward the light. */
+private val LIGHTS = mapOf("top_left" to (-1f to -1f), "top" to (0f to -1f), "top_right" to (1f to -1f), "left" to (-1f to 0f), "right" to (1f to 0f),
+    "bottom_left" to (-1f to 1f), "bottom" to (0f to 1f), "bottom_right" to (1f to 1f))
+
 private fun DrawingProject.maskSize() = minOf(2048, max(width, height))
 
 private fun pointsSchema(d: String) = buildJsonObject { put("type", "array"); put("description", d); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } }
@@ -287,6 +297,17 @@ private fun Args.symmetry(p: DrawingProject): Symmetry? {
     val m = Limits.MAX_COORD
     return Symmetry(o.opt("type") { choice(it, SYMMETRIES) } ?: "vertical", o.opt("cx") { float(it, -m, m) } ?: (p.width / 2f), o.opt("cy") { float(it, -m, m) } ?: (p.height / 2f),
         o.opt("count") { int(it, 2, MAX_SYMMETRY) } ?: 6, o.opt("mirror") { bool(it) } ?: false)
+}
+
+private val smoothProp = "smooth" to sBool("Run a smooth curve (Catmull-Rom) through the points, so a few points make a clean line or outline. Default false.")
+private val autoWeightProp = "autoWeight" to sBool("Inked line weight: taper both ends and thin tight curves (multiplies the pressures). Default false.")
+
+/** [k]'s points, smoothed into a curve with smooth: true ([closed] for outlines) and given line weight with autoWeight: true. */
+private fun Args.curve(k: String, closed: Boolean): List<Float> {
+    var pts = points(k)
+    if (opt("smooth") { bool(it) } == true) pts = catmullRom(pts, closed, maxPoints = Limits.MAX_POINTS)
+    if (opt("autoWeight") { bool(it) } == true) pts = autoWeight(pts)
+    return pts
 }
 
 private fun Args.points(k: String = "points"): List<Float> {
@@ -492,11 +513,40 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     Tool("projects_render_preview", "Render a project to a PNG image so you can check your work visually. For a video, renders the frame at timeMs.", true,
         objectSchema(projectId, "maxSize" to sInt("Longest side in px, default 1024.", 64, Limits.MAX_PREVIEW),
-            "timeMs" to sInt("Video only: the moment to show, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()), required = listOf("projectId"))) { a ->
+            "timeMs" to sInt("Video only: the moment to show, default 0.", 0, Limits.MAX_VIDEO_MS.toInt()),
+            "region" to buildJsonObject { put("type", "array"); put("description", "Zoom in: only this box of the canvas, [x, y, width, height] in canvas px, drawn up to maxSize (check eyes, hands, line quality)."); putJsonObject("items") { put("type", "number") } },
+            "grid" to sNum("Draw a labelled coordinate grid every this many canvas px over the image, to read positions off it (e.g. 100).", 8, 10_000),
+            required = listOf("projectId"))) { a ->
         val p = anyProject(a)
         val t = a.opt("timeMs") { ms(it) } ?: 0L
         if (a.has("timeMs") && p !is VideoProject) fail("'timeMs' only applies to video projects.")
-        val png = muse.platform.render(p, a.opt("maxSize") { int(it, 64, Limits.MAX_PREVIEW) } ?: 1024, timeMs = t)
+        val size = a.opt("maxSize") { int(it, 64, Limits.MAX_PREVIEW) } ?: 1024
+        if (a.has("region") || a.has("grid")) {
+            val r = a.opt("region") { k -> array(k).map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'region' must be 4 numbers.") }.also { if (it.size != 4) fail("'region' must be [x, y, width, height].") } }
+                ?.let { (x, y, w, h) -> listOf(x.coerceIn(0f, p.width.toFloat()), y.coerceIn(0f, p.height.toFloat())).let { (cx, cy) -> listOf(cx, cy, minOf(w, p.width - cx), minOf(h, p.height - cy)) } }
+                ?: listOf(0f, 0f, p.width.toFloat(), p.height.toFloat())
+            if (r[2] < 1f || r[3] < 1f) fail("'region' must lie on the canvas and be at least 1 px.")
+            // render the whole canvas big enough that the box comes out at maxSize (or the canvas's own size), then cut it out
+            // shortcut: the whole canvas is rendered (capped at 4096 px), so a tiny box on a huge canvas is not sharper than 1:1; render the box alone if that matters
+            val full = minOf(4096f, size * maxOf(p.width, p.height) / maxOf(r[2], r[3]), maxOf(p.width, p.height).toFloat()).roundToInt().coerceAtLeast(64)
+            val pix = if (p is DrawingProject) muse.platform.pixels(p, null, full).let { px ->
+                // pixels() is the paint on transparency: put it on the background as the picture shows it
+                val bg = colorToArgb(p.background)
+                Platform.Pixels(IntArray(px.px.size) { i -> over(px.px[i], bg) }, px.width, px.height)
+            } else muse.platform.decode(muse.platform.render(p, full, timeMs = t).bytes)
+            val k = pix.width.toFloat() / p.width
+            val (l, tp) = (r[0] * k).toInt().coerceIn(0, pix.width - 1) to (r[1] * k).toInt().coerceIn(0, pix.height - 1)
+            val (rw, rh) = (r[2] * k).roundToInt().coerceIn(1, pix.width - l) to (r[3] * k).roundToInt().coerceIn(1, pix.height - tp)
+            val out = crop(pix.px, pix.width, l, tp, rw, rh)
+            a.opt("grid") { float(it, 8f, 10_000f) }?.let { drawGrid(out, rw, rh, l / k, tp / k, k, it) }
+            return@Tool buildJsonObject {
+                put("mimeType", "image/png"); put("width", rw); put("height", rh)
+                putJsonArray("region") { add(l / k); add(tp / k); add(rw / k); add(rh / k) }
+                put("scale", k); put("note", "canvas x = region[0] + image x / scale; canvas y = region[1] + image y / scale.")
+                put("imageBase64", Base64.getEncoder().encodeToString(muse.platform.png(Platform.Pixels(out, rw, rh))))
+            }
+        }
+        val png = muse.platform.render(p, size, timeMs = t)
         buildJsonObject {
             put("mimeType", "image/png"); put("width", png.width); put("height", png.height)
             put("imageBase64", Base64.getEncoder().encodeToString(png.bytes))
@@ -765,7 +815,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "selection" to sStr("A pixel selection (selectionId from drawing_select) instead of a lasso."),
             "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, new_layer (cut), copy (to a new layer right above; dx/dy/scale/rotation/flip apply to the copy), or fill (pixel selections: paint it with color).", "move", "delete", "new_layer", "copy", "fill"),
             "color" to sColor("fill: the colour, default black."), opacity,
-            *transformProps, targetProp, required = listOf("projectId", "layerId"))) { a ->
+            *transformProps, targetProp, "smooth" to sBool("lasso: run a smooth closed curve through its points. Default false."), required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         if (a.has("selection")) {
@@ -774,8 +824,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         }
         if (!a.has("lasso")) fail("Give 'lasso' or 'selection'.")
         if (a.has("action") && a.str("action") == "fill") fail("Fill works on pixel selections; to fill a lasso use drawing_fill with lasso.")
-        val poly = a.points("lasso").chunked(3).flatMap { it.take(2) }
-        if (poly.size < 6) fail("The lasso needs at least 3 points.")
+        if (a.array("lasso").size < 3) fail("The lasso needs at least 3 points.")
+        val poly = a.curve("lasso", true).chunked(3).flatMap { it.take(2) }
         val pieces = lassoSplit(l.strokes, poly, muse.newId).map { (st, inside) -> (if (l.vector && st.nodes == null) st.asVector() else st) to inside }
         val picked = pieces.filter { it.second }.map { it.first }
         if (picked.isEmpty()) fail("Nothing on this layer is inside the lasso.")
@@ -810,7 +860,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "tolerance" to sInt("How different a colour may be from the tapped one and still fill (0-255), default 32.", 0, 255),
             "expand" to sNum("How far (px) the fill reaches under the lines' soft edges, default 1.", 0, 16),
             "lasso" to buildJsonObject { put("type", "array"); put("description", "Fill this polygon instead: [[x, y], ...], at least 3 points."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
-            withinProp, targetProp, required = listOf("projectId", "layerId"))) { a ->
+            withinProp, targetProp, "smooth" to sBool("lasso: run a smooth closed curve through its points (a few points make a round shape). Default false."),
+            required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
@@ -819,8 +870,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val pattern = a.opt("pattern") { str(it, 80) }?.let { BrushSpec(texture = it, textureScale = a.opt("patternScale") { float(it, 0.1f, 10f) } ?: 1f).also { s -> muse.checkSpec(s) } }
         val s = if (a.has("lasso")) {
             if (a.has("x") || a.has("y")) fail("Give either x, y (bucket) or lasso, not both.")
-            val pts = a.points("lasso")
-            if (pts.size < 9) fail("'lasso' needs at least 3 points.")
+            if (a.array("lasso").size < 3) fail("'lasso' needs at least 3 points.")
+            val pts = a.curve("lasso", true)
             Stroke(muse.newId(), pts, color, 1f, op, brush = "lasso", at = muse.clock(), spec = pattern).on(l)
         } else {
             l.notVector("a bucket fill (use lasso on vector layers)")
@@ -877,13 +928,13 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "perspective" to buildJsonObject { put("type", "array"); put("description", "Perspective ruler: 1-3 vanishing points [[x, y], ...]; the stroke snaps to the guide (toward a point, or vertical / horizontal) nearest the way it runs."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
             "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
             "dash" to sEnum("Line type, default solid.", *DASHES.toTypedArray()),
-            *specProps, targetProp,
+            *specProps, targetProp, smoothProp, autoWeightProp,
             required = listOf("projectId", "layerId", "points"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
-        val s0 = Stroke(muse.newId(), a.points(), a.opt("color") { color(it) } ?: "#FF000000",
+        val s0 = Stroke(muse.newId(), a.curve("points", false), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
             a.opt("brush") { choice(it, BRUSHES + PIXEL_BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
         if (s0.brush in PIXEL_BRUSHES) {
@@ -920,13 +971,17 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "x" to coord("Left (or line start x)."), "y" to coord("Top (or line start y)."),
             "width" to coord("Width (or line dx)."), "height" to coord("Height (or line dy)."),
             "color" to sColor("Outline color, default black."), "size" to sNum("Line thickness in px, default 8.", 0.5, 1000), opacity,
+            "fill" to sBool("Fill the rect or ellipse with color instead of outlining it (pupils, irises, highlights). Default false."), withinProp,
             required = listOf("projectId", "layerId", "shape", "x", "y", "width", "height"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         val shape = a.choice("shape", listOf("rect", "ellipse", "line"))
         val m = Limits.MAX_COORD
         val pts = shapePoints(shape, a.float("x", -m, m), a.float("y", -m, m), a.float("width", -m, m), a.float("height", -m, m))
-        val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f).on(l).let { if (l.vector) it.asVector() else it }
+        val fill = a.opt("fill") { bool(it) } ?: false
+        if (fill && shape == "line") fail("A line has no inside to fill.")
+        val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
+            brush = if (fill) "lasso" else "round", at = muse.clock(), within = within(a, p)).on(l).let { if (l.vector && !fill) it.asVector() else it }
         muse.commit(this, "drawing_create_shape", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id) }
     },
@@ -1021,13 +1076,14 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "lasso" to pointsSchema("A lasso polygon, [[x, y], ...], at least 3 points."), "wand" to pointsSchema("Magic wand taps, [[x, y], ...]."),
             "color" to sColor("Colour range: select every pixel near this colour."), "tolerance" to sInt("How different a colour may be and still count (0-255), default 32.", 0, 255),
             "from" to sStr("An earlier selectionId to combine with, or to invert / grow / feather alone."), "mode" to sEnum("How it combines with 'from', default add.", *SELECT_MODES.toTypedArray()),
+            "smooth" to sBool("lasso: run a smooth closed curve through its points. Default false."),
             "invert" to sBool("Select everything else."), "grow" to sNum("Expand by this many px; negative shrinks.", -200, 200), "feather" to sNum("Soft edge, px.", 0, 200),
             required = listOf("projectId"))) { a ->
         val p = drawing(a)
         val ref = a.opt("reference") { choice(it, listOf("all", "layer")) } ?: "all"
         val layer = if (ref == "layer") p.layer(if (a.has("layerId")) a.str("layerId") else fail("Give layerId with reference layer.")) else a.opt("layerId") { p.layer(str(it)) }
         val spec = SelectionSpec(
-            lasso = a.opt("lasso") { k -> points(k).chunked(3).flatMap { it.take(2) }.also { if (it.size < 6) fail("'lasso' needs at least 3 points.") } },
+            lasso = a.opt("lasso") { k -> curve(k, true).chunked(3).flatMap { it.take(2) }.also { if (it.size < 6) fail("'lasso' needs at least 3 points.") } },
             wand = a.opt("wand") { k -> points(k).chunked(3).flatMap { it.take(2) } } ?: emptyList(),
             color = a.opt("color") { colorToArgb(color(it)) }, tolerance = a.opt("tolerance") { int(it, 0, 255) } ?: 32,
             invert = a.opt("invert") { bool(it) } ?: false, grow = a.opt("grow") { float(it, -200f, 200f) } ?: 0f, feather = a.opt("feather") { float(it, 0f, 200f) } ?: 0f)
@@ -1049,6 +1105,123 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             putJsonArray("bounds") { b.forEach { add(it * k) } }
             put("coverage", mask.sumOf { it.toLong() }.toFloat() / (255f * mask.size))
         }
+    },
+    Tool("drawing_inspect", "Read exact facts off a drawing instead of guessing from a preview: the colour at points (as shown, or on one layer) and the bounding box of a layer's paint.", true,
+        objectSchema(projectId, "layerId" to sStr("Read this layer alone (its paint at full strength); default the whole picture as shown."),
+            "points" to pointsSchema("Where to pick colours, [[x, y], ...] in canvas px, at most 64."), required = listOf("projectId"))) { a ->
+        val p = drawing(a)
+        val layer = a.opt("layerId") { p.layer(str(it)) }
+        val pix = muse.platform.pixels(p, layer?.id, p.maskSize())
+        val k = pix.width.toFloat() / p.width
+        val bg = colorToArgb(p.background)
+        buildJsonObject {
+            a.opt("points") { points(it) }?.chunked(3)?.let { pts ->
+                if (pts.size > 64) fail("'points' takes at most 64 points.")
+                putJsonArray("colors") {
+                    pts.forEach { (x, y) ->
+                        val (px, py) = (x * k).toInt() to (y * k).toInt()
+                        if (px !in 0 until pix.width || py !in 0 until pix.height) { add(JsonNull); return@forEach }
+                        val c = pix.px[py * pix.width + px].let { if (layer == null) over(it, bg) else it }
+                        add("#%08X".format(c))
+                    }
+                }
+            }
+            val b = maskBounds(IntArray(pix.px.size) { pix.px[it] ushr 24 }, pix.width, 8)
+            if (b == null) put("bounds", JsonNull) else putJsonArray("bounds") { add(b[0] / k); add(b[1] / k); add((b[2] - b[0]) / k); add((b[3] - b[1]) / k) }
+            put("note", "bounds is [x, y, width, height] of the ${if (layer == null) "visible paint" else "layer's paint"} in canvas px; colours are #AARRGGBB.")
+        }
+    },
+    Tool("drawing_auto_flat", "Colour flats from line art in one call (like Clip Studio's colorize): every area closed by the lines on lineLayerId gets its own flat colour on a new layer under the lines. Returns each area's strokeId, seed point, size and box, so you can recolour areas with drawing_update_strokes or select one with drawing_select wand.", false,
+        objectSchema(projectId, "lineLayerId" to sStr("The line art layer."), "gap" to sNum("Close openings in the lines up to this many px, default 2.", 0, 64),
+            "minArea" to sNum("Skip areas smaller than this many px², default 16.", 0, 1_000_000),
+            "colors" to buildJsonObject { put("type", "array"); put("description", "Colours to use, biggest area first (repeats when short); default distinct soft colours."); putJsonObject("items") { put("type", "string") } },
+            "name" to sStr("Name of the new layer, default Flats."), required = listOf("projectId", "lineLayerId"))) { a ->
+        val p = drawing(a)
+        val lines = p.layer(a.str("lineLayerId"))
+        checkLayerRoom(p.layers.size)
+        val gap = a.opt("gap") { float(it, 0f, 64f) } ?: 2f
+        val pix = muse.platform.pixels(p, lines.id, p.maskSize())
+        val k = pix.width.toFloat() / p.width
+        val regions = lineRegions(IntArray(pix.px.size) { pix.px[it] ushr 24 }, pix.width, pix.height, k, gap = gap,
+            minArea = a.opt("minArea") { float(it, 0f, 1_000_000f) } ?: 16f, max = minOf(300, Limits.MAX_STROKES_PER_LAYER))
+        if (regions.isEmpty()) fail("No closed areas in '${lines.name}': close the outlines (or raise gap) and try again.")
+        val palette = a.opt("colors") { k2 -> array(k2).mapIndexed { i, c -> normalizeColor((c as? JsonPrimitive)?.contentOrNull ?: "") ?: fail("colors[$i] must be a colour like #RRGGBB.") } }
+            ?.ifEmpty { null } ?: flatColors(regions.size)
+        val opts = FillOpts(ref = lines.id, gap = gap)
+        val fills = regions.mapIndexed { i, r -> Stroke(muse.newId(), listOf(r.seedX, r.seedY, 1f), palette[i % palette.size], 1f, brush = "fill", at = muse.clock(), fill = opts) }
+        val n = DrawingLayer(muse.newId(), a.opt("name") { name(it) } ?: "Flats", folder = lines.folder, strokes = fills)
+        val i = p.layers.indexOf(lines)
+        muse.commit(this, "drawing_auto_flat", p, p.copy(layers = p.layers.take(i) + n + p.layers.drop(i)))
+        buildJsonObject {
+            put("layerId", n.id)
+            putJsonArray("areas") {
+                regions.forEachIndexed { j, r ->
+                    addJsonObject {
+                        put("strokeId", fills[j].id); put("color", fills[j].color); putJsonArray("seed") { add(r.seedX); add(r.seedY) }; put("area", r.area.roundToInt())
+                        putJsonArray("box") { r.box.forEach { add(it) } }
+                    }
+                }
+            }
+        }
+    },
+    Tool("drawing_shade", "Shade a form inside a selection the way an illustrator does: the side away from the light gets a band that follows the outline (a crescent on round shapes, an edge on hair strands and folds); highlight: true lights the near rim instead. Use on a multiply (shadow) or add/screen (light) layer clipped to the flats.", false,
+        objectSchema(projectId, layerId, "selection" to sStr("The form to shade: a selectionId from drawing_select (e.g. a wand tap on the flats layer)."),
+            "light" to sEnum("Where the light comes from, default top_left.", *LIGHTS.keys.toTypedArray()),
+            "depth" to sNum("How deep the band reaches into the form, px; default 15% of the form's smaller side.", 1, 2000),
+            "soft" to sNum("Soft inner edge, px; 0 (default) is a hard cel shadow.", 0, 400),
+            "highlight" to sBool("Light the rim facing the light instead of shading the far side. Default false."),
+            "color" to sColor("Paint colour, default a cool shadow #FF7A6A9A (use white or a warm tint for light)."), opacity,
+            required = listOf("projectId", "layerId", "selection"))) { a ->
+        val p = drawing(a)
+        val l = p.editable(a.str("layerId")).notVector("shading")
+        if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        val sel = selectionOf(a, "selection", p)
+        val asset = muse.assets.get(sel)!!
+        val (w, h) = asset.width to asset.height
+        val m = maskPixels(sel, w, h)
+        val k = w.toFloat() / p.width
+        val box = maskBounds(m, w, 127) ?: fail("The selection is empty.")
+        val depth = (a.opt("depth") { float(it, 1f, 2000f) } ?: (minOf(box[2] - box[0], box[3] - box[1]) * 0.15f / k)) * k
+        val (lx, ly) = LIGHTS[a.opt("light") { choice(it, LIGHTS.keys.toList()) } ?: "top_left"]!!
+        val shade = shadeMask(m, w, h, lx, ly, depth, (a.opt("soft") { float(it, 0f, 400f) } ?: 0f) * k, a.opt("highlight") { bool(it) } ?: false)
+        if (shade.none { it > 0 }) fail("Nothing to shade: the form is thinner than one step of depth, or the light falls straight on it. Lower depth.")
+        val png = muse.platform.png(Platform.Pixels(IntArray(shade.size) { (shade[it] shl 24) or 0xFFFFFF }, w, h))
+        val area = muse.assets.add(muse.newId(), "Shade", png, "image/png", w, h, p.id, muse.clock(), hidden = true)
+        val s = Stroke(muse.newId(), listOf(0f, 0f, 1f), a.opt("color") { color(it) } ?: "#FF7A6A9A", 1f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
+            brush = "selection", at = muse.clock(), within = area.id).on(l)
+        muse.commit(this, "drawing_shade", p, p.withLayer(l.copy(strokes = l.strokes + s)))
+        buildJsonObject { put("strokeId", s.id); put("selectionId", area.id) }
+    },
+    Tool("projects_batch", "Run many changes in one call: each op is {tool, args}, run in order (projectId is filled in when an op leaves it out). On an agent's call the whole batch is one undoable step. Stops at the first error unless stopOnError is false. Use it to lay down many strokes, fills or shapes at once.", false,
+        objectSchema(projectId, "ops" to buildJsonObject {
+            put("type", "array"); put("description", "The changes, at most ${Limits.MAX_BATCH}: [{\"tool\": \"drawing_draw_stroke\", \"args\": {...}}, ...].")
+            putJsonObject("items") { put("type", "object"); putJsonObject("properties") { put("tool", sStr("Tool name.")); putJsonObject("args") { put("type", "object") } }; putJsonArray("required") { add("tool") } }
+        }, "stopOnError" to sBool("Stop at the first failing op (default true)."), required = listOf("projectId", "ops"))) { a ->
+        val pid = anyProject(a).id
+        val ops = a.array("ops")
+        if (ops.isEmpty() || ops.size > Limits.MAX_BATCH) fail("'ops' takes 1 to ${Limits.MAX_BATCH} changes.")
+        val stop = a.opt("stopOnError") { bool(it) } ?: true
+        val own = actor.isAgent && runCatching { muse.beginTransaction(actor, "batch of ${ops.size}") }.isSuccess
+        var done = 0
+        val results = try {
+            buildJsonArray {
+                for ((i, op) in ops.withIndex()) {
+                    val o = op as? JsonObject ?: fail("ops[$i] must be {tool, args}.")
+                    val name = (o["tool"] as? JsonPrimitive)?.contentOrNull ?: fail("ops[$i].tool must be a tool name.")
+                    if (name == "projects_batch") fail("ops[$i]: a batch cannot hold another batch.")
+                    val args0 = (o["args"] ?: JsonObject(emptyMap())) as? JsonObject ?: fail("ops[$i].args must be an object.")
+                    val allowed = muse.tools.firstOrNull { it.name == name }?.allowedKeys.orEmpty()
+                    val args = if ("projectId" in allowed && "projectId" !in args0) JsonObject(args0 + ("projectId" to JsonPrimitive(pid))) else args0
+                    val r = muse.call(name, JsonObject(args - "returnPreview"), actor)
+                    r["changed"]?.jsonArray?.forEach { changed += it.jsonPrimitive.content }
+                    val ok = r["ok"]?.jsonPrimitive?.boolean == true
+                    addJsonObject { put("tool", name); put("ok", ok); if (ok) put("result", r["result"]!!) else put("error", r["error"]!!) }
+                    if (ok) done++ else if (stop) break
+                }
+            }
+        } finally { if (own) muse.endTransaction(actor) }
+        projectId = pid
+        buildJsonObject { put("done", done); put("of", ops.size); put("results", results) }
     },
     Tool("drawing_set_references", "Set the reference pictures a drawing shows beside its canvas (image asset ids, at most 8; [] removes them). They help while drawing and are never part of the artwork or its exports.", false,
         objectSchema(projectId, "assetIds" to buildJsonObject { put("type", "array"); put("description", "Image asset ids (assets_search), in tab order."); putJsonObject("items") { put("type", "string") } },

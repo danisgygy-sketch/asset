@@ -154,6 +154,7 @@ class AndroidPlatform(private val context: Context, private val renderer: Render
 
 /** Owns the loopback server, its settings (enabled, read-only, token) and the status the UI shows. */
 private const val BRIDGE = "muse-bridge.mjs"
+private const val SKILL = "manhwa-development.tgz"
 
 class AgentController(private val context: Context, muse: Muse) {
     private val prefs = context.getSharedPreferences("agent", Context.MODE_PRIVATE)
@@ -171,7 +172,7 @@ class AgentController(private val context: Context, muse: Muse) {
 
     // the bridge script ships in the APK and is served on the same loopback port, so Termux needs no repo or npm registry
     val server = AgentServer(muse, { token }, { readOnly }, onConnectionsChanged = { connections.value = it },
-        files = { name -> if (name == BRIDGE) runCatching { context.assets.open("bridge/$BRIDGE").use { it.readBytes() } }.getOrNull() else null })
+        files = { name -> if (name == BRIDGE || name == SKILL) runCatching { context.assets.open("bridge/$name").use { it.readBytes() } }.getOrNull() else null })
 
     private val portArg get() = if (server.port != AgentServer.DEFAULT_PORT) " --port ${server.port}" else ""
 
@@ -188,6 +189,8 @@ class AgentController(private val context: Context, muse: Muse) {
 
     /** Registers the bridge with Claude Code in Termux. */
     val claudeCommand = "claude mcp add muse -- node ~/$BRIDGE"
+    /** Installs the Manhwa Development skill where Claude Code finds it (run it where Claude Code runs, e.g. in proot Debian). */
+    val skillCommand get() = "mkdir -p ~/.claude/skills && curl -fsS http://127.0.0.1:${server.port}/$SKILL | tar xz -C ~/.claude/skills"
 
     /** For other MCP clients (Gemini CLI, Codex, ...): the usual mcpServers entry; Termux's home is fixed. */
     val clientConfig = """{"mcpServers":{"muse":{"command":"node","args":["/data/data/com.termux/files/home/$BRIDGE"]}}}"""

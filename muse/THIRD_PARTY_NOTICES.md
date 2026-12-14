@@ -32,3 +32,11 @@ A single-file build of `bridge/` with its dependencies, shipped in the APK and s
 ship next to it in `assets/bridge/LICENSES.txt` (written by `npm run bundle`):
 @modelcontextprotocol/sdk 1.32.2 (MIT), ajv 8.20.0 (MIT), ajv-formats 3.0.1 (MIT), fast-deep-equal 3.1.3 (MIT),
 fast-uri 3.1.9 (BSD-3-Clause), json-schema-traverse 1.0.0 (MIT), zod 4.6.7 (MIT), zod-to-json-schema 3.25.2 (ISC).
+
+## Manhwa Development skill (skills/manhwa-development, shipped as assets/bridge/manhwa-development.tgz)
+
+- `images/*.png` and the text: original work for Muse, dedicated to the public domain (CC0 1.0).
+- `images/bridgman/*.jpg`: plates from George B. Bridgman, *Constructive Anatomy* (1920). Public domain:
+  published 1920; the author died in 1943. Scan: Cornell University Library via the Internet Archive,
+  https://archive.org/details/cu31924014504371 ("no known copyright restrictions in the United States").
+- Videos and articles in `references/sources.md` are links only; nothing from them is copied.

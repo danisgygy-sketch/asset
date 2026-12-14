@@ -254,10 +254,17 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
             if (!base.visible) continue
             val group = if (base.blend == "normal" && clipped.isEmpty()) null else c.saveLayer(null, Paint().apply { if (base.blend != "normal") blend(base.blend) })
             drawLayer(c, base, p)
+            // a clipped layer with its own blend (a multiply shadow) mixes with the base, then the whole group is cut to the base's paint
+            val blended = clipped.any { it.visible && it.blend != "normal" }
             clipped.filter { it.visible }.forEach { cl ->
-                val save = c.saveLayer(null, Paint().apply { alpha = (cl.opacity * 255).roundToInt(); xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) })
+                val save = c.saveLayer(null, if (blended) layerPaint(cl) else clipPaint(cl))
                 drawLayerContent(c, cl, p)
                 c.restoreToCount(save)
+            }
+            if (blended) {
+                val cut = c.saveLayer(null, Paint().apply { alpha = (base.opacity * 255).roundToInt(); xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+                drawLayerContent(c, base, p)
+                c.restoreToCount(cut)
             }
             group?.let { c.restoreToCount(it) }
         }
@@ -947,6 +954,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
     private var after: List<Pair<DrawingLayer, Bitmap>> = emptyList() // the group's clipped layers above the active one
     private var above: List<Pair<String, Bitmap>> = emptyList() // blend mode and raster of each run above the group
     private var base: DrawingLayer? = null
+    private var baseMask: Bitmap? = null // the base alone, to cut a group whose clipped layers blend
     private var others: List<DrawingLayer> = emptyList()
     private var frame: List<Any> = emptyList()
     private var activeLayer: DrawingLayer? = null
@@ -980,11 +988,14 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             after = p.layers.subList(i + 1, g1).filter { it.visible }.map { x -> x to blank().also { r.drawLayerContent(canvas(it), x, p) } }
             above = runs(p.layers.drop(g1)).map { (blend, ls) -> blend to raster(ls) }
             base = p.layers[g0]
+            baseMask = null
             others = p.layers.filterIndexed { j, _ -> j != i }
             frame = newFrame
             activeLayer = null
         }
         if (i == g0) base = l
+        blended = p.layers.subList(g0 + 1, g1).any { it.visible && it.blend != "normal" }
+        if (blended && i != g0 && baseMask == null) baseMask = raster(listOf(p.layers[g0].copy(blend = "normal")))
 
         val old = activeLayer
         val appended = old != null && old.image === l.image && l.strokes.size >= old.strokes.size && l.adjust == null && l.blur <= 0f && l.tone == null && l.effects.active().isEmpty() && l.appearance == null && l.mask?.enabled != true && old.mask == l.mask &&
@@ -1013,6 +1024,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         compose(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), strokes)
     }
 
+    private var blended = false
     private var docW = 0
     private var docH = 0
 
@@ -1025,12 +1037,22 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             val group = c.saveLayer(dst, Paint().apply { if (b.blend != "normal") blend(b.blend) })
             before?.let { c.drawBitmap(it, null, dst, f) }
             if (l.visible) {
-                val save = c.saveLayer(dst, if (l === b) layerPaint(l.copy(blend = "normal")) else clipPaint(l))
+                val save = c.saveLayer(dst, if (l === b) layerPaint(l.copy(blend = "normal")) else if (blended) layerPaint(l) else clipPaint(l))
                 c.drawBitmap(active!!, null, dst, f)
                 live.forEach { r.drawStroke(c, it, docW, docH) }
                 c.restoreToCount(save)
             }
-            after.forEach { (x, bmp) -> c.drawBitmap(bmp, null, dst, clipPaint(x).apply { isFilterBitmap = true }) }
+            after.forEach { (x, bmp) -> c.drawBitmap(bmp, null, dst, (if (blended) layerPaint(x) else clipPaint(x)).apply { isFilterBitmap = true }) }
+            if (blended) {
+                // as in [Renderer.drawLayers]: blended clipped layers spill, so cut the group to the base
+                val cut = Paint(f).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+                if (l === b) {
+                    val m = c.saveLayer(dst, cut.apply { alpha = (l.opacity * 255).roundToInt() })
+                    c.drawBitmap(active!!, null, dst, f)
+                    live.forEach { r.drawStroke(c, it, docW, docH) }
+                    c.restoreToCount(m)
+                } else baseMask?.let { c.drawBitmap(it, null, dst, cut) }
+            }
             c.restoreToCount(group)
         }
         above.forEach { (blend, bmp) -> c.drawBitmap(bmp, null, dst, Paint(f).apply { if (blend != "normal") blend(blend) }) }

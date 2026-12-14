@@ -1,0 +1,88 @@
+# Muse tool recipes (exact calls)
+
+Coordinates are canvas pixels, origin top-left. Examples assume a 1600×2000 canvas and light from the top-left.
+
+## Set up the layer stack
+
+```json
+{"tool": "drawing_create_document", "args": {"name": "Character", "width": 1600, "height": 2000}}
+```
+Then one `projects_batch` (ids come back in each result; add layers bottom to top):
+```json
+{"projectId": "P", "ops": [
+  {"tool": "drawing_update_layer", "args": {"layerId": "L1", "name": "Sketch", "opacity": 0.35}},
+  {"tool": "drawing_add_layer", "args": {"name": "Shadow"}},
+  {"tool": "drawing_add_layer", "args": {"name": "Light"}},
+  {"tool": "drawing_add_layer", "args": {"name": "Lines"}}
+]}
+```
+`drawing_auto_flat` later creates `Flats` right under `Lines`. Move Shadow and Light above it with
+`drawing_reorder_layer`, then set them: Shadow `blend: multiply, clip: true`; Light `blend: screen` (or `add`),
+`clip: true`. A clipped layer clips to the nearest non-clipped layer below it, which must be Flats.
+
+## Construction (Sketch layer)
+
+```json
+{"tool": "drawing_create_shape", "args": {"layerId": "SK", "shape": "ellipse", "x": 600, "y": 200, "width": 400, "height": 400, "color": "#6FA8DC", "size": 3}}
+```
+Eye line at half the head height (top of skull → chin). The chin sits about 1.35 skull-circle diameters below the
+skull top. Head unit = top of skull → chin; a 7.5-head figure on 2000 px is about 250 px per head.
+
+## Ink a line (Lines layer)
+
+A few points are enough: the curve is smoothed through them, and the weight tapers and swells.
+```json
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "points": [[640,560],[660,700],[720,820],[800,860]],
+ "smooth": true, "autoWeight": true, "size": 6, "color": "#FF2A2230"}}
+```
+Use a dark warm or cool colour (#2A2230), not pure black, for softer manhwa lines. Send 20–80 strokes per
+`projects_batch`.
+
+## Flats
+
+```json
+{"tool": "drawing_auto_flat", "args": {"projectId": "P", "lineLayerId": "LN", "gap": 3}}
+```
+It returns `areas: [{strokeId, color, seed:[x,y], area, box:[l,t,r,b]}]`, biggest first. Match each area to a part
+by its box (the face box sits under the hair box, and so on). To recolour one area, add a fill with the right
+colour at its seed on the Flats layer with `reference` = the Lines layer id. Or pass `colors` to `drawing_auto_flat`
+up front if you know the order. Irises and pupils:
+```json
+{"tool": "drawing_create_shape", "args": {"layerId": "FL", "shape": "ellipse", "x": 700, "y": 700, "width": 60, "height": 80, "fill": true, "color": "#5B4A9A"}}
+```
+
+## Shade a form
+
+```json
+{"tool": "drawing_select", "args": {"projectId": "P", "wand": [[800,760]], "reference": "layer", "layerId": "FL", "tolerance": 8}}
+{"tool": "drawing_shade", "args": {"projectId": "P", "layerId": "SH", "selection": "SEL", "light": "top_left", "depth": 40, "soft": 8, "color": "#FFC99AA0"}}
+```
+- `depth`: how far the shadow reaches into the form. Use about 10–20% of the form's width for a face, more for
+  round things, less for flat cloth.
+- Rim light: the same selection with `"highlight": true, "color": "#FFFFE6C8", "depth": 8` on the Light layer.
+- Select several areas of one material at once with several wand points, e.g. both arms and the neck.
+- Hand-placed shadow (fringe on the forehead, neck under the chin): `drawing_fill` with a smooth `lasso`
+  (5–8 points) on the Shadow layer.
+
+## Look closely
+
+```json
+{"tool": "projects_render_preview", "args": {"projectId": "P", "region": [560, 560, 480, 360], "maxSize": 1024, "grid": 50}}
+{"tool": "drawing_inspect", "args": {"projectId": "P", "points": [[700,720],[900,720]]}}
+{"tool": "drawing_inspect", "args": {"projectId": "P", "layerId": "LN"}}
+```
+The grid labels are canvas coordinates. `drawing_inspect` returns exact colours and a layer's bounding box (to
+check symmetry and that a part is where you think).
+
+## Fix without redrawing
+
+- Move or resize a part: `drawing_selection` with a `lasso` around it, then `dx`, `dy`, `scale`, `rotation`.
+  For example, move the right eye 5 px left with `dx: -5`.
+- Pixel selections (from `drawing_select`) work the same way for painted layers.
+- Undo your last call: `projects_undo_last_agent_transaction`. A whole batch counts as one call.
+
+## Webtoon episode
+
+`drawing_create_document` with width 1600 and the episode height (for example 1600×12000). Then
+`drawing_panels` (`action: layout`, `rows`, `cols: 1`, `gutter`), `drawing_add_balloon` for dialogue, and
+`drawing_update_layer` `inPanel` to cut art to a panel. Export slices for upload with `projects_export`.

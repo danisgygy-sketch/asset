@@ -113,9 +113,10 @@ class AgentServer(
     private fun serveFile(requestLine: String, input: BufferedReader, sock: Socket) {
         runCatching { while (!readLine(input).isNullOrBlank()) Unit } // the headers, unread otherwise
         val name = requestLine.split(' ').getOrNull(1)?.removePrefix("/").orEmpty()
-        val body = name.takeIf { Regex("[a-z0-9-]+\\.m?js").matches(it) }?.let(files)
+        val body = name.takeIf { Regex("[a-z0-9-]+\\.(m?js|tgz)").matches(it) }?.let(files)
+        val type = if (name.endsWith(".tgz")) "application/gzip" else "text/javascript; charset=utf-8"
         val out = sock.getOutputStream()
-        val head = if (body != null) "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+        val head = if (body != null) "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
             else "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         out.write(head.toByteArray()); body?.let(out::write); out.flush()
     }

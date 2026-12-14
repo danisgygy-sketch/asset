@@ -9,12 +9,18 @@ android/app       Jetpack Compose app: Home, Drawing, Studio (poster), Video, AI
 bridge            Node.js MCP stdio server that runs in Termux and forwards tools to the app
 ```
 
-## Status (v1.0.0)
+## Status (v1.0.2)
 
 Drawing (about 230 brushes, blend modes, layer masks, rulers, liquify, PSD export), comics and webtoons (panels,
 screentone, balloons, SFX), posters (templates, typography, curved and gradient text, looks, PDF print) and video (multi-track,
 keyframes on overlays and clips, speed curves, 13 transitions, captions, beat markers and beat edits, 720p–4K export). Every
 feature is also an MCP tool. Feature gap tables: [docs/specs/drawing-gap.md](docs/specs/drawing-gap.md).
+
+For agents that illustrate, there are higher-level tools: smooth inked strokes (`smooth`, `autoWeight`),
+`projects_batch`, `returnPreview`, zoomed previews with a coordinate grid, `drawing_inspect`, `drawing_auto_flat`
+(flats from line art) and `drawing_shade` (form shadows and rim light from a light direction). There is also a
+Claude Code skill, [skills/manhwa-development](skills/manhwa-development/SKILL.md), with reference pictures, guides and
+tool recipes. Install it on the phone with **AI agent → Drawing skill**.
 
 **Checked by tests, not yet on a real phone.** The JVM tests (core, adapter, bridge end to end) and the Robolectric pixel and
 screen tests pass. Only a device can show real video decode and MP4 export, touch and stylus feel, and the R8-shrunk release.
