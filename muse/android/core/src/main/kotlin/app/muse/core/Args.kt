@@ -37,6 +37,8 @@ class Args(private val raw: JsonObject) {
 
     fun choice(k: String, options: List<String>): String = str(k).also { if (it !in options) fail("'$k' must be one of ${options.joinToString()}.") }
 
+    /** [k]'s value as given, for arguments that take more than one type. */
+    fun raw(k: String): JsonElement? = raw[k]
     fun array(k: String): JsonArray = raw[k] as? JsonArray ?: fail("'$k' must be an array.")
     fun obj(k: String): JsonObject = raw[k] as? JsonObject ?: fail("'$k' must be an object.")
 

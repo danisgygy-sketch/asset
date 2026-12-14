@@ -51,6 +51,8 @@ data class DrawingProject(
     val episode: Int? = null,
     /** Named points (x, y) an agent can draw by instead of numbers: "chin", "eye_left", set by drawing_construct or drawing_landmarks. */
     val landmarks: Map<String, List<Float>> = emptyMap(),
+    /** Each drawing_construct head by its prefix ("" for none): [HeadPose.toList], for drawing_draw_part. */
+    val heads: Map<String, List<Float>> = emptyMap(),
 ) : Project {
     fun folderOf(l: DrawingLayer) = l.folder?.let { f -> folders.firstOrNull { it.id == f } }
     /** Shown: the layer and its folder are visible. */

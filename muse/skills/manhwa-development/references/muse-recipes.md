@@ -34,6 +34,14 @@ The result lists every landmark. Draw over it by name (left = the viewer's left)
 {"tool": "drawing_fill", "args": {"layerId": "FL", "at": "chest", "reference": "LINES", "color": "#FFE9D4C4"}}
 {"tool": "drawing_landmarks", "args": {"set": {"sword_tip": "hand_right@260,-180"}}}
 ```
+The pen, one stroke at a time, no coordinates. A jaw from the left ear to the chin, then a lock of hair:
+```json
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "size": 5, "autoWeight": true, "pen": {"from": "ear_left",
+  "moves": [{"dir": "down", "len": "0.22h", "bend": -0.08}, {"to": "chin", "bend": -0.12, "pressure": 0.6}]}}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "size": 3, "autoWeight": true, "pen": {"from": "hairline@-30,-20",
+  "moves": [{"dir": "down_left", "len": "0.2h", "bend": 0.2}, {"turn": -40, "len": "0.15h", "bend": 0.15, "pressure": 0.2}]}}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "pen": {"from": "pen", "moves": [{"turn": 150, "len": "0.12h", "bend": -0.2}]}}}
+```
 Two characters: give the second `"prefix": "b"`, `"place": "right"`; its points are `b.chin`, `b.hand_left`, ...
 Hide the Construction layer when the ink is done.
 

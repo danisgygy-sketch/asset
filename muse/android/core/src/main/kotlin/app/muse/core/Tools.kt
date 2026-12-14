@@ -344,6 +344,50 @@ private fun Args.points(k: String = "points", p: DrawingProject? = null): List<F
     return out
 }
 
+private val penSchema = buildJsonObject {
+    put("type", "object")
+    put("description", "Draw like a hand, with no coordinates: {from, moves}. from is where the pen goes down (a named point such as \"ear_left\", \"40%,30%\", or [x, y]). " +
+        "Each move is {to: a named point} or {dir: right|down_right|down|down_left|left|up_left|up|up_right or degrees (0 right, 90 down), len} or {turn: degrees from the way the pen was going (+ clockwise), len}; " +
+        "len is px, \"0.3h\" (heads, from drawing_construct) or \"5%\" of the canvas width; bend bows the move into an arc (0.2 = bulge a fifth of its length to the right of the way it goes, -0.2 to the left); pressure 0-1 at its end. " +
+        "Example, a cheek to the chin: {\"from\": \"ear_left\", \"moves\": [{\"dir\": \"down\", \"len\": \"0.25h\", \"bend\": -0.1}, {\"to\": \"chin\", \"bend\": -0.15, \"pressure\": 0.6}]}.")
+}
+
+/** The pen line of [p]'s 'pen' argument (see [penPath]). */
+private fun Args.pen(p: DrawingProject): List<Float> {
+    val o = Args(obj("pen"))
+    val start = o.penPoint("from", p)
+    val moves = o.array("moves").also { if (it.isEmpty() || it.size > 200) fail("'pen.moves' takes 1 to 200 moves.") }.mapIndexed { i, el ->
+        val m = Args(el as? JsonObject ?: fail("pen.moves[$i] must be an object."))
+        val k = "pen.moves[$i]"
+        val to = if (m.has("to")) m.penPoint("to", p) else null
+        val dir = m.opt("dir") { d -> (raw(d) as? JsonPrimitive)?.let { j -> j.floatOrNull ?: PEN_DIRECTIONS[j.content] } ?: fail("$k.dir must be ${PEN_DIRECTIONS.keys.joinToString()} or degrees.") }
+        val turn = m.opt("turn") { float(it, -360f, 360f) }
+        if ((to != null) == (dir != null || turn != null)) fail("$k: give 'to', or 'dir' / 'turn' with 'len'.")
+        val len = if (to == null) m.opt("len") { p.length(raw(it), "$k.len") } ?: fail("$k needs 'len'.") else 0f
+        PenMove(to, dir, turn, len, m.opt("bend") { float(it, -2f, 2f) } ?: 0f, m.opt("pressure") { float(it, 0.05f, 1f) })
+    }
+    return penPath(start, moves, pressure = o.opt("pressure") { float(it, 0.05f, 1f) } ?: 1f).also { if (it.size / 3 > Limits.MAX_POINTS) fail("The pen line is too long; split it into several strokes.") }
+}
+
+private fun Args.penPoint(k: String, p: DrawingProject): Pair<Float, Float> = when (val v = raw(k)) {
+    is JsonPrimitive -> if (v.isString) p.point(v.content, "pen.$k") else fail("pen.$k must be a point name or [x, y].")
+    is JsonArray -> v.map { (it as? JsonPrimitive)?.floatOrNull }.takeIf { it.size == 2 && it.all { f -> f != null && f.isFinite() } }?.let { it[0]!! to it[1]!! } ?: fail("pen.$k must be [x, y].")
+    else -> fail("pen.$k must be a point name or [x, y].")
+}
+
+/** A length: px, "0.3h" in heads (the drawing's construction) or "5%" of the canvas width. */
+private fun DrawingProject.length(v: JsonElement?, what: String): Float {
+    val prim = v as? JsonPrimitive ?: fail("$what must be a number or text like \"0.3h\" or \"5%\".")
+    prim.floatOrNull?.let { return it.also { if (!it.isFinite() || abs(it) > Limits.MAX_COORD) fail("$what is out of range.") } }
+    val t = prim.content.trim()
+    t.removeSuffix("%").takeIf { it != t }?.toFloatOrNull()?.let { return it / 100 * width }
+    t.removeSuffix("h").takeIf { it != t }?.toFloatOrNull()?.let { n ->
+        val head = (heads[""] ?: heads.values.firstOrNull())?.let { it[2] * 2.42f } ?: fail("$what: heads need a construction; call drawing_construct, or give px.")
+        return n * head
+    }
+    fail("$what must be a number or text like \"0.3h\" or \"5%\".")
+}
+
 /** A named point on this drawing (see [namedPoint]), or a failure that lists the names there are. */
 private fun DrawingProject.point(name: String, what: String): Pair<Float, Float> =
     namedPoint(name.take(120), width, height, landmarks) ?: fail("$what: no point '$name'. Use \"x%,y%\", a canvas anchor (${canvasAnchors(1, 1).keys.joinToString()})" +
@@ -939,7 +983,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     Tool("drawing_draw_stroke", "Paint one brush stroke through the given points on a drawing layer. The brush is set per call. Coordinates are canvas pixels, origin top-left.", false,
         objectSchema(projectId, layerId,
-            "points" to namedPointsSchema("The stroke's path, at most ${Limits.MAX_POINTS} points (pressure 0-1)."),
+            "points" to namedPointsSchema("The stroke's path, at most ${Limits.MAX_POINTS} points (pressure 0-1). Or give pen instead."),
+            "pen" to penSchema,
             "color" to sColor("Brush color, default black."),
             "size" to sNum("Brush diameter in px, default 8.", 0.5, 1000),
             opacity,
@@ -951,12 +996,13 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "preset" to sStr("A brush preset id from brushes_list; the other brush arguments override it."),
             "dash" to sEnum("Line type, default solid.", *DASHES.toTypedArray()),
             *specProps, targetProp, smoothProp, autoWeightProp,
-            required = listOf("projectId", "layerId", "points"))) { a ->
+            required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
+        if (a.has("points") == a.has("pen")) fail("Give 'points' or 'pen' (one of them).")
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
-        val s0 = Stroke(muse.newId(), a.curve("points", false, p), a.opt("color") { color(it) } ?: "#FF000000",
+        val s0 = Stroke(muse.newId(), (if (a.has("pen")) a.pen(p).let { if (a.opt("autoWeight") { bool(it) } == true) autoWeight(it) else it } else a.curve("points", false, p)), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
             a.opt("brush") { choice(it, BRUSHES + PIXEL_BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
         if (s0.brush in PIXEL_BRUSHES) {
@@ -985,8 +1031,14 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val drawn = if (l.vector) s.asVector() else s
         val added = listOf(drawn) + (sym?.copies(drawn.points)?.drop(1)?.map { pts -> drawn.copy(id = muse.newId(), points = pts, nodes = null).let { if (l.vector) it.asVector() else it } } ?: emptyList())
         if (l.strokes.size + added.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
-        muse.commit(this, "drawing_draw_stroke", p, p.withLayer(l.copy(strokes = l.strokes + added)))
-        buildJsonObject { put("strokeId", s.id); put("points", drawn.points.size / 3); drawn.nodes?.let { put("nodes", it.size / NODE) } }
+        // a pen stroke leaves the pen where it stopped, so the next one can start "from": "pen"
+        val end = if (a.has("pen")) s.points.takeLast(3).let { listOf(it[0], it[1]) } else null
+        val q = p.withLayer(l.copy(strokes = l.strokes + added))
+        muse.commit(this, "drawing_draw_stroke", p, if (end != null) q.copy(landmarks = q.landmarks + ("pen" to end)) else q)
+        buildJsonObject {
+            put("strokeId", s.id); put("points", drawn.points.size / 3); drawn.nodes?.let { put("nodes", it.size / NODE) }
+            end?.let { e -> putJsonArray("end") { add(e[0].roundToInt()); add(e[1].roundToInt()) } }
+        }
     },
     Tool("drawing_create_shape", "Draw the outline of a rectangle, ellipse or line as a stroke on a drawing layer. For a line, width and height are the offset to its end point.", false,
         objectSchema(projectId, layerId, "shape" to sEnum("Shape.", "rect", "ellipse", "line"),
@@ -1263,7 +1315,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             checkLayerRoom(p.layers.size)
             p.copy(layers = p.layers + DrawingLayer(muse.newId(), if (prefix.isEmpty()) "Construction" else "Construction ${prefix.dropLast(1)}", opacity = 0.5f, strokes = strokes))
         }
-        muse.commit(this, "drawing_construct", p, next.copy(landmarks = marks))
+        muse.commit(this, "drawing_construct", p, next.copy(landmarks = marks, heads = p.heads + (prefix.dropLast(1) to c.head.toList())))
         buildJsonObject {
             put("layerId", if (a.has("layerId")) a.str("layerId") else next.layers.last().id)
             putJsonObject("landmarks") { c.marks.forEach { (k, v) -> putJsonArray(prefix + k) { add(v.first.roundToInt()); add(v.second.roundToInt()) } } }

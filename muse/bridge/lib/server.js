@@ -15,7 +15,8 @@ const INSTRUCTIONS = 'Muse is a creative app on this phone with a Drawing Studio
   'Start with projects_list or a create tool, read state with projects_get_state, and check your work with projects_render_preview. ' +
   'Every change is undoable; projects_undo_last_agent_transaction reverts your last call. ' +
   'To illustrate well: projects_watch to see every step; drawing_construct lays a posed mannequin or turned head and names its points ' +
-  '(chin, eye_left, knee_right...), so strokes, lassos and shapes can use names ("chin", "eye_left~eye_right", "chin@0,20", "40%,30%") instead of guessing pixels; ' +
+  '(chin, eye_left, knee_right...), draw every line yourself, stroke by stroke, with drawing_draw_stroke pen: start at a named point and move by direction, length in heads ("0.3h") and bend, ' +
+  'like a hand (from "pen" carries on where the last pen line stopped); strokes, lassos and shapes can also use names ("chin", "eye_left~eye_right", "chin@0,20", "40%,30%") instead of guessing pixels; ' +
   'sketch, then ink with drawing_draw_stroke smooth+autoWeight (a few points make a clean curve); ' +
   'drawing_auto_flat colours every closed area of the line art; drawing_select (wand on the flats) + drawing_shade gives form shadows and rim light; ' +
   'put shadows on a multiply layer clipped to the flats. Send many strokes in one projects_batch, pass returnPreview to see each change, ' +

@@ -12,41 +12,24 @@ import kotlin.math.sqrt
 // "chin@0,20", "40%,30%") instead of guessing canvas pixels.
 
 /** Guide lines (x, y pairs) and named points, in canvas px; [hidden] names points turned away from the viewer. */
-class Construction(val lines: List<List<Float>>, val marks: Map<String, Pair<Float, Float>>, val hidden: List<String>)
-
-/** Head turns: the face looks toward the viewer's left or right (yaw, degrees). */
-val HEAD_VIEWS = mapOf("front" to 0f, "three_quarter_left" to -40f, "three_quarter_right" to 40f, "profile_left" to -85f, "profile_right" to 85f)
-val FRAMINGS = listOf("full", "knees", "waist", "bust", "head")
-val PLACES = mapOf("center" to 0.5f, "left" to 0.33f, "right" to 0.67f, "far_left" to 0.2f, "far_right" to 0.8f)
-
-private class V(val x: Float, val y: Float, val z: Float)
-private fun v(x: Number, y: Number, z: Number) = V(x.toFloat(), y.toFloat(), z.toFloat())
-
-/** Face points on a head whose cranium is a unit ball (y down, z toward the viewer); "left" is the viewer's left. */
-private val FACE = linkedMapOf(
-    "crown" to v(0, -1, 0), "hairline" to v(0, -0.45, 0.89), "brow_left" to v(-0.4, 0.1, 0.9), "brow_right" to v(0.4, 0.1, 0.9),
-    "eye_left" to v(-0.38, 0.38, 0.84), "eye_right" to v(0.38, 0.38, 0.84), "nose" to v(0, 0.82, 1.02), "mouth" to v(0, 1.08, 0.86),
-    "chin" to v(0, 1.42, 0.55), "cheek_left" to v(-0.68, 0.62, 0.62), "cheek_right" to v(0.68, 0.62, 0.62),
-    "jaw_left" to v(-0.7, 0.98, 0.2), "jaw_right" to v(0.7, 0.98, 0.2), "ear_left" to v(-0.97, 0.5, -0.1), "ear_right" to v(0.97, 0.5, -0.1),
-)
-/** Chin to crown in cranium radii: a head is this many radii tall. */
-private const val HEAD_RADII = 2.42f
+class Construction(val lines: List<List<Float>>, val marks: Map<String, Pair<Float, Float>>, val hidden: List<String>, val head: HeadPose)
 
 /**
- * A Loomis-style head: cranium, centre line, brow and eye lines, side plane, jaw; [r] is the cranium radius in px,
- * (cx, cy) its centre. [yaw] turns the face right (+) or left, [pitch] tips it up (+), [roll] tilts it clockwise (+), all degrees.
+ * Where a head is and how it is turned: cranium centre (cx, cy) and radius [r] in px; [yaw] turns the face right (+),
+ * [pitch] tips it up (+), [roll] tilts it clockwise (+), in degrees. Points on the head are in cranium radii (unit ball,
+ * y down, z toward the viewer, left = the viewer's left).
  */
-fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Float = 0f): Construction {
-    val (sy, cyw) = sin(yaw.rad()) to cos(yaw.rad())
-    val (sp, cp) = sin(pitch.rad()) to cos(pitch.rad())
-    val (sr, cr) = sin(roll.rad()) to cos(roll.rad())
-    fun turn(p: V): V {
+class HeadPose(val cx: Float, val cy: Float, val r: Float, val yaw: Float, val pitch: Float, val roll: Float) {
+    private val sy = sin(yaw.rad()); private val cyw = cos(yaw.rad())
+    private val sp = sin(pitch.rad()); private val cp = cos(pitch.rad())
+    private val sr = sin(roll.rad()); private val cr = cos(roll.rad())
+    internal fun turn(p: V): V {
         val x = p.x * cyw + p.z * sy; val z1 = -p.x * sy + p.z * cyw
         return V(x, p.y * cp - z1 * sp, p.y * sp + z1 * cp)
     }
-    fun screen(p: V) = (cx + r * (p.x * cr - p.y * sr)) to (cy + r * (p.x * sr + p.y * cr))
-    /** The parts of a 3D curve that face the viewer, as screen polylines. */
-    fun visible(pts: List<V>, min: Float = -0.02f): List<List<Float>> {
+    internal fun screen(p: V) = (cx + r * (p.x * cr - p.y * sr)) to (cy + r * (p.x * sr + p.y * cr))
+    /** The parts of a 3D curve that face the viewer (turned z at least [min]), as screen polylines. */
+    internal fun visible(pts: List<V>, min: Float = -0.02f): List<List<Float>> {
         val runs = ArrayList<List<Float>>(); var cur = ArrayList<Float>()
         for (p in pts) {
             val t = turn(p)
@@ -56,6 +39,37 @@ fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Fl
         if (cur.size >= 4) runs += cur
         return runs
     }
+    fun toList() = listOf(cx, cy, r, yaw, pitch, roll)
+    companion object { fun of(v: List<Float>) = HeadPose(v[0], v[1], v[2], v[3], v[4], v[5]) }
+}
+
+/** Head turns: the face looks toward the viewer's left or right (yaw, degrees). */
+val HEAD_VIEWS = mapOf("front" to 0f, "three_quarter_left" to -40f, "three_quarter_right" to 40f, "profile_left" to -85f, "profile_right" to 85f)
+val FRAMINGS = listOf("full", "knees", "waist", "bust", "head")
+val PLACES = mapOf("center" to 0.5f, "left" to 0.33f, "right" to 0.67f, "far_left" to 0.2f, "far_right" to 0.8f)
+
+internal class V(val x: Float, val y: Float, val z: Float)
+internal fun v(x: Number, y: Number, z: Number) = V(x.toFloat(), y.toFloat(), z.toFloat())
+
+/** Face points on a head whose cranium is a unit ball (y down, z toward the viewer); "left" is the viewer's left. */
+internal val FACE = linkedMapOf(
+    "crown" to v(0, -1, 0), "hairline" to v(0, -0.45, 0.89), "brow_left" to v(-0.4, 0.1, 0.9), "brow_right" to v(0.4, 0.1, 0.9),
+    "eye_left" to v(-0.38, 0.38, 0.84), "eye_right" to v(0.38, 0.38, 0.84), "nose" to v(0, 0.82, 1.02), "mouth" to v(0, 1.08, 0.86),
+    "chin" to v(0, 1.42, 0.55), "cheek_left" to v(-0.68, 0.62, 0.62), "cheek_right" to v(0.68, 0.62, 0.62),
+    "jaw_left" to v(-0.7, 0.98, 0.2), "jaw_right" to v(0.7, 0.98, 0.2), "ear_left" to v(-0.97, 0.5, -0.1), "ear_right" to v(0.97, 0.5, -0.1),
+)
+/** Chin to crown in cranium radii: a head is this many radii tall. */
+internal const val HEAD_RADII = 2.42f
+
+/**
+ * A Loomis-style head: cranium, centre line, brow and eye lines, side plane, jaw; [r] is the cranium radius in px,
+ * (cx, cy) its centre. [yaw] turns the face right (+) or left, [pitch] tips it up (+), [roll] tilts it clockwise (+), all degrees.
+ */
+fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Float = 0f): Construction {
+    val h = HeadPose(cx, cy, r, yaw, pitch, roll)
+    fun turn(p: V) = h.turn(p)
+    fun screen(p: V) = h.screen(p)
+    fun visible(pts: List<V>, min: Float = -0.02f) = h.visible(pts, min)
     fun ring(y: Float, from: Int = -180, to: Int = 180) = (from..to step 6).map { d -> val k = sqrt(1 - y * y); v(k * sin(d.toFloat().rad()), y, k * cos(d.toFloat().rad())) }
     val lines = ArrayList<List<Float>>()
     lines += (0..64).flatMap { i -> val t = 2 * PI * i / 64; listOf(cx + r * cos(t).toFloat(), cy + r * sin(t).toFloat()) } // a ball looks round from anywhere
@@ -74,7 +88,7 @@ fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Fl
         val t = turn(v(s.second * 0.42, 1.55, -0.15)); marks["neck_${s.first}"] = screen(t)
         lines += visible(listOf(v(s.second * 0.42, 1.0, -0.15), v(s.second * 0.45, 2.3, -0.15)), -0.6f)
     }
-    return Construction(lines, marks, hidden)
+    return Construction(lines, marks, hidden, h)
 }
 
 /** Every name a construction gives a point. */
@@ -165,7 +179,7 @@ fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, 
             oval((ax + tx) / 2, (ay + ty) / 2, hypot(tx - ax, ty - ay) / 2, 0.16f * hp * kx, atan2(ty - ay, tx - ax))
         }
     }
-    return Construction(lines, marks, head.hidden)
+    return Construction(lines, marks, head.hidden, head.head)
 }
 
 private val PERCENT = Regex("""^\s*(-?\d+(?:\.\d+)?)%\s*,\s*(-?\d+(?:\.\d+)?)%\s*$""")
@@ -194,4 +208,40 @@ fun namedPoint(s: String, w: Int, h: Int, marks: Map<String, List<Float>>): Pair
     return canvasAnchors(w, h)[t]
 }
 
-private fun Float.rad() = (this * PI / 180).toFloat()
+internal fun Float.rad() = (this * PI / 180).toFloat()
+
+/** Directions a pen can head in, as degrees (0 = right, 90 = down: the canvas's y runs down). */
+val PEN_DIRECTIONS = mapOf("right" to 0f, "down_right" to 45f, "down" to 90f, "down_left" to 135f, "left" to 180f, "up_left" to 225f, "up" to 270f, "up_right" to 315f)
+
+/**
+ * One move of the pen: to a point, or [len] px along an absolute heading [dir] or one turned by [turn] degrees from
+ * where the pen was heading. [bend] bows the move into an arc (bulge as a share of its length; + bulges to the right of
+ * the way it goes, - to the left); [pressure] is reached at its end (null keeps the last).
+ */
+class PenMove(val to: Pair<Float, Float>? = null, val dir: Float? = null, val turn: Float? = null, val len: Float = 0f, val bend: Float = 0f, val pressure: Float? = null)
+
+/** A pen line from [start] through [moves], as (x, y, pressure) samples about [step] px apart, the way a hand draws it. */
+fun penPath(start: Pair<Float, Float>, moves: List<PenMove>, step: Float = 3f, pressure: Float = 1f): List<Float> {
+    val out = arrayListOf(start.first, start.second, pressure)
+    var (x, y) = start; var heading = 0f; var pr = pressure
+    for (m in moves) {
+        val end = m.to ?: run {
+            heading = m.dir ?: (heading + (m.turn ?: 0f))
+            (x + m.len * cos(heading.rad())) to (y + m.len * sin(heading.rad()))
+        }
+        val (dx, dy) = end.first - x to end.second - y
+        val len = hypot(dx, dy)
+        if (len < 0.01f) continue
+        // the bulge's control point: off the middle, to the right (+) or left (-) of the way the pen goes
+        val (qx, qy) = (x + end.first) / 2 - dy * m.bend * 2 to (y + end.second) / 2 + dx * m.bend * 2
+        val n = maxOf(2, (len * (1 + abs(m.bend)) / step).toInt())
+        val p0 = pr; val p1 = m.pressure ?: pr
+        for (i in 1..n) {
+            val t = i.toFloat() / n; val u = 1 - t
+            out += u * u * x + 2 * u * t * qx + t * t * end.first; out += u * u * y + 2 * u * t * qy + t * t * end.second; out += p0 + (p1 - p0) * t
+        }
+        heading = (atan2(end.second - qy, end.first - qx) * 180 / PI).toFloat()
+        x = end.first; y = end.second; pr = p1
+    }
+    return out
+}

@@ -1,4 +1,4 @@
-# Panduan Muse 1.0.3 di HP
+# Panduan Muse 1.0.4 di HP
 
 Panduan ini berisi cara memasang Muse, lalu menghubungkannya ke AI agent (Claude Code) lewat MCP. Semuanya berjalan di satu HP.
 
@@ -103,6 +103,7 @@ Alat menggambar yang dipakai AI (baru di 1.0.2):
 | `drawing_auto_flat` | Warna dasar otomatis untuk setiap area tertutup lineart (seperti colorize di CSP) |
 | `drawing_shade` | Bayangan/rim light yang mengikuti bentuk, dari arah cahaya |
 | `drawing_construct` | Kerangka badan berpose / kepala menoleh, otomatis pas di kanvas, dan memberi nama titik-titiknya (`chin`, `eye_left`, `knee_right`, …) |
+| `drawing_draw_stroke` + `pen` | AI menggambar goresan demi goresan seperti tangan manusia, tanpa koordinat: mulai dari titik bernama, lalu "ke bawah 0.3 kepala, melengkung ke kiri, menuju dagu" (`dir`, `turn`, `len`, `bend`, `to`, `pressure`); goresan berikutnya bisa lanjut dari `"pen"` |
 | `drawing_landmarks` | Memberi nama titik sendiri. Semua titik bisa ditulis sebagai nama: `"chin"`, `"eye_left~eye_right"` (tengah), `"chin@0,20"` (geser), `"40%,30%"`, jadi AI tidak perlu menebak koordinat |
 | `projects_watch` | AI "melihat terus": setiap perubahan otomatis mengembalikan gambar hasilnya |
 | `drawing_selection` + `dx`/`dy` | Geser/ubah ukuran bagian, misalnya mata digeser 5 px |

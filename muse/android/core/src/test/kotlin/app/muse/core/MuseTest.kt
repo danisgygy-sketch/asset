@@ -93,7 +93,7 @@ class MuseTest {
         val lid = (m.project(pid) as DrawingProject).layers[0].id
         val before = m.project(pid)
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "color" to "blue"), "color")
-        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "pen" to 3), "Unknown argument")
+        assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid, "points" to pts(1f, 1f), "quill" to 3), "Unknown argument")
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to lid), "points")
         assertContains(m.err("drawing_draw_stroke", "projectId" to pid, "layerId" to "nope", "points" to pts(1f, 1f)), "No layer")
         val tooMany = JsonArray(List(Limits.MAX_POINTS + 1) { JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(1))) })

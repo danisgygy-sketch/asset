@@ -44,6 +44,12 @@ Deeper notes, read when the task needs them: `references/light-and-form.md`, `re
    shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
    From now on **draw by name, not by guessing pixels**: `"points": ["ear_left", "jaw_left", "chin", "jaw_right",
    "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway), `"chin@0,40"` (moved by px), `"40%,30%"`.
+   **Draw every line yourself with the pen**, like a hand: `drawing_draw_stroke` with
+   `"pen": {"from": "ear_left", "moves": [{"dir": "down", "len": "0.25h", "bend": -0.1}, {"to": "chin", "bend": -0.15, "pressure": 0.6}]}`.
+   A move goes `to` a named point, or `dir` (right, down_left, … or degrees) / `turn` (degrees from where the pen
+   was heading) for `len` (px, `"0.3h"` heads, `"5%"` of the width); `bend` bows it (+ right of the way it goes,
+   − left); `pressure` is reached at its end. The next line can start `"from": "pen"` (where the last one stopped).
+   Look at the picture after each few strokes (`projects_watch`) and correct like an artist: undo and redraw.
    Name your own points with `drawing_landmarks` (e.g. the tip of a sword). Compare with head-proportions.png and
    body-proportions.png; adjust with `pitch`, `roll`, `flip` or another pose instead of fighting the guide.
 4. **Ink** on `Lines`: every line is `drawing_draw_stroke` with `smooth: true` and `autoWeight: true`, 4–12 points

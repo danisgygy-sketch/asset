@@ -182,4 +182,29 @@ class CraftTest {
         ok("projects_watch", buildJsonObject { put("projectId", pid); put("on", false) }, agent)
         assertNull(m.call("drawing_draw_stroke", stroke, agent)["preview"])
     }
+
+    @Test fun `a pen goes by direction length turn and bend like a hand`() {
+        val straight = penPath(0f to 0f, listOf(PenMove(dir = 0f, len = 30f), PenMove(turn = 90f, len = 20f)))
+        assertEquals(listOf(30f, 20f), straight.takeLast(3).take(2).map { Math.round(it).toFloat() })
+        // bend + bulges to the right of the way it goes: going right, that is down
+        val arc = penPath(0f to 0f, listOf(PenMove(to = 40f to 0f, bend = 0.25f, pressure = 0.4f)))
+        val mid = arc.chunked(3)[arc.size / 6]
+        assertTrue(mid[1] in 9f..11f, "bulge ${mid[1]}")
+        assertEquals(0.4f, arc.last(), 0.001f)
+        val (pid, layer) = doc()
+        ok("drawing_construct", buildJsonObject { put("projectId", pid); put("framing", "head") })
+        val r = ok("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer); put("autoWeight", true)
+            put("pen", buildJsonObject { put("from", "ear_left"); putJsonArray("moves") {
+                addJsonObject { put("dir", "down"); put("len", "0.2h"); put("bend", -0.1) }
+                addJsonObject { put("to", "chin"); put("bend", -0.15); put("pressure", 0.6) } } }) })["result"]!!.jsonObject
+        val chin = drawing(pid).landmarks["chin"]!!
+        assertEquals(listOf(Math.round(chin[0]), Math.round(chin[1])), r["end"]!!.jsonArray.map { it.jsonPrimitive.int })
+        // the next stroke can carry on from where the pen stopped
+        ok("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer)
+            put("pen", buildJsonObject { put("from", "pen"); putJsonArray("moves") { addJsonObject { put("turn", -60); put("len", "5%") } } }) })
+        val e = m.call("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer); put("pen", buildJsonObject { put("from", "chin"); putJsonArray("moves") { addJsonObject { put("dir", "sideways"); put("len", 5) } } }) })
+        assertTrue(e["error"]!!.jsonPrimitive.content.contains("dir"))
+        val both = m.call("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer); put("points", pts(1, 1, 2, 2)); put("pen", buildJsonObject { put("from", "chin") }) })
+        assertTrue(both["error"]!!.jsonPrimitive.content.contains("one of them"))
+    }
 }
