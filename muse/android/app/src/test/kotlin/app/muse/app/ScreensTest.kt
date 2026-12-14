@@ -1,5 +1,6 @@
 package app.muse.app
 
+import app.muse.app.ui.backgroundWork
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +25,8 @@ class ScreensTest {
     private val app get() = ApplicationProvider.getApplicationContext<MuseApplication>()
     private val f by lazy { Fixtures(app) }
 
+    /** The drawing once the user's queued strokes have landed. */
+    private fun drawingNow(id: String) = rule.settled().let { app.muse.project(id) as DrawingProject }
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) = rule.setContent { MuseTheme { content() } }
 
     @Test fun homeListsProjectsAndAgentState() {
@@ -59,7 +62,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
         rule.onNodeWithText("Layer").performClick()
-        assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
+        assertEquals(2, drawingNow(pid).layers.size)
     }
 
     @Test fun layersReorderByLongPressAndDrag() {
@@ -68,14 +71,14 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Layers").performClick()
         rule.onNodeWithContentDescription("Add layer").performClick()
         rule.onNodeWithText("Layer").performClick()
-        val top = (app.muse.project(pid) as DrawingProject).layers.last()
+        val top = drawingNow(pid).layers.last()
         rule.onNodeWithText(top.name).performTouchInput {
             down(center)
             moveBy(Offset.Zero, delayMillis = viewConfiguration.longPressTimeoutMillis + 100)
             moveBy(Offset(0f, 400f)) // far below the last row: clamps to the bottom
             up()
         }
-        assertEquals(top.id, (app.muse.project(pid) as DrawingProject).layers.first().id)
+        assertEquals(top.id, drawingNow(pid).layers.first().id)
     }
 
     @Test fun agoIsShortAndHuman() {
@@ -97,23 +100,23 @@ class ScreensTest {
             moveTo(Offset(width * 0.7f, height * 0.38f)); moveTo(Offset(width * 0.85f, height * 0.33f))
             up()
         }
-        val pts = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last().points
+        val pts = drawingNow(pid).layers.last().strokes.last().points
         val ys = pts.filterIndexed { i, _ -> i % 3 == 1 }
         assertEquals(3, ys.size)
         ys.forEach { assertEquals(ys[0], it, 0.01f) } // the ruler is horizontal, so every point keeps the start's height
         rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
-        assertEquals(false, (app.muse.project(pid) as DrawingProject).guides?.ruler?.circle) // kept with the drawing
+        assertEquals(false, drawingNow(pid).guides?.ruler?.circle) // kept with the drawing
     }
 
     @Test fun textToolPicksMovesRestylesAndDeletesBalloons() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
-        fun balloons() = (app.muse.project(pid) as DrawingProject).layers.flatMap { it.balloons }
+        fun balloons() = drawingNow(pid).layers.flatMap { it.balloons }
         // shortcut: a text field inside a Dialog never idles under Robolectric, so the "New balloon" dialog is skipped and the balloon added by its tool
         val d = app.muse.project(pid) as DrawingProject
         f.call("drawing_add_balloon", "projectId" to pid, "text" to "Hello!", "x" to d.width / 2f, "y" to d.height / 2f, "tailX" to d.width / 2f, "tailY" to d.height * 0.9f)
         val b = balloons().single()
-        assertEquals("Balloons", (app.muse.project(pid) as DrawingProject).layers.last().name)
+        assertEquals("Balloons", drawingNow(pid).layers.last().name)
         rule.onNodeWithContentDescription("Text").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { click(center) } // a tap picks the balloon
         rule.onNodeWithContentDescription("Shape").performClick()
@@ -171,7 +174,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithContentDescription("Paint").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Drawing canvas").performTouchInput { down(center); moveTo(center + Offset(width * 0.3f, 0f)); up() }
-        val sel = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last().within
+        val sel = drawingNow(pid).layers.last().strokes.last().within
         assertTrue(sel != null && app.muse.assets.get(sel)!!.hidden)
         rule.onNodeWithContentDescription("Deselect").performClick()
         rule.onNodeWithContentDescription("Deselect").assertDoesNotExist()
@@ -180,7 +183,7 @@ class ScreensTest {
     @Test fun fillEyedropperAndMirrorFromTheToolRail() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
-        fun strokes() = (app.muse.project(pid) as DrawingProject).layers.last().strokes
+        fun strokes() = drawingNow(pid).layers.last().strokes
         val before = strokes().size
         rule.onNodeWithContentDescription("Fill").performClick()
         rule.onRoot().performTouchInput { click(Offset(width * 0.6f, height * 0.4f)) }
@@ -207,7 +210,7 @@ class ScreensTest {
     @Test fun gradientLassoAndViewTools() {
         val pid = f.drawing()
         show { DrawingScreen(pid, back = {}) }
-        fun layer() = (app.muse.project(pid) as DrawingProject).layers.last()
+        fun layer() = drawingNow(pid).layers.last()
         rule.onNodeWithContentDescription("Tools").performScrollTo().performClick()
         rule.onNodeWithContentDescription("Gradient").performClick()
         rule.onRoot().performTouchInput { down(center); moveTo(center + Offset(120f, 0f)); up() }
@@ -220,7 +223,7 @@ class ScreensTest {
             moveTo(Offset(width * 0.98f, height * 0.8f)); moveTo(Offset(width * 0.2f, height * 0.8f)); up()
         }
         rule.onNodeWithText("Copy").performScrollTo().performClick() // the copy lands on a new layer, ready to move
-        assertEquals(2, (app.muse.project(pid) as DrawingProject).layers.size)
+        assertEquals(2, drawingNow(pid).layers.size)
         rule.onNodeWithText("Flip").performClick()
         rule.onNodeWithContentDescription("Undo").performClick(); rule.onNodeWithContentDescription("Undo").performClick()
         rule.onNodeWithContentDescription("Close").performClick()
@@ -273,7 +276,7 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Brush").performClick() // the active brush: opens its options
         rule.onNodeWithText("Calligraphy").performScrollTo().performClick()
         rule.onRoot().performTouchInput { down(center); moveTo(center + Offset(150f, 60f)); up() }
-        val st = (app.muse.project(pid) as DrawingProject).layers.last().strokes.last()
+        val st = drawingNow(pid).layers.last().strokes.last()
         assertEquals(0.2f, st.spec!!.roundness)
         rule.onNodeWithText("Edit brush").performScrollTo().performClick()
         rule.onNodeWithText("Brush settings").assertExists()
@@ -340,4 +343,17 @@ class ScreensTest {
         assertEquals(1, (app.muse.project(pid) as VideoProject).clips.size)
         assertEquals(3000, (app.muse.project(pid) as VideoProject).durationMs)
     }
+}
+
+/**
+ * Waits for the user's queued changes and the canvas pictures, which run on their own threads and report back through
+ * the main looper, then for the UI. waitUntil alone does not run the looper under Robolectric.
+ */
+fun androidx.compose.ui.test.junit4.ComposeContentTestRule.settled() {
+    waitForIdle() // lets effects start, so their work is counted
+    repeat(500) {
+        if (backgroundWork.get() == 0) return waitForIdle()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); mainClock.advanceTimeByFrame(); Thread.sleep(10)
+    }
+    error("background work stuck: ${backgroundWork.get()}")
 }

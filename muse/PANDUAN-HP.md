@@ -1,4 +1,4 @@
-# Panduan Muse 1.0.7 di HP
+# Panduan Muse 1.0.8 di HP
 
 Panduan ini berisi cara memasang Muse, lalu menghubungkannya ke AI agent (Claude Code) lewat MCP. Semuanya berjalan di satu HP.
 
@@ -107,6 +107,7 @@ Alat menggambar yang dipakai AI (baru di 1.0.2):
 | `drawing_construct` + `lineOfAction` | **Line of action dan proporsi dulu.** AI menggores kurva gerak (C/S) dengan pena; manekin (tulang belakang, panggul, kaki, kemiringan kepala) mengikuti kurva itu. `build` pria/wanita mengatur lebar bahu dan pinggul; `shoulderTilt`/`hipTilt` memiringkan bahu dan pinggul berlawanan arah (contrapposto); hasilnya melaporkan proporsi dalam satuan kepala |
 | Manekin bentuk 3D (1.0.6) | Konstruksi sekarang dari bentuk, bukan stik: kepala bola + bidang rahang + leher tebal, dada dan panggul **kotak** yang bisa diputar terpisah (`chestTurn`/`hipTurn`), lengan dan kaki **tabung** dengan cross-contour, kaki wedge, dan kedua kaki selalu di satu garis tanah |
 | Tangan, satuan kepala, contoh lengkap (1.0.7) | Konstruksi tangan: telapak, buku jari, jari beda panjang, jempol (`knuckles_left`, `fingertips_right`, `thumb_left`). Geser titik dalam satuan kepala (`waist@-0.4h,0`) supaya cocok di ukuran apa pun. Skill membawa contoh gambar cewek lengkap (`examples/anime-woman-standing.jsonl`), daftar kesalahan yang kita temukan, catatan anatomi cewek dari referensi, materi Anime Illustration Master Guide, dan pelajaran video line of action |
+| Tidak macet saat AI menggambar (1.0.8) | Gambar kanvas dibuat di thread sendiri, jadi layar tetap bisa digerakkan. Goresanmu langsung tampil lalu masuk antrean dan tersimpan begitu proyek bebas. Perintah ke proyek berbeda jalan bersamaan; perintah ke proyek yang sama bergantian. Tombol lain yang menunggu lebih dari sesaat menampilkan "Busy" alih-alih membekukan aplikasi |
 | `drawing_measure` | Mengukur jarak dua titik dalam piksel dan satuan kepala, serta sudutnya, seperti seniman mengukur dengan pensil |
 | `drawing_landmarks` | Memberi nama titik sendiri. Semua titik bisa ditulis sebagai nama: `"chin"`, `"eye_left~eye_right"` (tengah), `"chin@0,20"` (geser), `"40%,30%"`, jadi AI tidak perlu menebak koordinat |
 | `projects_watch` | AI "melihat terus": setiap perubahan otomatis mengembalikan gambar hasilnya |

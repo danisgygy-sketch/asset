@@ -20,7 +20,7 @@ const INSTRUCTIONS = 'Muse is a creative app on this phone with a Drawing Studio
   'like a hand (from "pen" carries on where the last pen line stopped); strokes, lassos and shapes can also use names ("chin", "eye_left~eye_right", "chin@0,20", "40%,30%") instead of guessing pixels; ' +
   'sketch, then ink with drawing_draw_stroke smooth+autoWeight (a few points make a clean curve); ' +
   'drawing_auto_flat colours every closed area of the line art; drawing_select (wand on the flats) + drawing_shade gives form shadows and rim light; ' +
-  'put shadows on a multiply layer clipped to the flats. Send many strokes in one projects_batch, pass returnPreview to see each change, ' +
+  'put shadows on a multiply layer clipped to the flats. Send many strokes in one projects_batch (one call at a time holds a project, so the person drawing waits less; calls on other projects run side by side), pass returnPreview to see each change, ' +
   'zoom with projects_render_preview region (+ grid to read coordinates), and read exact colours and bounds with drawing_inspect.';
 
 /** Turns an adapter reply into MCP tool-call content. */

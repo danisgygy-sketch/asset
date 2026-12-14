@@ -185,7 +185,12 @@ class RendererTest {
         fun withB(f: (DrawingLayer) -> DrawingLayer) { p = p.copy(layers = p.layers.map { if (it.id == "b") f(it) else it }) }
         check("first render")
         val before = cache.strokesDrawn
+        // a frame on screen never changes under it, even when the next stroke is only appended
+        val shownFrame = cache.frame(p, "b"); val pixel = shownFrame.bitmap.getPixel(55, 50)
+        val shownLive = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
         withB { it.copy(strokes = it.strokes + stroke(55f, "#FF000000")) }; check("append")
+        shownFrame.drawLive(android.graphics.Canvas(shownLive), 100, 100, emptyList())
+        assertEquals(pixel, shownLive.getPixel(55, 50)); assertEquals(pixel, shownFrame.bitmap.getPixel(55, 50))
         withB { it.copy(strokes = it.strokes + stroke(50f, "#FF000000", erase = true)) }; check("append eraser")
         assertEquals(before + 2, cache.strokesDrawn)
         withB { it.copy(strokes = it.strokes.dropLast(1)) }; check("undo")

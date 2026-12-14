@@ -90,6 +90,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 /**
  * Painting first: a slim top bar, one row of tool icons, size and opacity as sliders on the canvas edge.
@@ -189,8 +191,19 @@ fun DrawingScreen(id: String, back: () -> Unit) {
 
     ExportToasts(id, "Time-lapse")
     val cache = remember(id) { DrawingCache(app.renderer, 2048) }
-    val rendered = remember(project, layerId) { cache.render(project, layerId) }
-    val bitmap = remember(rendered) { rendered.asImageBitmap() }
+    // the picture is made on its own thread: a big drawing no longer freezes the screen while it renders
+    val shown by produceState<Pair<Long, DrawingCache.Frame>?>(null, project, layerId) {
+        backgroundWork.incrementAndGet()
+        try { value = tick to withContext(renderThread) { cache.frame(project, layerId) } } finally { backgroundWork.decrementAndGet() }
+    }
+    val frame = shown?.second
+    // strokes sent but not yet in the picture: they stay drawn until a frame made after them arrives
+    val pending = remember(id) { mutableStateListOf<PendingStroke>() }
+    LaunchedEffect(shown) { shown?.first?.let { t -> pending.removeAll { it.tick <= t } } }
+    fun commitStroke(tool: String, strokes: List<MuseStroke>, vararg a: Pair<String, Any?>) {
+        val p = PendingStroke(strokes).also { pending += it }
+        ctx.runQueued(tool, *a) { r -> if (r == null) pending.remove(p) else p.tick = app.changes.value }
+    }
     if (selection != null && special != "lasso") selection = null
     val layer = project.layers.first { it.id == layerId }
     if (maskEdit && layer.mask == null) maskEdit = false
@@ -498,28 +511,30 @@ fun DrawingScreen(id: String, back: () -> Unit) {
         }
     }
 
+    /** What a stroke in progress through [pts] looks like with the current tool, as strokes the renderer can draw. */
+    fun liveStrokesAt(pts: List<Float>): List<MuseStroke> =
+        when (special) {
+            "lasso", "pick", "path", "wand", "text", "panels" -> emptyList()
+            // a drag with the fill tool is a lasso fill: show the shape filling in
+            "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
+            "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
+            // on the mask the paint shows as a red tint (hide) or green (show again) until it lands
+            else -> (if (maskEdit) MuseStroke("live", shape(pts), if (erase) "#8834C759" else "#88FF3B30", size, 1f, brush = brush, within = pixelSel)
+                // smudge and mixer work on pixels once the stroke lands: meanwhile a faint trail shows where
+                else if (brush in PIXEL_BRUSHES && !erase) MuseStroke("live", shape(pts), if (brush == "mixer") color else "#FF888888", size, 0.3f, within = pixelSel)
+                else MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel)).let { s ->
+                symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
+            }
+        }
+
     Scaffold(bottomBar = bar) { pad ->
         Box(Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize()) {
-                DrawingCanvas(project, bitmap, split, cache, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
+                DrawingCanvas(project, frame, pending.flatMap { it.strokes }, split, ruler, symmetry, { ruler = it }, { symmetry = it }, view, { view = it }, Modifier.fillMaxSize(),
                     outline = if (special == "lasso") selection ?: emptyList() else null,
                     mask = remember(pixelSel) { pixelSel?.let { app.renderer.image(it)?.asImageBitmap() } },
                     path = when (special) { "path" -> PathTool(editing?.nodes, ::pathDone); "text" -> PathTool(null, ::balloonDone) { balloonDrag = it }; "panels" -> PathTool(null, ::panelDone) { panelDrag = it }; else -> null },
                     overlay = balloonOverlay,
-                    liveStrokes = { pts ->
-                        when (special) {
-                            "lasso", "pick", "path", "wand", "text", "panels" -> emptyList()
-                            // a drag with the fill tool is a lasso fill: show the shape filling in
-                            "fill" -> if (pts.size >= 9) listOf(MuseStroke("live", pts, color, 1f, opacity, brush = "lasso")) else emptyList()
-                            "gradient" -> listOf(MuseStroke("live", pts.take(3) + pts.takeLast(3), color, 1f, opacity, brush = if (radial) "radial" else "gradient"))
-                            // on the mask the paint shows as a red tint (hide) or green (show again) until it lands
-                            else -> (if (maskEdit) MuseStroke("live", shape(pts), if (erase) "#8834C759" else "#88FF3B30", size, 1f, brush = brush, within = pixelSel)
-                                // smudge and mixer work on pixels once the stroke lands: meanwhile a faint trail shows where
-                                else if (brush in PIXEL_BRUSHES && !erase) MuseStroke("live", shape(pts), if (brush == "mixer") color else "#FF888888", size, 0.3f, within = pixelSel)
-                                else MuseStroke("live", shape(pts), color, size, opacity, erase, brush, spec = if (erase) null else spec, dash = if (erase) "solid" else dash, within = pixelSel)).let { s ->
-                                symmetry?.copies(s.points)?.map { s.copy(points = it) } ?: listOf(s)
-                            }
-                        }
-                    },
+                    liveStrokes = ::liveStrokesAt,
                     onMoved = { d ->
                         if (selection != null) select("move", "dx" to d.x, "dy" to d.y)?.let { selection = selection!!.mapIndexed { i, v -> v + if (i % 2 == 0) d.x else d.y } }
                         else transform("dx" to d.x, "dy" to d.y)
@@ -528,30 +543,31 @@ fun DrawingScreen(id: String, back: () -> Unit) {
                     when (special) {
                         "lasso" -> if (pts.size >= 9) selection = pts.chunked(3).flatMap { it.take(2) }
                         "wand" -> if (colorRange) {
-                            val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
+                            val px = frame?.pixelAt(x, y) ?: return@DrawingCanvas
                             selectPixels("color" to "#%08X".format(px), "tolerance" to selTolerance, *pixelSel.combine(selMode))
                         } else selectPixels("wand" to JsonArray(listOf(JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))))), "tolerance" to selTolerance, *pixelSel.combine(selMode))
-                        "gradient" -> ctx.run("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
+                        "gradient" -> ctx.runQueued("drawing_gradient", "projectId" to id, "layerId" to layerId, "x1" to pts[0], "y1" to pts[1],
                             "x2" to pts[pts.size - 3], "y2" to pts[pts.size - 2], "color" to color, "opacity" to opacity, "shape" to if (radial) "radial" else "linear", *within, *target)
                         "fill" -> {
                             val pat = pattern?.let { arrayOf<Pair<String, Any?>>("pattern" to it) } ?: emptyArray()
                             val far = pts.chunked(3).any { hypot(it[0] - pts[0], it[1] - pts[1]) > 12f * project.width / 1000f }
-                            if (pts.size >= 9 && far) ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat, *within, *target,
+                            if (pts.size >= 9 && far) ctx.runQueued("drawing_fill", "projectId" to id, "layerId" to layerId, "color" to color, "opacity" to opacity, *pat, *within, *target,
                                 "lasso" to JsonArray(pts.chunked(3).map { JsonArray(it.take(2).map(::JsonPrimitive)) }))
                             else if (layer.vector || maskEdit) ctx.toast(if (maskEdit) "Draw around the area: masks fill by lasso" else "Draw around the area: vector layers fill by lasso")
-                            else ctx.run("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat, *within,
+                            else ctx.runQueued("drawing_fill", "projectId" to id, "layerId" to layerId, "x" to x, "y" to y, "color" to color, "opacity" to opacity, *pat, *within,
                                 "reference" to (fillRef?.takeIf { r -> r == "all" || project.layers.any { it.id == r } } ?: "layer"), "gap" to fillGap, "tolerance" to fillTolerance, "expand" to fillExpand)
                         }
                         "pick" -> {
-                            val px = rendered.getPixel((x / project.width * rendered.width).toInt().coerceIn(0, rendered.width - 1), (y / project.height * rendered.height).toInt().coerceIn(0, rendered.height - 1))
+                            val px = frame?.pixelAt(x, y) ?: return@DrawingCanvas
                             color = "#%08X".format(px); special = null
                         }
                         "path", "text" -> Unit
                         else -> {
                             val points = JsonArray(shape(pts).chunked(3).map { JsonArray(it.map(::JsonPrimitive)) })
                             // on a vector layer the eraser cuts lines (drawing_draw_stroke does that for touched parts); whole-line erasing has its own tool
-                            if (erase && layer.vector && wholeErase && !maskEdit) ctx.run("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
-                            else ctx.run("drawing_draw_stroke", "projectId" to id, "layerId" to layerId, "points" to points,
+                            // the stroke is queued, not run here: it shows at once and lands when the project is free
+                            if (erase && layer.vector && wholeErase && !maskEdit) ctx.runQueued("drawing_vector_erase", "projectId" to id, "layerId" to layerId, "points" to points, "size" to size, "mode" to "whole", *symmetryArgs(symmetry))
+                            else commitStroke("drawing_draw_stroke", liveStrokesAt(pts), "projectId" to id, "layerId" to layerId, "points" to points,
                                 "color" to color, "size" to size, "opacity" to opacity, "erase" to erase, "brush" to if (erase && brush in PIXEL_BRUSHES) "round" else brush, "dash" to dash, *symmetryArgs(symmetry), *specArgs(if (erase) null else spec), *within, *target)
                         }
                     }
@@ -565,8 +581,8 @@ fun DrawingScreen(id: String, back: () -> Unit) {
             // floating round buttons, the canvas stays whole: leave, undo and redo on the left; view and extras on the right
             Row(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoundButton(MuseIcons.Close, "Exit", onClick = back)
-                RoundButton(MuseIcons.Undo, "Undo", enabled = canUndo) { ctx.run("projects_undo", "projectId" to id) }
-                RoundButton(MuseIcons.Redo, "Redo", enabled = canRedo) { ctx.run("projects_redo", "projectId" to id) }
+                RoundButton(MuseIcons.Undo, "Undo", enabled = canUndo) { ctx.runQueued("projects_undo", "projectId" to id) }
+                RoundButton(MuseIcons.Redo, "Redo", enabled = canRedo) { ctx.runQueued("projects_redo", "projectId" to id) }
             }
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pixelSel != null) RoundButton(MuseIcons.SelectionSlash, "Deselect") { pixelSel = null }
@@ -772,7 +788,7 @@ private val RULER_COLOR = Color(0xFF00B0FF)
  */
 @Composable
 private fun DrawingCanvas(
-    project: DrawingProject, bitmap: ImageBitmap, split: Split?, cache: DrawingCache, ruler: Ruler?, symmetry: Symmetry?, onRuler: (Ruler) -> Unit, onSymmetry: (Symmetry) -> Unit,
+    project: DrawingProject, frame: DrawingCache.Frame?, pending: List<MuseStroke>, split: Split?, ruler: Ruler?, symmetry: Symmetry?, onRuler: (Ruler) -> Unit, onSymmetry: (Symmetry) -> Unit,
     view: View, onView: (View) -> Unit, modifier: Modifier, outline: List<Float>?, mask: ImageBitmap? = null, path: PathTool? = null,
     overlay: (DrawScope.(Float) -> Unit)? = null,
     liveStrokes: (List<Float>) -> List<MuseStroke>, onMoved: (Offset) -> Unit, onStroke: (List<Float>) -> Unit,
@@ -787,6 +803,7 @@ private fun DrawingCanvas(
     val currentView by rememberUpdatedState(view)
     val viewChanged by rememberUpdatedState(onView)
     val live = remember { mutableStateListOf<Float>() } // x, y, pressure in document units
+    val bitmap = remember(frame) { frame?.bitmap?.asImageBitmap() }
     var box by remember { mutableStateOf(IntSize.Zero) }
 
     val fit = if (box.width == 0) 1f else min(box.width.toFloat() / project.width, box.height.toFloat() / project.height) * 0.92f
@@ -933,8 +950,11 @@ private fun DrawingCanvas(
                     drawImage(split.above, dstSize = dst, filterQuality = FilterQuality.Medium)
                 }
                 // the stroke in progress is painted by the real renderer, so the brush and the eraser look as they will
-                live.isNotEmpty() && !lassoing -> drawIntoCanvas { cache.drawLive(it.nativeCanvas, project.width, project.height, liveStrokes(live.toList())) }
-                else -> drawImage(bitmap, dstSize = dst, filterQuality = FilterQuality.Medium)
+                frame == null -> Unit // the first picture is still being made
+                (live.isNotEmpty() && !lassoing) || pending.isNotEmpty() -> drawIntoCanvas {
+                    frame.drawLive(it.nativeCanvas, project.width, project.height, pending + if (live.isNotEmpty() && !lassoing) liveStrokes(live.toList()) else emptyList())
+                }
+                else -> drawImage(bitmap!!, dstSize = dst, filterQuality = FilterQuality.Medium)
             }
             // a pixel selection: the selected part tinted
             mask?.let { drawImage(it, dstSize = dst, alpha = 0.35f, colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(RULER_COLOR, androidx.compose.ui.graphics.BlendMode.SrcIn)) }
@@ -1299,3 +1319,9 @@ private fun rulerJson(r: Ruler) = kotlinx.serialization.json.buildJsonObject {
 private fun symmetryArgs(s: Symmetry?): Array<Pair<String, Any?>> = if (s == null) emptyArray() else arrayOf("symmetry" to kotlinx.serialization.json.buildJsonObject {
     put("type", JsonPrimitive(s.type)); put("cx", JsonPrimitive(s.cx)); put("cy", JsonPrimitive(s.cy)); put("count", JsonPrimitive(s.count)); put("mirror", JsonPrimitive(s.mirror))
 })
+
+/** Strokes sent to Muse, drawn until a frame made at or after [tick] (the change count once they landed) shows them. */
+class PendingStroke(val strokes: List<MuseStroke>) { var tick by mutableStateOf(Long.MAX_VALUE) }
+
+/** The thread canvas pictures are made on: one, so each [DrawingCache] is only ever used by one thread. */
+private val renderThread = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "muse-canvas").apply { isDaemon = true } }.asCoroutineDispatcher()

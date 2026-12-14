@@ -57,12 +57,12 @@ class ScreenGalleryTest {
         // no ripples: a press ripple left behind by a tap fades on a timer the test clock does not drive
         rule.setContent { MuseTheme { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalRippleConfiguration provides null) { screen() } } }
         fun capture(name: String) = captureScreenRoboImage("src/test/screenshots/$variant/$name.png")
-        fun shot(name: String) { rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); capture(name) } // let tab and ripple animations settle
+        fun shot(name: String) { rule.settled(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); capture(name) } // let tab and ripple animations settle
         fun tap(text: String) = rule.onNodeWithText(text).performClick()
         fun show(s: @Composable () -> Unit) { screen = { }; rule.waitForIdle(); screen = s }
         /** A dialog with a text field never reports idle under Robolectric on phone sizes: open it on a stopped clock, shoot, close it. */
         fun dialogShot(name: String, open: () -> Unit) {
-            rule.waitForIdle(); rule.mainClock.autoAdvance = false
+            rule.settled(); rule.mainClock.autoAdvance = false
             open(); rule.mainClock.advanceTimeBy(2_000); capture(name)
             val back = screen; screen = { }; rule.mainClock.advanceTimeBy(500)
             rule.mainClock.autoAdvance = true; screen = back

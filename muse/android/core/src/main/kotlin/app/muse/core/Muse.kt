@@ -52,9 +52,12 @@ class Muse(
         val muse get() = this@Muse
     }
 
+    /** Who runs beside whom (see [Gate]): tools no longer take turns one at a time. */
+    private val gate = Gate()
+    /** Guards the bookkeeping below (projects, history, log, transactions). Held only for moments, never while a tool works. */
     private val lock = Any()
     private val projects = LinkedHashMap<String, Project>()
-    /** A copy of [projects] made on every change, so screens read without waiting for a slow tool to let go of [lock]. */
+    /** A copy of [projects] made on every change: tools and screens read it without any lock. */
     @Volatile private var snapshot: Map<String, Project> = emptyMap()
     private val history = ArrayList<Entry>()
     private val redoStack = ArrayList<Entry>()
@@ -101,15 +104,15 @@ class Muse(
      * Runs [tool] with [args] for [actor]. Never throws: returns `{ok:true, result, changed}` or
      * `{ok:false, error}`. A failed call changes nothing.
      */
-    fun call(tool: String, args: JsonObject = JsonObject(emptyMap()), actor: String = USER): JsonObject {
+    fun call(tool: String, args: JsonObject = JsonObject(emptyMap()), actor: String = USER, patient: Boolean = actor != USER): JsonObject {
         val t = toolMap[tool] ?: return error(actor, tool, null, "Unknown tool '$tool'. Call app_get_capabilities for the list.")
         val ctx = Ctx(actor)
         val result = try {
             val unknown = args.keys - t.allowedKeys
             if (unknown.isNotEmpty()) fail("Unknown argument(s) ${unknown.joinToString()}. Allowed: ${t.allowedKeys.joinToString()}.")
             for (r in t.requiredKeys) if (args[r] == null || args[r] is JsonNull) fail("Missing required argument '$r'.")
-            // shortcut: one lock for every tool, so the user's taps wait while an agent renders a big export; render outside it if that shows up
-            synchronized(lock) { t.handler(ctx, Args(args)) }
+            // [patient]: agents and background queues wait their turn; a tap on the screen gives up quickly instead of freezing it
+            gate.run(scopeOf(t, args, toolMap::get), patient) { t.handler(ctx, Args(args)) }
         } catch (e: CommandException) {
             return error(actor, tool, ctx.projectId, e.message ?: "failed")
         } catch (e: IOException) {
@@ -153,7 +156,7 @@ class Muse(
     /** Adds restored projects as the user's change (undoable one by one); an id already in use gets a new one. Returns how many were renamed. */
     internal fun addImported(list: List<Project>): Int {
         var renamed = 0
-        synchronized(lock) {
+        gate.run(Scope.World, patient = true) {
             val ctx = Ctx(USER)
             for (p in list) {
                 val q = if (p.id !in projects) p else { renamed++; newId().let { id -> when (p) { is DrawingProject -> p.copy(id = id); is DesignProject -> p.copy(id = id); is VideoProject -> p.copy(id = id) } } }
@@ -165,13 +168,15 @@ class Muse(
         return renamed
     }
 
-    // ------------------------------------------------ used by tool handlers (always under lock)
+    // ------------------------------------------------ used by tool handlers (inside the gate; each takes [lock] only for its own moment)
 
-    internal fun get(id: String): Project = projects[id] ?: fail("No project with id '$id'. Call projects_list.")
+    internal fun get(id: String): Project = snapshot[id] ?: fail("No project with id '$id'. Call projects_list.")
 
     /** Persists [after] (or deletes when null), then records the change. */
-    internal fun commit(ctx: Ctx, tool: String, before: Project?, after: Project?) {
+    internal fun commit(ctx: Ctx, tool: String, before: Project?, after: Project?) = synchronized(lock) {
         val id = (after ?: before ?: error("nothing to commit")).id
+        // a change to a project someone else may be changing would lose one of the two: only the gate's holder may
+        check(id !in projects || gate.mayChange(id)) { "'$tool' changed project $id without holding it" }
         apply(id, after)
         history += Entry(id, tool, ctx.actor, before, after, openTx[ctx.actor])
         if (history.size > MAX_HISTORY) history.removeAt(0)
@@ -185,13 +190,13 @@ class Muse(
         snapshot = LinkedHashMap(projects)
     }
 
-    internal fun undo(ctx: Ctx, projectId: String) {
+    internal fun undo(ctx: Ctx, projectId: String) = synchronized(lock) {
         val e = history.lastOrNull { it.projectId == projectId }
         if (e?.before == null) fail("Nothing to undo in this project.")
         revert(ctx, e)
     }
 
-    internal fun redo(ctx: Ctx, projectId: String) {
+    internal fun redo(ctx: Ctx, projectId: String) = synchronized(lock) {
         val e = redoStack.lastOrNull { it.projectId == projectId } ?: fail("Nothing to redo in this project.")
         apply(projectId, e.after)
         redoStack.remove(e)
@@ -200,7 +205,7 @@ class Muse(
         ctx.projectId = projectId
     }
 
-    internal fun beginTransaction(actor: String, label: String) {
+    internal fun beginTransaction(actor: String, label: String) = synchronized(lock) {
         if (!actor.isAgent) fail("Only agents use transactions; the user undoes with projects_undo.")
         if (actor in openTx) fail("A transaction is already open; end it with projects_end_agent_transaction first.")
         openTx[actor] = Tx(label)
@@ -213,7 +218,7 @@ class Muse(
      * Reverts the newest agent change, or its whole transaction (newest first), unless someone else
      * changed a touched project since.
      */
-    internal fun undoAgent(ctx: Ctx): String {
+    internal fun undoAgent(ctx: Ctx): String = synchronized(lock) {
         val last = history.lastOrNull { it.actor.isAgent } ?: fail("There is no agent change to undo.")
         val group = if (last.tx == null) listOf(last) else history.filter { it.tx === last.tx }
         for (pid in group.map { it.projectId }.toSet()) {

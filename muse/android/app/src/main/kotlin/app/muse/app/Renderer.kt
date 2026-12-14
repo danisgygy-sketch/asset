@@ -948,6 +948,61 @@ class Renderer(private val assets: AssetStore, private val bundled: android.cont
  * layer rebuilds what changed.
  */
 class DrawingCache(private val r: Renderer, private val maxSize: Int) {
+    /**
+     * One finished render: the rasters it was composed from, never changed afterwards, so the screen can draw it
+     * (and a stroke in progress on top) while the next render is made on another thread.
+     */
+    inner class Frame internal constructor(
+        val doc: DrawingProject,
+        private val below: Bitmap, private val before: Bitmap?, private val active: Bitmap,
+        private val after: List<Pair<DrawingLayer, Bitmap>>, private val above: List<Pair<String, Bitmap>>,
+        private val base: DrawingLayer, private val baseMask: Bitmap?, private val activeLayer: DrawingLayer, private val blended: Boolean,
+        w: Int, h: Int,
+    ) {
+        /** The whole picture, at the cache's size. */
+        val bitmap: Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { compose(Canvas(it), RectF(0f, 0f, w.toFloat(), h.toFloat()), emptyList()) }
+
+        /** The colour at document point [x], [y]. */
+        fun pixelAt(x: Float, y: Float) = bitmap.getPixel((x / doc.width * bitmap.width).toInt().coerceIn(0, bitmap.width - 1), (y / doc.height * bitmap.height).toInt().coerceIn(0, bitmap.height - 1))
+
+        /** Draws this frame in document units onto [c] with [strokes] painted into the active layer, as they will look once committed. */
+        fun drawLive(c: Canvas, width: Int, height: Int, strokes: List<Stroke>) = compose(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), strokes)
+
+        private fun compose(c: Canvas, dst: RectF, live: List<Stroke>) {
+            val l = activeLayer
+            val b = base
+            val docW = doc.width; val docH = doc.height
+            val f = Paint(Paint.FILTER_BITMAP_FLAG)
+            c.drawBitmap(below, null, dst, f)
+            if (b.visible) {
+                val group = c.saveLayer(dst, Paint().apply { if (b.blend != "normal") blend(b.blend) })
+                before?.let { c.drawBitmap(it, null, dst, f) }
+                if (l.visible) {
+                    val save = c.saveLayer(dst, if (l === b) layerPaint(l.copy(blend = "normal")) else if (blended) layerPaint(l) else clipPaint(l))
+                    c.drawBitmap(active, null, dst, f)
+                    live.forEach { r.drawStroke(c, it, docW, docH) }
+                    c.restoreToCount(save)
+                }
+                after.forEach { (x, bmp) -> c.drawBitmap(bmp, null, dst, (if (blended) layerPaint(x) else clipPaint(x)).apply { isFilterBitmap = true }) }
+                if (blended) {
+                    // as in [Renderer.drawLayers]: blended clipped layers spill, so cut the group to the base
+                    val cut = Paint(f).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+                    if (l === b) {
+                        val m = c.saveLayer(dst, cut.apply { alpha = (l.opacity * 255).roundToInt() })
+                        c.drawBitmap(active, null, dst, f)
+                        live.forEach { r.drawStroke(c, it, docW, docH) }
+                        c.restoreToCount(m)
+                    } else baseMask?.let { c.drawBitmap(it, null, dst, cut) }
+                }
+                c.restoreToCount(group)
+            }
+            above.forEach { (blend, bmp) -> c.drawBitmap(bmp, null, dst, Paint(f).apply { if (blend != "normal") blend(blend) }) }
+        }
+    }
+
+    /** The last frame made, for [drawLive]. */
+    private var last: Frame? = null
+
     private var below: Bitmap? = null
     private var before: Bitmap? = null // the group's layers under the active one, when the active layer is clipped
     private var active: Bitmap? = null
@@ -956,12 +1011,19 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
     private var base: DrawingLayer? = null
     private var baseMask: Bitmap? = null // the base alone, to cut a group whose clipped layers blend
     private var others: List<DrawingLayer> = emptyList()
-    private var frame: List<Any> = emptyList()
+    private var key: List<Any> = emptyList() // what, if it changes, makes every raster stale
     private var activeLayer: DrawingLayer? = null
     /** Strokes rasterized so far; tests use it to prove appends are incremental. */
     var strokesDrawn = 0; private set
 
-    fun render(doc: DrawingProject, activeId: String): Bitmap {
+    /** The picture of [doc] with [activeId] as the active layer. */
+    fun render(doc: DrawingProject, activeId: String): Bitmap = frame(doc, activeId).bitmap
+
+    /**
+     * Renders [doc] with [activeId] as the active layer, reusing what has not changed since the last call.
+     * Not thread-safe: call it from one thread at a time. The [Frame] it returns may be used on any thread.
+     */
+    fun frame(doc: DrawingProject, activeId: String): Frame {
         val p = doc.effective()
         val i = p.layers.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: p.layers.lastIndex
         val l = p.layers[i]
@@ -976,8 +1038,8 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
         var g0 = i; while (g0 > 0 && p.layers[g0].clip) g0--
         var g1 = i + 1; while (g1 < p.layers.size && p.layers[g1].clip) g1++
 
-        val newFrame = listOf(p.id, p.width, p.height, p.background, l.id, i, maxSize)
-        val sameOthers = newFrame == frame && others.size == p.layers.size - 1 &&
+        val newKey = listOf(p.id, p.width, p.height, p.background, l.id, i, maxSize)
+        val sameOthers = newKey == key && others.size == p.layers.size - 1 &&
             p.layers.filterIndexed { j, _ -> j != i }.withIndex().all { (j, o) -> o === others[j] || o == others[j] } && // folders hand out equal copies
             // another layer's reference fill reads this one: when this one changes, that fill's area can too
             !(activeLayer != null && activeLayer != l && p.layers.any { o -> o.id != l.id && o.strokes.any { it.fill?.ref == "all" || it.fill?.ref == l.id } })
@@ -990,7 +1052,7 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             base = p.layers[g0]
             baseMask = null
             others = p.layers.filterIndexed { j, _ -> j != i }
-            frame = newFrame
+            key = newKey
             activeLayer = null
         }
         if (i == g0) base = l
@@ -1003,6 +1065,8 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             l.balloons.isEmpty() && old.balloons.isEmpty() && // balloons sit above the paint: a new stroke under them redraws the layer
             old.strokes.indices.all { l.strokes[it] === old.strokes[it] } && l.strokes.drop(old.strokes.size).none { it.brush == "fill" || (it.brush in PIXEL_BRUSHES && it.within != null) }
         if (appended) {
+            // the last frame may still be on screen: paint on a copy, never on what it shows
+            active = active!!.copy(Bitmap.Config.ARGB_8888, true)
             val c = canvas(active!!)
             // a new smudge works on the layer as it is, so it too only costs itself
             l.strokes.drop(old!!.strokes.size).forEach { if (it.brush in PIXEL_BRUSHES) r.smudgeOn(active!!, it, p.width) else r.drawStroke(c, it, p.width, p.height); strokesDrawn++ }
@@ -1011,52 +1075,13 @@ class DrawingCache(private val r: Renderer, private val maxSize: Int) {
             strokesDrawn += l.strokes.size
         }
         activeLayer = l
-        docW = p.width; docH = p.height
-        return blank().also { compose(Canvas(it), RectF(0f, 0f, w.toFloat(), h.toFloat()), emptyList()) }
+        return Frame(doc, below!!, before, active!!, after, above, base!!, baseMask, l, blended, w, h).also { last = it }
     }
 
-    /**
-     * Draws the last [render] in document units onto [c] with [strokes] painted into the active layer,
-     * so a stroke in progress (an erase or its mirror included) looks as it will once committed.
-     */
-    fun drawLive(c: Canvas, width: Int, height: Int, strokes: List<Stroke>) {
-        if (activeLayer == null) return
-        compose(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), strokes)
-    }
+    /** Draws the last frame (see [Frame.drawLive]). */
+    fun drawLive(c: Canvas, width: Int, height: Int, strokes: List<Stroke>) { last?.drawLive(c, width, height, strokes) }
 
     private var blended = false
-    private var docW = 0
-    private var docH = 0
-
-    private fun compose(c: Canvas, dst: RectF, live: List<Stroke>) {
-        val l = activeLayer!!
-        val b = base!!
-        val f = Paint(Paint.FILTER_BITMAP_FLAG)
-        c.drawBitmap(below!!, null, dst, f)
-        if (b.visible) {
-            val group = c.saveLayer(dst, Paint().apply { if (b.blend != "normal") blend(b.blend) })
-            before?.let { c.drawBitmap(it, null, dst, f) }
-            if (l.visible) {
-                val save = c.saveLayer(dst, if (l === b) layerPaint(l.copy(blend = "normal")) else if (blended) layerPaint(l) else clipPaint(l))
-                c.drawBitmap(active!!, null, dst, f)
-                live.forEach { r.drawStroke(c, it, docW, docH) }
-                c.restoreToCount(save)
-            }
-            after.forEach { (x, bmp) -> c.drawBitmap(bmp, null, dst, (if (blended) layerPaint(x) else clipPaint(x)).apply { isFilterBitmap = true }) }
-            if (blended) {
-                // as in [Renderer.drawLayers]: blended clipped layers spill, so cut the group to the base
-                val cut = Paint(f).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
-                if (l === b) {
-                    val m = c.saveLayer(dst, cut.apply { alpha = (l.opacity * 255).roundToInt() })
-                    c.drawBitmap(active!!, null, dst, f)
-                    live.forEach { r.drawStroke(c, it, docW, docH) }
-                    c.restoreToCount(m)
-                } else baseMask?.let { c.drawBitmap(it, null, dst, cut) }
-            }
-            c.restoreToCount(group)
-        }
-        above.forEach { (blend, bmp) -> c.drawBitmap(bmp, null, dst, Paint(f).apply { if (blend != "normal") blend(blend) }) }
-    }
 
     /** [layers] cut into clip groups; neighbouring normal groups share one run, a blended group is a run of its own (drawn normally). */
     private fun runs(layers: List<DrawingLayer>): List<Pair<String, List<DrawingLayer>>> {

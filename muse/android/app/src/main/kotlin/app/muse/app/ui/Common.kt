@@ -76,6 +76,33 @@ fun Context.runSlow(tool: String, vararg args: Pair<String, Any?>, done: (JsonEl
     }
 }
 
+/** Queued changes and canvas pictures not finished yet; tests wait for 0. */
+internal val backgroundWork = java.util.concurrent.atomic.AtomicInteger()
+
+/** One thread for the user's canvas changes, so they land in the order they were made. */
+private val userQueue = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "muse-user-queue").apply { isDaemon = true } }
+private val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
+
+/**
+ * Runs a Muse tool as the user off the main thread, after the ones queued before it: a stroke waits its turn behind the
+ * AI instead of freezing the screen. Shows the error; [done] gets the result on the main thread (null when it failed).
+ */
+fun Context.runQueued(tool: String, vararg args: Pair<String, Any?>, done: (JsonElement?) -> Unit = {}) {
+    val a = jsonArgs(*args)
+    val app = museApp
+    backgroundWork.incrementAndGet()
+    userQueue.execute {
+        val r = try { app.muse.call(tool, a, USER, patient = true) } catch (e: Throwable) { buildJsonObject { put("ok", false); put("error", e.message ?: "Failed") } }
+        mainThread.post {
+            try {
+                if (r["ok"]?.jsonPrimitive?.boolean == true) done(r["result"]) else {
+                    Toast.makeText(app, r["error"]?.jsonPrimitive?.content ?: "Failed", Toast.LENGTH_LONG).show(); done(null)
+                }
+            } finally { backgroundWork.decrementAndGet() }
+        }
+    }
+}
+
 /** Runs a Muse tool as the user. Shows the error and returns null when it fails. */
 fun Context.run(tool: String, vararg args: Pair<String, Any?>): JsonElement? {
     val r = museApp.muse.call(tool, jsonArgs(*args), USER)

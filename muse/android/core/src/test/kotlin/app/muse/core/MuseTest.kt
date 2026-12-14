@@ -1774,4 +1774,42 @@ class MuseTest {
     }
 
     private fun beatsOf(peaks: FloatArray) = detectBeats(peaks)
+
+    @Test fun `a slow agent change blocks neither the screen nor other projects`() {
+        val fake = FakePlatform()
+        val m = Muse(ProjectStore(File(dir, "projects")), AssetStore(File(dir, "assets")), fake, newId = { synchronized(this) { "id${++n}" } }, clock = { 1000L })
+        val a = m.ok("drawing_create_document", "name" to "A", "width" to 100, "height" to 100)
+        val b = m.ok("drawing_create_document", "name" to "B", "width" to 100, "height" to 100)
+        val entered = java.util.concurrent.CountDownLatch(1); val release = java.util.concurrent.CountDownLatch(1)
+        val picture = fake.picture
+        fake.picture = { p, max -> entered.countDown(); release.await(); picture(p, max) }
+        val slow = Thread { m.ok("drawing_select", "projectId" to a.s("projectId"), "color" to "#000000", actor = agent) }
+        slow.start(); assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        fake.picture = picture
+        val t0 = System.nanoTime()
+        m.canUndo(a.s("projectId")); m.canRedo(a.s("projectId")); m.project(a.s("projectId")); m.operationLog()
+        m.ok("drawing_draw_stroke", "projectId" to b.s("projectId"), "layerId" to b.s("layerId"), "points" to pts(1f, 1f, 9f, 9f))
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 500, "reads and another project's change must not wait")
+        // the same project: a tap gives up quickly, a patient caller waits its turn and lands after
+        val stroke = arrayOf<Pair<String, Any?>>("projectId" to a.s("projectId"), "layerId" to a.s("layerId"), "points" to pts(1f, 1f, 9f, 9f))
+        assertContains(m.err("drawing_draw_stroke", *stroke), "Busy")
+        val queued = Thread { assertTrue(m.call("drawing_draw_stroke", args(*stroke), USER, patient = true)["ok"]!!.jsonPrimitive.boolean) }
+        queued.start(); Thread.sleep(100); assertTrue(queued.isAlive)
+        release.countDown(); slow.join(5000); queued.join(5000)
+        assertEquals(1, (m.project(a.s("projectId")) as DrawingProject).layers[0].strokes.size)
+        assertEquals(listOf("drawing_select", "drawing_draw_stroke"), m.operationLog().filter { it.projectId == a.s("projectId") && it.ok }.map { it.tool }.takeLast(2))
+        assertTrue(m.canUndo(a.s("projectId")))
+    }
+
+    @Test fun `a batch on one project runs beside others, one across projects runs alone`() {
+        val m = muse(); val find = { n: String -> m.tools.firstOrNull { it.name == n } }
+        fun scope(tool: String, a: JsonObject) = scopeOf(find(tool)!!, a, find)
+        fun op(tool: String, pid: String?) = buildJsonObject { put("tool", tool); putJsonObject("args") { if (pid != null) put("projectId", pid) } }
+        assertEquals(Scope.Free, scope("projects_list", JsonObject(emptyMap())))
+        assertEquals(Scope.Project("a"), scope("drawing_draw_stroke", args("projectId" to "a")))
+        assertEquals(Scope.World, scope("drawing_create_document", args("name" to "x")))
+        assertEquals(Scope.Project("a"), scope("projects_batch", buildJsonObject { put("ops", JsonArray(listOf(op("drawing_draw_stroke", "a"), op("projects_list", null), op("drawing_fill", "a")))) }))
+        assertEquals(Scope.World, scope("projects_batch", buildJsonObject { put("ops", JsonArray(listOf(op("drawing_draw_stroke", "a"), op("drawing_fill", "b")))) }))
+        assertEquals(Scope.World, scope("projects_batch", buildJsonObject { put("ops", JsonArray(listOf(op("drawing_draw_stroke", "a"), op("drawing_create_document", null)))) }))
+    }
 }

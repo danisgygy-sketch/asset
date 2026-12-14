@@ -108,4 +108,6 @@ Always pass `returnPreview: true` on the last call of each step, so you see the 
 - A shadow shows outside the form: the shadow layer is not clipped (`drawing_update_layer` `clip: true`).
 - The shadow looks pale or grey: the shadow layer must be `blend: multiply` with a tinted colour.
 - You cannot see a detail: render a `region` of it at `maxSize: 1024` with `grid`.
-- Too many calls: put strokes, fills and shapes in one `projects_batch` (up to 300 ops, one undo step).
+- Too many calls: put strokes, fills and shapes in one `projects_batch` (up to 300 ops, one undo step). While the person
+  watches, this also keeps the app smooth: each call takes its turn on the project, and their own strokes wait behind it.
+  Calls on different projects run side by side.
