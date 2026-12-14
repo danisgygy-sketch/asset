@@ -1,4 +1,4 @@
-# Panduan Muse 1.0.5 di HP
+# Panduan Muse 1.0.6 di HP
 
 Panduan ini berisi cara memasang Muse, lalu menghubungkannya ke AI agent (Claude Code) lewat MCP. Semuanya berjalan di satu HP.
 
@@ -105,6 +105,7 @@ Alat menggambar yang dipakai AI (baru di 1.0.2):
 | `drawing_construct` | Kerangka badan berpose / kepala menoleh, otomatis pas di kanvas, dan memberi nama titik-titiknya (`chin`, `eye_left`, `knee_right`, …) |
 | `drawing_draw_stroke` + `pen` | AI menggambar goresan demi goresan seperti tangan manusia, tanpa koordinat: mulai dari titik bernama, lalu "ke bawah 0.3 kepala, melengkung ke kiri, menuju dagu" (`dir`, `turn`, `len`, `bend`, `to`, `pressure`); goresan berikutnya bisa lanjut dari `"pen"` |
 | `drawing_construct` + `lineOfAction` | **Line of action dan proporsi dulu.** AI menggores kurva gerak (C/S) dengan pena; manekin (tulang belakang, panggul, kaki, kemiringan kepala) mengikuti kurva itu. `build` pria/wanita mengatur lebar bahu dan pinggul; `shoulderTilt`/`hipTilt` memiringkan bahu dan pinggul berlawanan arah (contrapposto); hasilnya melaporkan proporsi dalam satuan kepala |
+| Manekin bentuk 3D (1.0.6) | Konstruksi sekarang dari bentuk, bukan stik: kepala bola + bidang rahang + leher tebal, dada dan panggul **kotak** yang bisa diputar terpisah (`chestTurn`/`hipTurn`), lengan dan kaki **tabung** dengan cross-contour, kaki wedge, dan kedua kaki selalu di satu garis tanah |
 | `drawing_measure` | Mengukur jarak dua titik dalam piksel dan satuan kepala, serta sudutnya, seperti seniman mengukur dengan pensil |
 | `drawing_landmarks` | Memberi nama titik sendiri. Semua titik bisa ditulis sebagai nama: `"chin"`, `"eye_left~eye_right"` (tengah), `"chin@0,20"` (geser), `"40%,30%"`, jadi AI tidak perlu menebak koordinat |
 | `projects_watch` | AI "melihat terus": setiap perubahan otomatis mengembalikan gambar hasilnya |

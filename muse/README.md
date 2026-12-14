@@ -9,7 +9,7 @@ android/app       Jetpack Compose app: Home, Drawing, Studio (poster), Video, AI
 bridge            Node.js MCP stdio server that runs in Termux and forwards tools to the app
 ```
 
-## Status (v1.0.5)
+## Status (v1.0.6)
 
 Drawing (about 230 brushes, blend modes, layer masks, rulers, liquify, PSD export), comics and webtoons (panels,
 screentone, balloons, SFX), posters (templates, typography, curved and gradient text, looks, PDF print) and video (multi-track,

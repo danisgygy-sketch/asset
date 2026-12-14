@@ -241,4 +241,15 @@ class CraftTest {
         assertEquals(2, drawing(big).layers.last().strokes.count { it.color == "#FFE0475B" } + 1) // the red line of action is on the guide
         assertTrue(m.call("drawing_construct", buildJsonObject { put("projectId", pid); put("lineOfAction", buildJsonObject { putJsonArray("from") { add(1); add(1) }; putJsonArray("moves") { addJsonObject { putJsonArray("to") { add(2); add(3) } } } }) })["error"]!!.jsonPrimitive.content.contains("64 px"))
     }
+
+    @Test fun `a mannequin is built from forms that turn, with both feet on the ground`() {
+        val line = penPath(500f to 100f, listOf(PenMove(to = 520f to 800f, bend = 0.1f), PenMove(to = 470f to 1500f, bend = -0.1f))).chunked(3).flatMap { it.take(2) }
+        val c = figureGuide("contrapposto", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, "female", line, -7f, 10f)
+        assertEquals(c.marks["toe_left"]!!.second, c.marks["toe_right"]!!.second, 0.5f) // one ground line, wherever the curve left the feet
+        assertEquals(c.marks["ground"]!!.second, c.marks["toe_left"]!!.second, 0.5f)
+        val turned = figureGuide("contrapposto", "full", 0f, 0f, 0f, 0f, 0.5f, 7.5f, 0f, 0f, 0f, false, "female", line, -7f, 10f, chestTurn = 60f)
+        fun across(x: Construction) = abs(x.marks["shoulder_right"]!!.first - x.marks["shoulder_left"]!!.first)
+        assertEquals(across(c) * 0.5f, across(turned), across(c) * 0.08f) // cos 60: a turned chest narrows the shoulders
+        assertTrue(turned.lines.size > c.lines.size) // the turned box shows a side face too
+    }
 }

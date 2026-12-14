@@ -52,6 +52,17 @@ blocks and wedges, which is exactly how you construct with shapes in Muse. Styli
 - Pose: first draw the line of action. Then tilt the shoulder and hip lines opposite ways (contrapposto), and keep
   the weight over the supporting foot.
 
+## Female body (anime): what the user's reference sheet shows
+- Small, sloping shoulders with a little deltoid cap; a slim neck that rises from the trapezius slope.
+- Narrow rib cage; the waist pinches to about 0.8 of a head (front view), at about the navel's height.
+- The hips are widest at the **top of the thighs**, not at the hip joints, and about as wide as the shoulders.
+  The outer line runs from the waist out over the hip and straight on into the thigh in one curve.
+- The thighs meet at the crotch and the gap opens toward the knees; each thigh tapers from about 0.8 head at the
+  top to about 0.45 at the knee.
+- The breasts sit on the rib cage below the clavicles, angled slightly outward, each with an outer side and an
+  underside; in the 3/4 view the far one tucks behind the rib cage's edge.
+- Little muscle detail: a centre line, the clavicles, the navel and the hip creases are enough. Smooth contours.
+
 ## Hair
 - Draw big clumps from the parting or crown. They curve with gravity, end in pointed tips, and overlap each other.
   Never start with single strands.

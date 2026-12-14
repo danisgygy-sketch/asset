@@ -45,15 +45,16 @@ Deeper notes, read when the task needs them: `references/gesture.md` (first), `r
    action): that picks the curve. Decide the gesture in one long curve (C for a lean or a bend, S for contrapposto and walking;
    never a straight line unless the pose is meant to be stiff) and draw it as `lineOfAction` in
    `drawing_construct` with `build` (male: shoulders ~2 heads wide, hips ~1.3; female: shoulders ~1.5-1.7, hips
-   wider than the waist), `shoulderTilt` / `hipTilt` (against each other: contrapposto) and `heads` (7.5 adult, 8 heroic or long-legged manhwa, 6 teen, 3-4 chibi). The spine,
+   wider than the waist), `shoulderTilt` / `hipTilt` (against each other: contrapposto), `chestTurn` / `hipTurn` (the rib cage and pelvis are boxes that turn apart: a twist) and `heads` (7.5 adult, 8 heroic or long-legged manhwa, 6 teen, 3-4 chibi). The spine,
    hips and legs bend along it and the head tilts with it. Read `proportions` in the result, and every few strokes
    check your own lines with `drawing_measure` (shoulder to shoulder, shoulder to wrist ~3 heads, hip to ankle
    ~3.5 heads, more on stylised legs; the angle of the shoulders against the hips). Fix drift before inking.
    Without a line of action, one `drawing_construct` call (pose, view, framing, heads) lays a mannequin or a turned Loomis head on its own faint
-   layer, fitted to the canvas, and names its points (crown, eye_left, nose, mouth, chin, jaw_left, ear_right,
+   layer, fitted to the canvas, and names its points (it builds forms, not sticks: a ball and jaw plane for the head, boxes for the rib cage and pelvis, tubes with
+   cross-contours for the limbs, wedge feet on one ground line) (crown, eye_left, nose, mouth, chin, jaw_left, ear_right,
    shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
    From now on **draw by name, not by guessing pixels**: `"points": ["ear_left", "jaw_left", "chin", "jaw_right",
-   "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway), `"chin@0,40"` (moved by px), `"40%,30%"`.
+   "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway; with a prefix name both ends: `"a.hip_left~a.knee_left:0.4"`), `"chin@0,40"` (moved by px), `"40%,30%"`.
    **Draw every line yourself with the pen**, like a hand: `drawing_draw_stroke` with
    `"pen": {"from": "ear_left", "moves": [{"dir": "down", "len": "0.25h", "bend": -0.1}, {"to": "chin", "bend": -0.15, "pressure": 0.6}]}`.
    A move goes `to` a named point, or `dir` (right, down_left, … or degrees) / `turn` (degrees from where the pen

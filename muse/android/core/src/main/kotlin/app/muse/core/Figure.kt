@@ -85,8 +85,10 @@ fun headGuide(cx: Float, cy: Float, r: Float, yaw: Float, pitch: Float, roll: Fl
     marks["head"] = cx to cy
     FACE.forEach { (k, p) -> val t = turn(p); marks[k] = screen(t); if (t.z < -0.15f) hidden += k }
     for (s in listOf("left" to -1, "right" to 1)) {
-        val t = turn(v(s.second * 0.42, 1.55, -0.15)); marks["neck_${s.first}"] = screen(t)
-        lines += visible(listOf(v(s.second * 0.42, 1.25, -0.15), v(s.second * 0.45, 2.3, -0.15)), -0.6f)
+        val t = turn(v(s.second * 0.5, 1.55, -0.15)); marks["neck_${s.first}"] = screen(t)
+        lines += visible(listOf(v(s.second * 0.5, 1.25, -0.15), v(s.second * 0.55, 2.3, -0.15)), -0.6f)
+        // the jaw's under-plane: ear to the jaw corner to the chin
+        lines += visible(listOf(FACE["ear_${s.first}"]!!, FACE["jaw_${s.first}"]!!, FACE["chin"]!!), -0.3f)
     }
     return Construction(lines, marks, hidden, h)
 }
@@ -173,11 +175,19 @@ val POSES: Map<String, Map<String, Pair<Float, Float>>> = mapOf(
  * as tall as the line and bends along it, spine, hips and legs, and the head tilts with it.
  */
 fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, bh: Float, place: Float, heads: Float, yaw: Float, pitch: Float, roll: Float, flip: Boolean,
-                build: String = "male", action: List<Float>? = null, shoulderTilt: Float = 0f, hipTilt: Float = 0f): Construction {
+                build: String = "male", action: List<Float>? = null, shoulderTilt: Float = 0f, hipTilt: Float = 0f,
+                chestTurn: Float = 0f, hipTurn: Float = 0f): Construction {
     val j = LinkedHashMap(STAND).apply { putAll(POSES[pose] ?: error("pose")) }
     if (build == "female") for ((n, xy) in j.toList()) {
         val f = when { n.startsWith("hip") -> 1.15f; n.startsWith("knee") || n.startsWith("ankle") || n.startsWith("toe") || n == "pelvis" || n == "waist" || n == "chest" || n == "neck" -> 1f; else -> 0.78f }
         j[n] = xy.first * f to xy.second
+    }
+    val female = build == "female"
+    val shoulderW = j["shoulder_right"]!!.first - j["shoulder_left"]!!.first; val hipW = j["hip_right"]!!.first - j["hip_left"]!!.first
+    // shortcut: a turned chest or pelvis only narrows its joints across (x * cos); real 3D joints would need depth, add it if poses need to reach toward the viewer
+    for ((n, xy) in j.toList()) {
+        val c = when { Regex("(shoulder|elbow|wrist|hand)_.*").matches(n) -> cos(chestTurn.rad()); Regex("(hip|knee|ankle|toe)_.*").matches(n) -> cos(hipTurn.rad()); else -> 1f }
+        j[n] = xy.first * c to xy.second
     }
     val k = (heads - 1) / 6.5f // body length in heads
     val kx = maxOf(k, 0.55f)
@@ -227,8 +237,17 @@ fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, 
         n.startsWith("hip_") && hipTilt != 0f -> turned(bent(n), bent("pelvis"), hipTilt)
         else -> bent(n)
     }
+    // a standing figure's feet rest on one ground line, wherever the line of action left them
+    val grounded = pose != "jump" && pose != "run"
+    val groundY by lazy { place2(0f, ground).first.second }
+    fun planted(n: String): Pair<Float, Float> {
+        val leg = Regex("(knee|ankle|toe)_(left|right)").matchEntire(n)
+        if (!grounded || leg == null) return warped(n)
+        val dy = groundY - warped("toe_${leg.groupValues[2]}").second
+        return warped(n).let { (x, y) -> x to y + dy * (if (leg.groupValues[1] == "knee") 0.5f else 1f) }
+    }
     fun at(n: String): Pair<Float, Float> {
-        val arm = Regex("(elbow|wrist|hand)_(left|right)").matchEntire(n) ?: return warped(n)
+        val arm = Regex("(elbow|wrist|hand)_(left|right)").matchEntire(n) ?: return planted(n)
         // arms hang off the shoulder as one piece, turned with the chest; only the body bends along the line of action
         val sh = "shoulder_${arm.groupValues[2]}"
         val (x0, y0) = j[sh]!!; val (x1, y1) = j[n]!!
@@ -256,18 +275,49 @@ fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, 
             lines += listOf(p1.first - dx, p1.second - dy, p2.first + dx, p2.second + dy)
         }
         lines += catmullRom(listOf("neck", "chest", "waist", "pelvis").flatMap { at(it).let { (x, y) -> listOf(x, y, 1f) } }, step = hp / 20).chunked(3).flatMap { it.take(2) }
-        val (sl, sr) = at("shoulder_left") to at("shoulder_right")
-        // rib cage: an egg between the shoulders and the waist, turned with the body there
-        val (nx, ny) = at("neck"); val (wx, wy) = at("waist")
-        oval((nx + wx) / 2 * 0.9f + at("chest").first * 0.1f, (ny + wy) / 2 + 0.1f * hp * k, hypot(sr.first - sl.first, sr.second - sl.second) * 0.28f,
-            hypot(wx - nx, wy - ny) * 0.45f, tilt("chest") * PI.toFloat() / 180)
-        val (hl, hr) = at("hip_left") to at("hip_right")
-        oval(at("pelvis").first, (hl.second + hr.second) / 2, hypot(hr.first - hl.first, hr.second - hl.second) * 0.8f, 0.42f * k * hp, atan2(hr.second - hl.second, hr.first - hl.first))
+        val u = kx * hp // body widths scale like the joints across
+        /** A box in 3D (true width, height, depth in px) turned by [yaw], seen from above (+[pitch]) or below, then tilted [ang]° on the page: only its faces toward the viewer, and a centre line down the front. */
+        fun box(c: Pair<Float, Float>, w: Float, h: Float, d: Float, yaw: Float, pitch: Float, ang: Float) {
+            val cyw = cos(yaw.rad()); val syw = sin(yaw.rad()); val cp = cos(pitch.rad()); val sp = sin(pitch.rad()); val ca = cos(ang.rad()); val sa = sin(ang.rad())
+            fun rot(x: Float, y: Float, z: Float): V { val x1 = x * cyw + z * syw; val z1 = -x * syw + z * cyw; return V(x1, y * cp + z1 * sp, -y * sp + z1 * cp) }
+            fun pt(x: Float, y: Float, z: Float) = rot(x * w / 2, y * h / 2, z * d / 2).let { listOf(c.first + it.x * ca - it.y * sa, c.second + it.x * sa + it.y * ca) }
+            val faces = listOf( // normal, then four corners (unit box)
+                v(0, 0, 1) to listOf(v(-1, -1, 1), v(1, -1, 1), v(1, 1, 1), v(-1, 1, 1)), v(0, 0, -1) to listOf(v(-1, -1, -1), v(1, -1, -1), v(1, 1, -1), v(-1, 1, -1)),
+                v(1, 0, 0) to listOf(v(1, -1, 1), v(1, -1, -1), v(1, 1, -1), v(1, 1, 1)), v(-1, 0, 0) to listOf(v(-1, -1, 1), v(-1, -1, -1), v(-1, 1, -1), v(-1, 1, 1)),
+                v(0, -1, 0) to listOf(v(-1, -1, 1), v(1, -1, 1), v(1, -1, -1), v(-1, -1, -1)), v(0, 1, 0) to listOf(v(-1, 1, 1), v(1, 1, 1), v(1, 1, -1), v(-1, 1, -1)))
+            val edges = HashSet<String>() // each edge on its own, so corners stay sharp and shared edges are drawn once
+            for ((nrm, cs) in faces) if (rot(nrm.x, nrm.y, nrm.z).z > 0.02f) for (i in 0..3) {
+                val (e0, e1) = cs[i] to cs[(i + 1) % 4]
+                if (edges.add(listOf("${e0.x},${e0.y},${e0.z}", "${e1.x},${e1.y},${e1.z}").sorted().joinToString())) lines += pt(e0.x, e0.y, e0.z) + pt(e1.x, e1.y, e1.z)
+            }
+            if (rot(0f, 0f, 1f).z > 0.02f) lines += pt(0f, -1f, 1f) + pt(0f, 1f, 1f)
+        }
+        // rib cage and pelvis as boxes: they turn and tilt apart (eye level at the waist: the chest shows its underside, the pelvis its top)
+        box(place2(0f, 1.02f * k).first, abs(shoulderW) * 0.72f * u, 1.45f * k * hp, (if (female) 0.75f else 0.85f) * u, s * chestTurn, -12f,
+            tilt("chest") + shoulderTilt * 0.6f)
+        box(at("pelvis").let { (x, y) -> x to y - 0.05f * k * hp }, abs(hipW) * 1.2f * u, 0.75f * k * hp, 0.75f * u, s * hipTurn, 12f, tilt("pelvis") + hipTilt)
+        /** A limb as a tapered tube from [a] to [b] (half-widths [ra], [rb] px), with a cross-contour ring across its middle. */
+        fun tube(a: String, b: String, ra: Float, rb: Float) {
+            val (p, q) = at(a) to at(b); val len = hypot(q.first - p.first, q.second - p.second); if (len < 1f) return
+            val (ux, uy) = (q.first - p.first) / len to (q.second - p.second) / len; val (nx, ny) = -uy to ux
+            lines += listOf(p.first + nx * ra, p.second + ny * ra, q.first + nx * rb, q.second + ny * rb)
+            lines += listOf(p.first - nx * ra, p.second - ny * ra, q.first - nx * rb, q.second - ny * rb)
+            val (mx, my) = (p.first + q.first) / 2 to (p.second + q.second) / 2; val rm = (ra + rb) / 2
+            lines += (0..12).flatMap { i -> val t = PI.toFloat() * i / 12; listOf(mx + nx * rm * cos(t) + ux * rm * 0.3f * sin(t), my + ny * rm * cos(t) + uy * rm * 0.3f * sin(t)) }
+        }
+        val arm = if (female) 0.86f else 1f
         for (side in listOf("left", "right")) {
-            line("shoulder_$side", "elbow_$side", "wrist_$side"); line("hip_$side", "knee_$side", "ankle_$side", "toe_$side")
-            for (n in listOf("elbow_", "wrist_", "knee_", "ankle_")) at(n + side).let { (x, y) -> oval(x, y, 0.09f * hp, 0.09f * hp) }
+            line("shoulder_$side", "elbow_$side", "wrist_$side"); line("hip_$side", "knee_$side", "ankle_$side")
+            tube("shoulder_$side", "elbow_$side", 0.17f * arm * u, 0.12f * arm * u); tube("elbow_$side", "wrist_$side", 0.13f * arm * u, 0.08f * arm * u)
+            tube("hip_$side", "knee_$side", 0.27f * u, 0.15f * u); tube("knee_$side", "ankle_$side", 0.16f * u, 0.08f * u)
+            for ((n, rj) in listOf("elbow_" to 0.12f * arm, "wrist_" to 0.08f * arm, "knee_" to 0.15f, "ankle_" to 0.08f)) at(n + side).let { (x, y) -> oval(x, y, rj * u, rj * u) }
             val (ax, ay) = at("wrist_$side"); val (tx, ty) = at("hand_$side")
             oval((ax + tx) / 2, (ay + ty) / 2, hypot(tx - ax, ty - ay) / 2, 0.12f * hp * kx, atan2(ty - ay, tx - ax))
+            // the foot as a wedge: heel behind the ankle and the toe on the ground, up to the ankle
+            val (fx, fy) = at("ankle_$side"); val (ox, oy) = at("toe_$side"); val heel = fx - (ox - fx) * 0.3f to oy
+            lines += listOf(heel.first, heel.second, ox, oy, fx, fy - 0.04f * u, heel.first, heel.second)
+            // neck muscle: from behind the ear down to the pit of the neck
+            if ("ear_$side" !in head.hidden) marks["ear_$side"]?.let { (ex, ey) -> at("neck").let { (px, py) -> lines += listOf(ex, ey, px + (if (side == "left") -0.04f else 0.04f) * u, py) } }
         }
     }
     return Construction(lines, marks, head.hidden, head.head)

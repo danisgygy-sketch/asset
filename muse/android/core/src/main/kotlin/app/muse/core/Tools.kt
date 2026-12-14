@@ -1277,7 +1277,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_shade", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id); put("selectionId", area.id) }
     },
-    Tool("drawing_construct", "Lay down a construction drawing to draw over, sized and placed for you (no coordinates needed): a mannequin in a pose (head, spine, rib cage, pelvis, limbs, joints, hands, feet) or, with framing head, a Loomis head with centre, brow and eye lines turned to the view. It goes on its own faint layer (hide or delete it after inking) and names its points as landmarks (crown, eye_left, nose, mouth, chin, ear_right, jaw_left, neck, shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, toe_right, ground, ...; left = the viewer's left). Then draw by name: points [\"jaw_left\", \"chin\", \"jaw_right\"], at \"eye_left\", \"eye_left~eye_right\", \"chin@0,30\".", false,
+    Tool("drawing_construct", "Lay down a construction drawing to draw over, sized and placed for you (no coordinates needed): a mannequin in a pose (head with jaw plane and neck, spine, rib cage and pelvis as turnable boxes, limbs as tubes with cross-contours, joints, hands, wedge feet on one ground line) or, with framing head, a Loomis head with centre, brow and eye lines turned to the view. It goes on its own faint layer (hide or delete it after inking) and names its points as landmarks (crown, eye_left, nose, mouth, chin, ear_right, jaw_left, neck, shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, toe_right, ground, ...; left = the viewer's left). Then draw by name: points [\"jaw_left\", \"chin\", \"jaw_right\"], at \"eye_left\", \"eye_left~eye_right\", \"chin@0,30\".", false,
         objectSchema(projectId,
             "framing" to sEnum("How much of the figure fills the box: full (default), knees, waist, bust, or head (a big head only).", *FRAMINGS.toTypedArray()),
             "pose" to sEnum("Body pose, default stand.", *POSES.keys.toTypedArray()),
@@ -1291,6 +1291,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "build" to sEnum("Body build, default male: female has narrower shoulders and wider hips.", "male", "female"),
             "shoulderTilt" to sNum("Tilt the shoulder line, degrees (+ clockwise: the viewer's left shoulder goes up). In contrapposto it tilts against hipTilt: the hip over the weight-bearing leg goes up, the shoulder above it down.", -45, 45),
             "hipTilt" to sNum("Tilt the hip line, degrees (+ clockwise).", -45, 45),
+            "chestTurn" to sNum("Turn the rib cage box toward the viewer's right (+) or left, degrees; the shoulders narrow with it. Turn it against hipTurn for a twist.", -80, 80),
+            "hipTurn" to sNum("Turn the pelvis box, degrees (+ toward the viewer's right); the legs narrow with it.", -80, 80),
             "lineOfAction" to buildJsonObject { put("type", "object"); put("description", "Draw the line of action first, like an artist: one long C or S curve from the top of the head to the feet, as a pen {from, moves} (see drawing_draw_stroke). The figure is as tall as the line and its spine, hips and legs bend along it, the head tilting with it; framing, box and place are ignored. A straight line gives a stiff figure: curve it.") },
             "prefix" to sStr("Name the landmarks prefix.name (e.g. \"b\" gives b.chin) for a second character; default none. Landmarks with the same prefix are replaced."),
             "layerId" to sStr("Draw on this layer instead of a new Construction layer."),
@@ -1308,7 +1310,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             PLACES[a.opt("place") { choice(it, PLACES.keys.toList()) } ?: "center"]!!, a.opt("heads") { float(it, 2f, 9f) } ?: 7.5f,
             yaw, a.opt("pitch") { float(it, -60f, 60f) } ?: 0f, a.opt("roll") { float(it, -60f, 60f) } ?: 0f, a.opt("flip") { bool(it) } ?: false,
             a.opt("build") { choice(it, listOf("male", "female")) } ?: "male", action?.chunked(3)?.flatMap { it.take(2) },
-            a.opt("shoulderTilt") { float(it, -45f, 45f) } ?: 0f, a.opt("hipTilt") { float(it, -45f, 45f) } ?: 0f)
+            a.opt("shoulderTilt") { float(it, -45f, 45f) } ?: 0f, a.opt("hipTilt") { float(it, -45f, 45f) } ?: 0f,
+            a.opt("chestTurn") { float(it, -80f, 80f) } ?: 0f, a.opt("hipTurn") { float(it, -80f, 80f) } ?: 0f)
         val prefix = a.opt("prefix") { str(it, 20).trim().also { x -> if (!Regex("[a-z0-9_]+").matches(x)) fail("'prefix' takes a-z, 0-9 and _.") } }?.let { "$it." } ?: ""
         val head = c.marks["head"]!!; val chin = c.marks["chin"]!!
         val weight = maxOf(2f, hypot(chin.first - head.first, chin.second - head.second) / 40)
