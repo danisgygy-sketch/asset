@@ -27,7 +27,7 @@ Open these pictures (Read the PNG files next to this skill) before drawing. They
 | `images/webtoon-panels.png` | laying out an episode |
 | `images/bridgman/*.jpg` | construction: gesture, body masses, head blocks, eyes, nose/mouth, hands (public-domain plates, 1920) |
 
-Deeper notes, read when the task needs them: `references/gesture.md` (first), `references/light-and-form.md`, `references/anatomy.md`,
+Deeper notes, read when the task needs them: `references/gesture.md` (first), `references/fundamentals.md` (forms, torso, limbs, perspective, clothing, and how to judge a drawing), `references/light-and-form.md`, `references/anatomy.md`,
 `references/lineart.md`, `references/colour-and-shading.md`, `references/webtoon-panels.md`,
 `references/model-sheet.md`, and `references/muse-recipes.md` (exact tool calls — read this one every time).
 `references/sources.md` lists video tutorials (YouTube) and articles per topic, and the licences of these pictures.
@@ -79,11 +79,16 @@ Deeper notes, read when the task needs them: `references/gesture.md` (first), `r
    hair band, lip) with filled shapes or smooth lassos.
 9. **Finish**: eye shine on top of the lines; a soft `drawing_gradient` for atmosphere; optionally a
    coloured-line effect (lines tinted to the local colour).
-10. **Review** with fresh eyes: whole picture at 1024, then regions. Run the checklist below. Fix, then review again.
+10. **Review** with fresh eyes: whole picture at 1024, then regions. Score it per category (structure, proportion,
+   gesture, anatomy, head and face, visual quality: references/fundamentals.md §10), each problem with where, why
+   and the fix. Run the checklist below. Fix, then review again.
 
 Always pass `returnPreview: true` on the last call of each step, so you see the result without an extra call.
 
 ## Quality checklist (run it before you say you are done)
+
+- Forms, not outlines: rib cage and pelvis turn and tilt against each other; limbs change diameter at the
+  joints; both feet stand on one ground plane; the camera is the same for head, body, hands and feet.
 
 - Silhouette reads at thumbnail size (render `maxSize: 256`).
 - Proportions match the chosen head count; both eyes on one line, same size (check with `drawing_inspect` bounds
