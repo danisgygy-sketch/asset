@@ -5,6 +5,7 @@ import java.util.Base64
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -97,6 +98,7 @@ private fun drawingState(p: DrawingProject, includeStrokes: Boolean) = buildJson
     if (p.folders.isNotEmpty()) put("folders", museJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(LayerFolder.serializer()), p.folders))
     if (p.references.isNotEmpty()) putJsonArray("references") { p.references.forEach { add(it) } }
     p.guides?.let { put("guides", museJson.encodeToJsonElement(DrawingGuides.serializer(), it)) }
+    if (p.landmarks.isNotEmpty()) putJsonObject("landmarks") { p.landmarks.forEach { (k, v) -> putJsonArray(k) { add(v[0].roundToInt()); add(v[1].roundToInt()) } } }
     put("note", "Layers are listed bottom to top; a folder's layers sit together.")
 }
 
@@ -278,11 +280,19 @@ private fun Muse.Ctx.maskPixels(id: String, w: Int, h: Int): IntArray {
 
 /** Longest side of selection masks and of the pixels they read. */
 /** Light directions for drawing_shade: a step toward the light. */
+/** Named points a drawing keeps (drawing_construct, drawing_landmarks). */
+private const val MAX_LANDMARKS = 400
+
 private val LIGHTS = mapOf("top_left" to (-1f to -1f), "top" to (0f to -1f), "top_right" to (1f to -1f), "left" to (-1f to 0f), "right" to (1f to 0f),
     "bottom_left" to (-1f to 1f), "bottom" to (0f to 1f), "bottom_right" to (1f to 1f))
 
 private fun DrawingProject.maskSize() = minOf(2048, max(width, height))
 
+/** Points that may also be names: [[x, y], "chin", "40%,30%", ["eye_left@0,-10", 0.6], ...]. */
+private fun namedPointsSchema(d: String) = buildJsonObject {
+    put("type", "array"); put("description", "$d A point is [x, y] or [x, y, pressure] in canvas px, or a name: a landmark from drawing_construct / drawing_landmarks (\"chin\"), a share of the canvas (\"40%,30%\"), a canvas anchor (center, top_left, ...), halfway between two (\"eye_left~eye_right\", \"a~b:0.25\"), moved by px (\"chin@0,20\"), or [name, pressure].")
+    putJsonObject("items") { putJsonArray("anyOf") { addJsonObject { put("type", "array") }; addJsonObject { put("type", "string") } } }
+}
 private fun pointsSchema(d: String) = buildJsonObject { put("type", "array"); put("description", d); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } }
 private val withinProp = "within" to sStr("Paint only inside this selection (a selectionId from drawing_select).")
 private val symmetryProp = "symmetry" to buildJsonObject {
@@ -303,27 +313,44 @@ private val smoothProp = "smooth" to sBool("Run a smooth curve (Catmull-Rom) thr
 private val autoWeightProp = "autoWeight" to sBool("Inked line weight: taper both ends and thin tight curves (multiplies the pressures). Default false.")
 
 /** [k]'s points, smoothed into a curve with smooth: true ([closed] for outlines) and given line weight with autoWeight: true. */
-private fun Args.curve(k: String, closed: Boolean): List<Float> {
-    var pts = points(k)
+private fun Args.curve(k: String, closed: Boolean, p: DrawingProject? = null): List<Float> {
+    var pts = points(k, p)
     if (opt("smooth") { bool(it) } == true) pts = catmullRom(pts, closed, maxPoints = Limits.MAX_POINTS)
     if (opt("autoWeight") { bool(it) } == true) pts = autoWeight(pts)
     return pts
 }
 
-private fun Args.points(k: String = "points"): List<Float> {
+/** [k]'s points; on a drawing, a point may be a name ("chin", "40%,30%", "eye_left@0,-20", "a~b") or [name, pressure]. */
+private fun Args.points(k: String = "points", p: DrawingProject? = null): List<Float> {
     val arr = array(k)
     if (arr.isEmpty()) fail("'$k' must not be empty.")
     if (arr.size > Limits.MAX_POINTS) fail("A stroke can have at most ${Limits.MAX_POINTS} points; split it into several strokes.")
     val out = ArrayList<Float>(arr.size * 3)
     arr.forEachIndexed { i, el ->
-        val p = (el as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull } ?: fail("$k[$i] must be [x, y] or [x, y, pressure].")
-        if (p.size !in 2..3 || p.any { it == null || !it.isFinite() }) fail("$k[$i] must be [x, y] or [x, y, pressure] with numbers.")
-        val (x, y) = p[0]!! to p[1]!!
+        val name = (el as? JsonPrimitive)?.takeIf { it.isString } ?: ((el as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.takeIf { it.isString }
+        if (name != null) {
+            if (p == null) fail("$k[$i] must be [x, y]; named points work on drawings.")
+            val (x, y) = p.point(name.content, "$k[$i]")
+            val pr = (el as? JsonArray)?.getOrNull(1)?.let { (it as? JsonPrimitive)?.floatOrNull ?: fail("$k[$i] must be [name, pressure].") } ?: 1f
+            out += x; out += y; out += pr.coerceIn(0.05f, 1f)
+            return@forEachIndexed
+        }
+        val q = (el as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull } ?: fail("$k[$i] must be [x, y], [x, y, pressure] or a point name.")
+        if (q.size !in 2..3 || q.any { it == null || !it.isFinite() }) fail("$k[$i] must be [x, y] or [x, y, pressure] with numbers.")
+        val (x, y) = q[0]!! to q[1]!!
         if (kotlin.math.abs(x) > Limits.MAX_COORD || kotlin.math.abs(y) > Limits.MAX_COORD) fail("$k[$i] is out of range.")
-        out += x; out += y; out += (p.getOrNull(2) ?: 1f).coerceIn(0.05f, 1f)
+        out += x; out += y; out += (q.getOrNull(2) ?: 1f).coerceIn(0.05f, 1f)
     }
     return out
 }
+
+/** A named point on this drawing (see [namedPoint]), or a failure that lists the names there are. */
+private fun DrawingProject.point(name: String, what: String): Pair<Float, Float> =
+    namedPoint(name.take(120), width, height, landmarks) ?: fail("$what: no point '$name'. Use \"x%,y%\", a canvas anchor (${canvasAnchors(1, 1).keys.joinToString()})" +
+        (if (landmarks.isEmpty()) ", or make landmarks with drawing_construct." else ", or a landmark: ${landmarks.keys.take(60).joinToString()}."))
+
+/** An optional named point argument [k] on [p]. */
+private fun Args.at(k: String, p: DrawingProject): Pair<Float, Float>? = opt(k) { p.point(str(it, 120), "'$it'") }
 
 internal fun textHeight(text: String, fontSize: Float, lineSpacing: Float = 1f) = max(1, text.lines().size) * fontSize * 1.3f * lineSpacing
 
@@ -808,10 +835,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     Tool("drawing_selection", "Act on a selection of a drawing layer. With lasso: the strokes inside it (cut at its edge) are moved/scaled/turned/mirrored, deleted, cut to a new layer, or copied to a new layer (e.g. draw one eye, copy it, then move and mirror the copy); a picture on the layer is not cut. With selection (a pixel selection from drawing_select, soft edges included): fill it with color, delete what is in it, or cut / copy it to a new picture layer (move = cut, then dx/dy/scale/rotation/flip on the new layer).", false,
         objectSchema(projectId, layerId,
-            "lasso" to buildJsonObject {
-                put("type", "array"); put("description", "The lasso outline, [[x, y], ...], at least 3 points.")
-                putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
-            },
+            "lasso" to namedPointsSchema("The lasso outline, at least 3 points."),
             "selection" to sStr("A pixel selection (selectionId from drawing_select) instead of a lasso."),
             "action" to sEnum("move (default: apply dx/dy/scale/rotation/flip around the selection's centre), delete, new_layer (cut), copy (to a new layer right above; dx/dy/scale/rotation/flip apply to the copy), or fill (pixel selections: paint it with color).", "move", "delete", "new_layer", "copy", "fill"),
             "color" to sColor("fill: the colour, default black."), opacity,
@@ -825,7 +849,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         if (!a.has("lasso")) fail("Give 'lasso' or 'selection'.")
         if (a.has("action") && a.str("action") == "fill") fail("Fill works on pixel selections; to fill a lasso use drawing_fill with lasso.")
         if (a.array("lasso").size < 3) fail("The lasso needs at least 3 points.")
-        val poly = a.curve("lasso", true).chunked(3).flatMap { it.take(2) }
+        val poly = a.curve("lasso", true, p).chunked(3).flatMap { it.take(2) }
         val pieces = lassoSplit(l.strokes, poly, muse.newId).map { (st, inside) -> (if (l.vector && st.nodes == null) st.asVector() else st) to inside }
         val picked = pieces.filter { it.second }.map { it.first }
         if (picked.isEmpty()) fail("Nothing on this layer is inside the lasso.")
@@ -859,7 +883,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "gap" to sNum("Close openings in the lines up to this many px wide, default 0.", 0, 64),
             "tolerance" to sInt("How different a colour may be from the tapped one and still fill (0-255), default 32.", 0, 255),
             "expand" to sNum("How far (px) the fill reaches under the lines' soft edges, default 1.", 0, 16),
-            "lasso" to buildJsonObject { put("type", "array"); put("description", "Fill this polygon instead: [[x, y], ...], at least 3 points."); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } },
+            "lasso" to namedPointsSchema("Fill this polygon instead, at least 3 points."), "at" to sStr("Bucket seed by name instead of x, y: a landmark (\"cheek_left\"), \"x%,y%\" or an anchor, as in drawing_draw_stroke's points."),
             withinProp, targetProp, "smooth" to sBool("lasso: run a smooth closed curve through its points (a few points make a round shape). Default false."),
             required = listOf("projectId", "layerId"))) { a ->
         val p = drawing(a)
@@ -869,16 +893,17 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val op = a.opt("opacity") { float(it, 0f, 1f) } ?: 1f
         val pattern = a.opt("pattern") { str(it, 80) }?.let { BrushSpec(texture = it, textureScale = a.opt("patternScale") { float(it, 0.1f, 10f) } ?: 1f).also { s -> muse.checkSpec(s) } }
         val s = if (a.has("lasso")) {
-            if (a.has("x") || a.has("y")) fail("Give either x, y (bucket) or lasso, not both.")
+            if (a.has("x") || a.has("y") || a.has("at")) fail("Give either x, y / at (bucket) or lasso, not both.")
             if (a.array("lasso").size < 3) fail("'lasso' needs at least 3 points.")
-            val pts = a.curve("lasso", true)
+            val pts = a.curve("lasso", true, p)
             Stroke(muse.newId(), pts, color, 1f, op, brush = "lasso", at = muse.clock(), spec = pattern).on(l)
         } else {
             l.notVector("a bucket fill (use lasso on vector layers)")
-            if (!a.has("x") || !a.has("y")) fail("Give x and y (where to fill), or lasso.")
+            val seed = a.at("at", p)?.also { if (a.has("x") || a.has("y")) fail("Give 'at' or x, y, not both.") }
+            if (seed == null && (!a.has("x") || !a.has("y"))) fail("Give x and y (or at: where to fill), or lasso.")
             val ref = a.opt("reference") { str(it, 80) }?.let { r -> if (r == "layer") null else r.also { if (r != "all") p.layer(r) } }
             val opts = FillOpts(ref, a.opt("gap") { float(it, 0f, 64f) } ?: 0f, a.opt("tolerance") { int(it, 0, 255) } ?: 32, a.opt("expand") { float(it, 0f, 16f) } ?: 1f)
-            Stroke(muse.newId(), listOf(a.float("x", 0f, p.width.toFloat()), a.float("y", 0f, p.height.toFloat()), 1f), color, 1f, op, brush = "fill", at = muse.clock(), spec = pattern,
+            Stroke(muse.newId(), listOf(seed?.first?.coerceIn(0f, p.width.toFloat()) ?: a.float("x", 0f, p.width.toFloat()), seed?.second?.coerceIn(0f, p.height.toFloat()) ?: a.float("y", 0f, p.height.toFloat()), 1f), color, 1f, op, brush = "fill", at = muse.clock(), spec = pattern,
                 fill = opts.takeIf { it != FillOpts() }).on(l)
         }.copy(within = within(a, p))
         val mask = a.onMask(l)
@@ -914,10 +939,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     },
     Tool("drawing_draw_stroke", "Paint one brush stroke through the given points on a drawing layer. The brush is set per call. Coordinates are canvas pixels, origin top-left.", false,
         objectSchema(projectId, layerId,
-            "points" to buildJsonObject {
-                put("type", "array"); put("description", "[[x, y], ...] or [[x, y, pressure 0-1], ...]; at most ${Limits.MAX_POINTS} points.")
-                putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } }
-            },
+            "points" to namedPointsSchema("The stroke's path, at most ${Limits.MAX_POINTS} points (pressure 0-1)."),
             "color" to sColor("Brush color, default black."),
             "size" to sNum("Brush diameter in px, default 8.", 0.5, 1000),
             opacity,
@@ -934,7 +956,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val l = p.editable(a.str("layerId"))
         if (l.strokes.size >= Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full (${Limits.MAX_STROKES_PER_LAYER} strokes); add a new layer.")
         val preset = a.opt("preset") { muse.library.preset(str(it)) ?: fail("No brush preset '${str(it)}'. See brushes_list.") }
-        val s0 = Stroke(muse.newId(), a.curve("points", false), a.opt("color") { color(it) } ?: "#FF000000",
+        val s0 = Stroke(muse.newId(), a.curve("points", false, p), a.opt("color") { color(it) } ?: "#FF000000",
             a.opt("size") { float(it, 0.5f, 1000f) } ?: preset?.size ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: preset?.opacity ?: 1f, a.opt("erase") { bool(it) } ?: false,
             a.opt("brush") { choice(it, BRUSHES + PIXEL_BRUSHES) } ?: preset?.brush ?: "round", muse.clock(), spec(a, preset?.spec), dash = a.opt("dash") { choice(it, DASHES) } ?: "solid", within = within(a, p)).on(l)
         if (s0.brush in PIXEL_BRUSHES) {
@@ -972,12 +994,23 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             "width" to coord("Width (or line dx)."), "height" to coord("Height (or line dy)."),
             "color" to sColor("Outline color, default black."), "size" to sNum("Line thickness in px, default 8.", 0.5, 1000), opacity,
             "fill" to sBool("Fill the rect or ellipse with color instead of outlining it (pupils, irises, highlights). Default false."), withinProp,
-            required = listOf("projectId", "layerId", "shape", "x", "y", "width", "height"))) { a ->
+            "at" to sStr("Instead of x, y: a named point (landmark like \"eye_left\", \"x%,y%\", anchor) for the shape's centre, or a line's start."),
+            "to" to sStr("Line only, instead of width, height: the named point it ends at."),
+            required = listOf("projectId", "layerId", "shape"))) { a ->
         val p = drawing(a)
         val l = p.editable(a.str("layerId"))
         val shape = a.choice("shape", listOf("rect", "ellipse", "line"))
         val m = Limits.MAX_COORD
-        val pts = shapePoints(shape, a.float("x", -m, m), a.float("y", -m, m), a.float("width", -m, m), a.float("height", -m, m))
+        val at = a.at("at", p)
+        if (at != null && (a.has("x") || a.has("y"))) fail("Give 'at' or x, y, not both.")
+        if (at == null && (!a.has("x") || !a.has("y"))) fail("Give x and y, or at.")
+        val to = a.at("to", p)?.also { if (shape != "line") fail("'to' is for lines; give width and height.") }
+        if (to == null && (!a.has("width") || !a.has("height"))) fail("Give width and height" + (if (shape == "line") ", or to." else "."))
+        val start = at ?: (a.float("x", -m, m) to a.float("y", -m, m))
+        val (w, h) = to?.let { (tx, ty) -> tx - start.first to ty - start.second } ?: (a.float("width", -m, m) to a.float("height", -m, m))
+        // at is a shape's centre but a line's start
+        val (x, y) = if (at != null && shape != "line") at.first - w / 2 to at.second - h / 2 else start
+        val pts = shapePoints(shape, x, y, w, h)
         val fill = a.opt("fill") { bool(it) } ?: false
         if (fill && shape == "line") fail("A line has no inside to fill.")
         val s = Stroke(muse.newId(), pts, a.opt("color") { color(it) } ?: "#FF000000", a.opt("size") { float(it, 0.5f, 1000f) } ?: 8f, a.opt("opacity") { float(it, 0f, 1f) } ?: 1f,
@@ -1073,7 +1106,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
     Tool("drawing_select", "Make a pixel selection on a drawing (ibisPaint style): magic wand (wand: tap points; the touching area of similar colour), colour range (color: every pixel near it), and/or a lasso polygon; combine with an earlier selection (from + mode add / subtract / intersect); then invert, grow (negative shrinks) and feather the edge. Returns a selectionId: pass it as 'within' to drawing_draw_stroke, drawing_fill or drawing_gradient to paint only inside it, or as 'selection' to drawing_selection to fill, delete, cut or copy it.", false,
         objectSchema(projectId, "layerId" to sStr("With reference layer: the layer whose colours the wand and colour range read."),
             "reference" to sEnum("What the wand and colour range read: all (every visible layer, default) or layer (layerId alone).", "all", "layer"),
-            "lasso" to pointsSchema("A lasso polygon, [[x, y], ...], at least 3 points."), "wand" to pointsSchema("Magic wand taps, [[x, y], ...]."),
+            "lasso" to namedPointsSchema("A lasso polygon, at least 3 points."), "wand" to namedPointsSchema("Magic wand taps."),
             "color" to sColor("Colour range: select every pixel near this colour."), "tolerance" to sInt("How different a colour may be and still count (0-255), default 32.", 0, 255),
             "from" to sStr("An earlier selectionId to combine with, or to invert / grow / feather alone."), "mode" to sEnum("How it combines with 'from', default add.", *SELECT_MODES.toTypedArray()),
             "smooth" to sBool("lasso: run a smooth closed curve through its points. Default false."),
@@ -1083,8 +1116,8 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         val ref = a.opt("reference") { choice(it, listOf("all", "layer")) } ?: "all"
         val layer = if (ref == "layer") p.layer(if (a.has("layerId")) a.str("layerId") else fail("Give layerId with reference layer.")) else a.opt("layerId") { p.layer(str(it)) }
         val spec = SelectionSpec(
-            lasso = a.opt("lasso") { k -> curve(k, true).chunked(3).flatMap { it.take(2) }.also { if (it.size < 6) fail("'lasso' needs at least 3 points.") } },
-            wand = a.opt("wand") { k -> points(k).chunked(3).flatMap { it.take(2) } } ?: emptyList(),
+            lasso = a.opt("lasso") { k -> curve(k, true, p).chunked(3).flatMap { it.take(2) }.also { if (it.size < 6) fail("'lasso' needs at least 3 points.") } },
+            wand = a.opt("wand") { k -> points(k, p).chunked(3).flatMap { it.take(2) } } ?: emptyList(),
             color = a.opt("color") { colorToArgb(color(it)) }, tolerance = a.opt("tolerance") { int(it, 0, 255) } ?: 32,
             invert = a.opt("invert") { bool(it) } ?: false, grow = a.opt("grow") { float(it, -200f, 200f) } ?: 0f, feather = a.opt("feather") { float(it, 0f, 200f) } ?: 0f)
         val from = if (a.has("from")) selectionOf(a, "from", p) else null
@@ -1191,6 +1224,82 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
             brush = "selection", at = muse.clock(), within = area.id).on(l)
         muse.commit(this, "drawing_shade", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id); put("selectionId", area.id) }
+    },
+    Tool("drawing_construct", "Lay down a construction drawing to draw over, sized and placed for you (no coordinates needed): a mannequin in a pose (head, spine, rib cage, pelvis, limbs, joints, hands, feet) or, with framing head, a Loomis head with centre, brow and eye lines turned to the view. It goes on its own faint layer (hide or delete it after inking) and names its points as landmarks (crown, eye_left, nose, mouth, chin, ear_right, jaw_left, neck, shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, toe_right, ground, ...; left = the viewer's left). Then draw by name: points [\"jaw_left\", \"chin\", \"jaw_right\"], at \"eye_left\", \"eye_left~eye_right\", \"chin@0,30\".", false,
+        objectSchema(projectId,
+            "framing" to sEnum("How much of the figure fills the box: full (default), knees, waist, bust, or head (a big head only).", *FRAMINGS.toTypedArray()),
+            "pose" to sEnum("Body pose, default stand.", *POSES.keys.toTypedArray()),
+            "view" to sEnum("Which way the face turns, default front (left/right = toward the viewer's left/right).", *HEAD_VIEWS.keys.toTypedArray()),
+            "yaw" to sNum("Exact head turn in degrees instead of view (+ right).", -90, 90), "pitch" to sNum("Head tip, degrees (+ looks up), default 0.", -60, 60),
+            "roll" to sNum("Head tilt, degrees (+ clockwise), default 0.", -60, 60),
+            "heads" to sNum("Figure height in heads: 7.5 (default) adult manhwa, 8 tall/heroic, 6 teen, 3-4 chibi.", 2, 9),
+            "place" to sEnum("Where across the box it stands, default center.", *PLACES.keys.toTypedArray()),
+            "box" to buildJsonObject { put("type", "array"); put("description", "Fit inside this box [x, y, width, height] (e.g. a panel) instead of the whole canvas."); putJsonObject("items") { put("type", "number") } },
+            "flip" to sBool("Mirror the pose left-right. Default false."),
+            "prefix" to sStr("Name the landmarks prefix.name (e.g. \"b\" gives b.chin) for a second character; default none. Landmarks with the same prefix are replaced."),
+            "layerId" to sStr("Draw on this layer instead of a new Construction layer."),
+            "color" to sColor("Guide colour, default blue."), required = listOf("projectId"))) { a ->
+        val p = drawing(a)
+        val framing = a.opt("framing") { choice(it, FRAMINGS) } ?: "full"
+        val box = a.opt("box") { k -> array(k).map { (it as? JsonPrimitive)?.floatOrNull ?: fail("'box' must be 4 numbers.") }.also { if (it.size != 4 || it[2] < 16 || it[3] < 16) fail("'box' must be [x, y, width, height], at least 16 px.") } }
+            ?: listOf(0f, 0f, p.width.toFloat(), p.height.toFloat())
+        val yaw = a.opt("yaw") { float(it, -90f, 90f) } ?: HEAD_VIEWS[a.opt("view") { choice(it, HEAD_VIEWS.keys.toList()) } ?: "front"]!!
+        val c = figureGuide(a.opt("pose") { choice(it, POSES.keys.toList()) } ?: "stand", framing, box[0], box[1], box[2], box[3],
+            PLACES[a.opt("place") { choice(it, PLACES.keys.toList()) } ?: "center"]!!, a.opt("heads") { float(it, 2f, 9f) } ?: 7.5f,
+            yaw, a.opt("pitch") { float(it, -60f, 60f) } ?: 0f, a.opt("roll") { float(it, -60f, 60f) } ?: 0f, a.opt("flip") { bool(it) } ?: false)
+        val prefix = a.opt("prefix") { str(it, 20).trim().also { x -> if (!Regex("[a-z0-9_]+").matches(x)) fail("'prefix' takes a-z, 0-9 and _.") } }?.let { "$it." } ?: ""
+        val head = c.marks["head"]!!; val chin = c.marks["chin"]!!
+        val weight = maxOf(2f, hypot(chin.first - head.first, chin.second - head.second) / 40)
+        val color = a.opt("color") { color(it) } ?: "#FF3D7EFF"
+        val strokes = c.lines.map { ln -> Stroke(muse.newId(), ln.chunked(2).flatMap { listOf(it[0], it[1], 1f) }, color, weight, at = muse.clock()) }
+        val kept = p.landmarks - CONSTRUCTION_NAMES.map { prefix + it }.toSet() // a new construction replaces its own points, not names set by hand
+        val marks = kept + c.marks.map { (k, v) -> prefix + k to listOf(v.first, v.second) }
+        if (marks.size > MAX_LANDMARKS) fail("A drawing keeps at most $MAX_LANDMARKS landmarks; remove some with drawing_landmarks.")
+        val next = a.opt("layerId") { k ->
+            val l = p.editable(str(k))
+            if (l.strokes.size + strokes.size > Limits.MAX_STROKES_PER_LAYER) fail("Layer '${l.id}' is full; leave out layerId for a new layer.")
+            p.withLayer(l.copy(strokes = l.strokes + strokes.map { it.on(l) }))
+        } ?: run {
+            checkLayerRoom(p.layers.size)
+            p.copy(layers = p.layers + DrawingLayer(muse.newId(), if (prefix.isEmpty()) "Construction" else "Construction ${prefix.dropLast(1)}", opacity = 0.5f, strokes = strokes))
+        }
+        muse.commit(this, "drawing_construct", p, next.copy(landmarks = marks))
+        buildJsonObject {
+            put("layerId", if (a.has("layerId")) a.str("layerId") else next.layers.last().id)
+            putJsonObject("landmarks") { c.marks.forEach { (k, v) -> putJsonArray(prefix + k) { add(v.first.roundToInt()); add(v.second.roundToInt()) } } }
+            if (c.hidden.isNotEmpty()) putJsonArray("turnedAway") { c.hidden.forEach { add(prefix + it) } }
+            put("next", "Draw over it on a new layer using the names (e.g. a jaw: points [\"${prefix}ear_left\", \"${prefix}jaw_left\", \"${prefix}chin\", \"${prefix}jaw_right\", \"${prefix}ear_right\"] with smooth), then hide this layer.")
+        }
+    },
+    Tool("drawing_landmarks", "Name points on a drawing to draw by later (\"hand_hold\": [x, y] or any named point like \"wrist_right@20,0\"), remove names, or list them. Points named here work wherever points are taken: drawing_draw_stroke, lasso, wand, at, to.", false,
+        objectSchema(projectId, "set" to buildJsonObject { put("type", "object"); put("description", "name -> point ([x, y] in canvas px, or a named point). Names: a-z, 0-9, _ and . (up to 40).") },
+            "remove" to buildJsonObject { put("type", "array"); put("description", "Names to remove; [\"*\"] removes all."); putJsonObject("items") { put("type", "string") } },
+            required = listOf("projectId"))) { a ->
+        val p = drawing(a)
+        val gone = a.opt("remove") { k -> array(k).map { (it as? JsonPrimitive)?.contentOrNull ?: fail("'remove' takes names.") } } ?: emptyList()
+        var marks = if ("*" in gone) emptyMap() else p.landmarks - gone.toSet()
+        a.opt("set") { k ->
+            obj(k).forEach { (name, v) ->
+                if (!Regex("[a-z0-9_.]{1,40}").matches(name)) fail("Landmark name '$name' takes a-z, 0-9, _ and . (up to 40).")
+                val pt = ((v as? JsonPrimitive)?.takeIf { it.isString }?.let { p.copy(landmarks = marks).point(it.content, "set.$name") }
+                    ?: (v as? JsonArray)?.map { (it as? JsonPrimitive)?.floatOrNull }?.takeIf { it.size == 2 && it.all { f -> f != null && f.isFinite() && abs(f) <= Limits.MAX_COORD } }?.let { it[0]!! to it[1]!! })
+                    ?: fail("set.$name must be [x, y] or a named point.")
+                marks = marks + (name to listOf(pt.first, pt.second))
+            }
+        }
+        if (marks.size > MAX_LANDMARKS) fail("A drawing keeps at most $MAX_LANDMARKS landmarks.")
+        if (marks != p.landmarks) muse.commit(this, "drawing_landmarks", p, p.copy(landmarks = marks))
+        buildJsonObject {
+            putJsonObject("landmarks") { marks.forEach { (k, v) -> putJsonArray(k) { add(v[0].roundToInt()); add(v[1].roundToInt()) } } }
+            putJsonArray("anchors") { canvasAnchors(1, 1).keys.forEach { add(it) } }
+        }
+    },
+    Tool("projects_watch", "Watch a project: from now on every change you make to it returns a small picture of the result (as if returnPreview were true), so you see each step without asking. on: false stops. returnPreview: false on a call skips that one picture.", true,
+        objectSchema(projectId, "on" to sBool("true (default) to watch, false to stop."), required = listOf("projectId"))) { a ->
+        val p = anyProject(a)
+        val on = a.opt("on") { bool(it) } ?: true
+        if (on) muse.watching += p.id else muse.watching -= p.id
+        buildJsonObject { put("watching", on); put("projectId", p.id) }
     },
     Tool("projects_batch", "Run many changes in one call: each op is {tool, args}, run in order (projectId is filled in when an op leaves it out). On an agent's call the whole batch is one undoable step. Stops at the first error unless stopOnError is false. Use it to lay down many strokes, fills or shapes at once.", false,
         objectSchema(projectId, "ops" to buildJsonObject {

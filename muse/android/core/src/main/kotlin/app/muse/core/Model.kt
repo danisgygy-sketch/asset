@@ -49,6 +49,8 @@ data class DrawingProject(
     /** Comics: the series this drawing is an episode or page of, and its number; Home groups by series. */
     val series: String? = null,
     val episode: Int? = null,
+    /** Named points (x, y) an agent can draw by instead of numbers: "chin", "eye_left", set by drawing_construct or drawing_landmarks. */
+    val landmarks: Map<String, List<Float>> = emptyMap(),
 ) : Project {
     fun folderOf(l: DrawingLayer) = l.folder?.let { f -> folders.firstOrNull { it.id == f } }
     /** Shown: the layer and its folder are visible. */

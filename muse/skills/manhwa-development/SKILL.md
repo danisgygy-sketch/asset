@@ -38,9 +38,14 @@ Deeper notes, read when the task needs them: `references/light-and-form.md`, `re
    palette of 4–6 base colours with shadow and light versions (see shadow-colours.png).
 2. **Canvas and layers**: `drawing_create_document` (character 1600×2000; webtoon 1600 wide), then layers from
    bottom to top: `Sketch`, `Flats`, `Shadow` (multiply, clip), `Light` (screen or add, clip), `Lines`, `Effects`.
-3. **Construction sketch** on `Sketch` (light blue, 30% opacity): head circle + jaw, centre and eye lines
-   (head-proportions.png), body as a stick figure in head units (body-proportions.png), with
-   `drawing_create_shape` and few-point strokes. Check with `projects_render_preview` + `grid: 100`.
+3. **Construction**: `projects_watch` first, so every change shows you the picture. Then one
+   `drawing_construct` call (pose, view, framing, heads) lays a mannequin or a turned Loomis head on its own faint
+   layer, fitted to the canvas, and names its points (crown, eye_left, nose, mouth, chin, jaw_left, ear_right,
+   shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
+   From now on **draw by name, not by guessing pixels**: `"points": ["ear_left", "jaw_left", "chin", "jaw_right",
+   "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway), `"chin@0,40"` (moved by px), `"40%,30%"`.
+   Name your own points with `drawing_landmarks` (e.g. the tip of a sword). Compare with head-proportions.png and
+   body-proportions.png; adjust with `pitch`, `roll`, `flip` or another pose instead of fighting the guide.
 4. **Ink** on `Lines`: every line is `drawing_draw_stroke` with `smooth: true` and `autoWeight: true`, 4–12 points
    per line, sent many at once with `projects_batch`. Thick (6 px at 1600 px) for the outer silhouette, medium (3.5)
    for features, thin (2) for hair strands and folds. Close every outline that should get its own colour.

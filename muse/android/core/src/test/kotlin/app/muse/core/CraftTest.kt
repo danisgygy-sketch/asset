@@ -117,4 +117,69 @@ class CraftTest {
         assertEquals(1, bad["result"]!!.jsonObject["results"]!!.jsonArray.size)
         assertContains(m.call("projects_batch", buildJsonObject { put("projectId", pid); put("ops", buildJsonArray { addJsonObject { put("tool", "projects_batch") } }) })["error"]!!.jsonPrimitive.content, "another batch")
     }
+
+    @Test fun `named points resolve percent anchors landmarks halfway and offsets`() {
+        val marks = mapOf("a" to listOf(10f, 20f), "b" to listOf(30f, 60f))
+        assertEquals(50f to 25f, namedPoint("50%,25%", 100, 100, marks))
+        assertEquals(100f to 50f, namedPoint("right", 100, 100, marks))
+        assertEquals(20f to 40f, namedPoint("a~b", 100, 100, marks))
+        assertEquals(15f to 30f, namedPoint("a~b:0.25", 100, 100, marks))
+        assertEquals(15f to 10f, namedPoint("a@5,-10", 100, 100, marks))
+        assertNull(namedPoint("nope", 100, 100, marks))
+    }
+
+    @Test fun `a turned head moves its face toward the turn and hides the far ear`() {
+        val front = headGuide(100f, 100f, 40f, 0f, 0f)
+        assertEquals(front.marks["eye_left"]!!.second, front.marks["eye_right"]!!.second, 0.01f)
+        assertTrue(front.marks["eye_left"]!!.first < 100f && front.marks["chin"]!!.second > 140f)
+        val right = headGuide(100f, 100f, 40f, 85f, 0f)
+        assertTrue(right.marks["nose"]!!.first > 135f, "nose ${right.marks["nose"]}")
+        assertTrue("ear_right" in right.hidden && "ear_left" !in right.hidden)
+        val up = headGuide(100f, 100f, 40f, 0f, 30f)
+        assertTrue(up.marks["eye_left"]!!.second < front.marks["eye_left"]!!.second)
+    }
+
+    @Test fun `construct fits a figure and lets strokes shapes and fills use its names`() {
+        val (pid, layer) = doc()
+        val r = ok("drawing_construct", buildJsonObject { put("projectId", pid); put("pose", "walk"); put("view", "three_quarter_right") })["result"]!!.jsonObject
+        val lm = r["landmarks"]!!.jsonObject
+        val crown = lm["crown"]!!.jsonArray.map { it.jsonPrimitive.float }; val ground = lm["ground"]!!.jsonArray.map { it.jsonPrimitive.float }
+        assertTrue(crown[1] in 0f..15f && ground[1] in 85f..100f, "crown $crown ground $ground") // the full figure fills the canvas
+        val d = drawing(pid)
+        assertEquals("Construction", d.layers.last().name); assertTrue(d.layers.last().strokes.size > 10)
+        assertTrue("knee_left" in d.landmarks)
+        ok("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer)
+            put("points", buildJsonArray { add("jaw_left"); add(buildJsonArray { add("chin"); add(0.5) }); add("jaw_right"); add("40%,30%") }); put("smooth", true) })
+        val st = drawing(pid).layers.first().strokes.last()
+        val chin = d.landmarks["chin"]!!
+        assertTrue(st.points.chunked(3).any { (x, y, pr) -> hypot(x - chin[0], y - chin[1]) < 0.01f && pr == 0.5f })
+        ok("drawing_create_shape", buildJsonObject { put("projectId", pid); put("layerId", layer); put("shape", "ellipse"); put("at", "eye_left"); put("width", 4); put("height", 6); put("fill", true) })
+        val eye = drawing(pid).layers.first().strokes.last().points.chunked(3)
+        val e = d.landmarks["eye_left"]!!
+        assertEquals(e[0], eye.map { it[0] }.average().toFloat(), 0.2f)
+        ok("drawing_create_shape", buildJsonObject { put("projectId", pid); put("layerId", layer); put("shape", "line"); put("at", "hip_left"); put("to", "knee_left") })
+        assertEquals(d.landmarks["knee_left"]!![1], drawing(pid).layers.first().strokes.last().points[4], 0.01f)
+        ok("drawing_fill", buildJsonObject { put("projectId", pid); put("layerId", layer); put("at", "chest") })
+        val err = m.call("drawing_draw_stroke", buildJsonObject { put("projectId", pid); put("layerId", layer); put("points", buildJsonArray { add("elbow"); add("chin") }) })
+        assertTrue(err["error"]!!.jsonPrimitive.content.contains("elbow_left"))
+        // a second character keeps the first one's points; set and remove by hand
+        ok("drawing_construct", buildJsonObject { put("projectId", pid); put("framing", "head"); put("prefix", "b"); put("place", "right") })
+        ok("drawing_landmarks", buildJsonObject { put("projectId", pid); put("set", buildJsonObject { put("grip", "wrist_right@3,0"); put("spot", buildJsonArray { add(1); add(2) }) }); put("remove", buildJsonArray { add("toe_left") }) })
+        val all = drawing(pid).landmarks
+        assertTrue("b.chin" in all && "chin" in all && "toe_left" !in all && all["spot"] == listOf(1f, 2f))
+        assertEquals(all["wrist_right"]!![0] + 3f, all["grip"]!![0], 0.01f)
+        // the drawing still saves and loads with its landmarks
+        assertEquals(all, (museJson.decodeFromString(Project.serializer(), museJson.encodeToString(Project.serializer(), drawing(pid))) as DrawingProject).landmarks)
+    }
+
+    @Test fun `watching a project returns a preview with every change`() {
+        val (pid, layer) = doc()
+        val stroke = buildJsonObject { put("projectId", pid); put("layerId", layer); put("points", pts(1, 1, 5, 5)) }
+        assertNull(m.call("drawing_draw_stroke", stroke, agent)["preview"])
+        ok("projects_watch", buildJsonObject { put("projectId", pid) }, agent)
+        assertNotNull(m.call("drawing_draw_stroke", stroke, agent)["preview"])
+        assertNull(m.call("drawing_draw_stroke", JsonObject(stroke + ("returnPreview" to JsonPrimitive(false))), agent)["preview"])
+        ok("projects_watch", buildJsonObject { put("projectId", pid); put("on", false) }, agent)
+        assertNull(m.call("drawing_draw_stroke", stroke, agent)["preview"])
+    }
 }

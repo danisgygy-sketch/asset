@@ -62,6 +62,8 @@ class Muse(
     private var seq = 0L
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val openTx = HashMap<String, Tx>()
+    /** Projects an agent watches (projects_watch): each change returns a preview. Not saved; a restart forgets it. */
+    val watching: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Every change to a project also takes returnPreview: the picture after the change comes back with the result. */
     val tools: List<Tool> = buildTools().map { t ->
@@ -121,7 +123,8 @@ class Muse(
         if (!t.readOnly) addLog(LogEntry(0, clock(), actor, tool, true, ctx.projectId, summarize(args)))
         if (ctx.changed.isNotEmpty() || !t.readOnly) listeners.forEach { it() }
         // a failed picture never fails the change that already happened
-        val shot = if ((args["returnPreview"] as? JsonPrimitive)?.booleanOrNull != true) null
+        val want = (args["returnPreview"] as? JsonPrimitive)?.booleanOrNull ?: (!t.readOnly && ctx.projectId?.let { it in watching } == true)
+        val shot = if (!want) null
             else ctx.projectId?.let { snapshot[it] }?.let { p -> try { platform.render(p, PREVIEW_SIZE) } catch (e: Exception) { null } }
         return buildJsonObject {
             put("ok", true)

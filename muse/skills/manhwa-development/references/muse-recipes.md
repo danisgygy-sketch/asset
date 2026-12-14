@@ -20,7 +20,24 @@ Then one `projects_batch` (ids come back in each result; add layers bottom to to
 `drawing_reorder_layer`, then set them: Shadow `blend: multiply, clip: true`; Light `blend: screen` (or `add`),
 `clip: true`. A clipped layer clips to the nearest non-clipped layer below it, which must be Flats.
 
-## Construction (Sketch layer)
+## Construction without coordinates
+
+```json
+{"tool": "projects_watch", "args": {"projectId": "P"}}
+{"tool": "drawing_construct", "args": {"projectId": "P", "pose": "contrapposto", "view": "three_quarter_left", "framing": "knees", "heads": 7.5}}
+```
+The result lists every landmark. Draw over it by name (left = the viewer's left):
+```json
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "points": ["ear_left", "jaw_left", ["chin", 0.7], "jaw_right", "ear_right"], "smooth": true, "autoWeight": true, "size": 5}}
+{"tool": "drawing_create_shape", "args": {"layerId": "LN", "shape": "ellipse", "at": "eye_left@0,4", "width": 46, "height": 60, "fill": true, "color": "#FF2A2230"}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "points": ["shoulder_left@-10,0", "elbow_left@-14,0", "wrist_left@-8,0"], "smooth": true, "autoWeight": true}}
+{"tool": "drawing_fill", "args": {"layerId": "FL", "at": "chest", "reference": "LINES", "color": "#FFE9D4C4"}}
+{"tool": "drawing_landmarks", "args": {"set": {"sword_tip": "hand_right@260,-180"}}}
+```
+Two characters: give the second `"prefix": "b"`, `"place": "right"`; its points are `b.chin`, `b.hand_left`, ...
+Hide the Construction layer when the ink is done.
+
+## Construction by hand (Sketch layer)
 
 ```json
 {"tool": "drawing_create_shape", "args": {"layerId": "SK", "shape": "ellipse", "x": 600, "y": 200, "width": 400, "height": 400, "color": "#6FA8DC", "size": 3}}

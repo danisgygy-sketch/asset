@@ -1,4 +1,4 @@
-# Panduan Muse 1.0.2 di HP
+# Panduan Muse 1.0.3 di HP
 
 Panduan ini berisi cara memasang Muse, lalu menghubungkannya ke AI agent (Claude Code) lewat MCP. Semuanya berjalan di satu HP.
 
@@ -102,6 +102,9 @@ Alat menggambar yang dipakai AI (baru di 1.0.2):
 | `drawing_create_shape` `fill` | Bentuk terisi (pupil, iris, highlight) |
 | `drawing_auto_flat` | Warna dasar otomatis untuk setiap area tertutup lineart (seperti colorize di CSP) |
 | `drawing_shade` | Bayangan/rim light yang mengikuti bentuk, dari arah cahaya |
+| `drawing_construct` | Kerangka badan berpose / kepala menoleh, otomatis pas di kanvas, dan memberi nama titik-titiknya (`chin`, `eye_left`, `knee_right`, …) |
+| `drawing_landmarks` | Memberi nama titik sendiri. Semua titik bisa ditulis sebagai nama: `"chin"`, `"eye_left~eye_right"` (tengah), `"chin@0,20"` (geser), `"40%,30%"`, jadi AI tidak perlu menebak koordinat |
+| `projects_watch` | AI "melihat terus": setiap perubahan otomatis mengembalikan gambar hasilnya |
 | `drawing_selection` + `dx`/`dy` | Geser/ubah ukuran bagian, misalnya mata digeser 5 px |
 
 Perbaikan: layer multiply yang di-clip sekarang benar-benar menggelapkan (dulu tampil seperti normal). `projects_get_state` sekarang juga menampilkan blend, clip, alphaLock, dan properti layer lainnya.
