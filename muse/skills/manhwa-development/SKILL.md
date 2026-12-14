@@ -41,7 +41,8 @@ Deeper notes, read when the task needs them: `references/gesture.md` (first), `r
 3. **Line of action and proportion first: they matter more than anything after them** (read
    references/gesture.md before the first figure). A figure with a stiff
    spine or wrong lengths stays amateur however well it is rendered. `projects_watch` first, so every change shows
-   you the picture. Decide the gesture in one long curve (C for a lean or a bend, S for contrapposto and walking;
+   you the picture. First say in one sentence why the figure moves (where it is, what it reacts to, which moment of the
+   action): that picks the curve. Decide the gesture in one long curve (C for a lean or a bend, S for contrapposto and walking;
    never a straight line unless the pose is meant to be stiff) and draw it as `lineOfAction` in
    `drawing_construct` with `build` (male: shoulders ~2 heads wide, hips ~1.3; female: shoulders ~1.5-1.7, hips
    wider than the waist), `shoulderTilt` / `hipTilt` (against each other: contrapposto) and `heads` (7.5 adult, 8 heroic or long-legged manhwa, 6 teen, 3-4 chibi). The spine,

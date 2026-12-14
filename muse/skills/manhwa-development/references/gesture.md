@@ -3,9 +3,10 @@
 Get these right before anything else. Rendering cannot save a stiff pose or wrong lengths; a good gesture
 makes even a rough sketch look alive. Order: **line of action → tilt lines → proportion → forms → details**.
 
-What follows sums up the five videos listed in sources.md (section "Gesture and anatomy"). It was written from
-their titles and frames (thumbnails and frames at a quarter, half and three quarters of each video), not their
-spoken words. Watch them for the full explanation.
+What follows sums up the five videos listed in sources.md (section "Gesture and anatomy"). Sections 1-5 were
+written from their titles and frames; sections 6-8 from part of the spoken explanation of the line-of-action
+video with the demo character Miesha (minutes 1:20-7:12, a machine-translated transcript the user supplied).
+Watch them for the full explanation.
 
 ## 1. The line of action (LOA)
 
@@ -50,3 +51,42 @@ spoken words. Watch them for the full explanation.
 
 Theory (gesture, LOA) → anatomy (forms, proportion) → style. Style built on a weak gesture and proportion looks
 off however polished; the fundamentals come first.
+
+## 6. The straight side and the curved side
+
+- A body in a pose has a **stretched side** and a **squashed side**. On the stretched side the muscles are pulled
+  long and cannot bulge: its contour runs smooth and nearly straight. On the squashed side the muscles bunch up:
+  its contour shows the bumps and ridges.
+- So the side with the fewest bumps is the straight side, and the LOA follows it. If you cannot find the LOA,
+  look for the smoothest long contour from the head down to the foot that carries the weight.
+- Ink it that way: one long, calm line on the stretched side; shorter, overlapping lines that bump in and out on
+  the squashed side. Two equally wobbly sides make a figure look stiff.
+
+## 7. Find the LOA from the reason for the pose
+
+- When the gesture is unclear (hidden by clothes, a neutral reference, nothing to react to), do not copy the
+  reference: decide **why** the figure moves. Three questions: where is the figure, what is it reacting to, and
+  **at which moment** of that action is it (wind-up, strike, recovery)?
+- The answer picks the curve. The video's example, a street fight with one reference pose drawn two ways:
+  - The opponent is out of reach and the figure moves in: the torso leans forward, the back leg swings back to
+    keep the centre of gravity over the feet, the front leg comes forward. That gives one direction to each half
+    of an S.
+  - The opponent is too close and the figure defends: the torso curls in and down to show less of itself, the
+    legs stay fairly straight for balance. The body drops into a C.
+- Any curve you can explain is a good answer; two different reasons can give two equally good poses. The LOA is
+  a thinking tool, not a rule: it may cross the body or not, and you should not trace it mechanically.
+- In Muse: write the reason in one sentence before `drawing_construct` (where, reacting to what, which moment),
+  then choose C or S and the `bend` from it. When a figure carries weight, the end of the LOA goes into the foot
+  under the centre of gravity.
+
+## 8. How to practise (and how the agent should work)
+
+- Stage 1: on reference photos, trace the LOA over the pose. Repeat on many poses until you see the curve
+  without drawing it.
+- Stage 2: blank canvas, fresh reference: picture the pose's curve in your head and put it down in **one clean
+  stroke**. That is the sign you are ready.
+- Stage 3: practise on figure-drawing pose sites by asking of each pose what it reacts to and how that shapes the
+  body.
+- Time split from the video: a gesture takes 2-3 minutes, and about two thirds of that is thinking about what to
+  draw. For the agent: decide the reason and the curve first, then draw the LOA as one pen stroke with at most two
+  moves; do not redraw it stroke by stroke.
