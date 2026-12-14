@@ -252,4 +252,17 @@ class CraftTest {
         assertEquals(across(c) * 0.5f, across(turned), across(c) * 0.08f) // cos 60: a turned chest narrows the shoulders
         assertTrue(turned.lines.size > c.lines.size) // the turned box shows a side face too
     }
+
+    @Test fun `offsets can be in heads and hands have fingers`() {
+        val marks = mapOf("a.waist" to listOf(500f, 600f), "waist" to listOf(100f, 100f))
+        val head = { pre: String -> if (pre == "a") 200f else 100f }
+        assertEquals(420f to 620f, namedPoint("a.waist@-0.4h,0.1h", 1000, 1000, marks, head))
+        assertEquals(60f to 105f, namedPoint("waist@-0.4h,5", 1000, 1000, marks, head)) // no prefix: the drawing's own head; px and heads mix
+        assertEquals(null, namedPoint("waist@-0.4h,0", 1000, 1000, marks)) // heads need a construction
+        val c = figureGuide("stand", "full", 0f, 0f, 1000f, 1600f, 0.5f, 7.5f, 0f, 0f, 0f, false)
+        val hp = c.head.r * 2.42f
+        val (w, tip) = c.marks["wrist_left"]!! to c.marks["fingertips_left"]!!
+        assertEquals(0.75f * hp, hypot(tip.first - w.first, tip.second - w.second), 0.1f * hp) // a hand is about a face long
+        assertTrue(c.marks["thumb_left"]!!.first > c.marks["knuckles_left"]!!.first) // the left hand's thumb faces the body's middle
+    }
 }

@@ -290,7 +290,7 @@ private fun DrawingProject.maskSize() = minOf(2048, max(width, height))
 
 /** Points that may also be names: [[x, y], "chin", "40%,30%", ["eye_left@0,-10", 0.6], ...]. */
 private fun namedPointsSchema(d: String) = buildJsonObject {
-    put("type", "array"); put("description", "$d A point is [x, y] or [x, y, pressure] in canvas px, or a name: a landmark from drawing_construct / drawing_landmarks (\"chin\"), a share of the canvas (\"40%,30%\"), a canvas anchor (center, top_left, ...), halfway between two (\"eye_left~eye_right\", \"a~b:0.25\"), moved by px (\"chin@0,20\"), or [name, pressure].")
+    put("type", "array"); put("description", "$d A point is [x, y] or [x, y, pressure] in canvas px, or a name: a landmark from drawing_construct / drawing_landmarks (\"chin\"), a share of the canvas (\"40%,30%\"), a canvas anchor (center, top_left, ...), halfway between two (\"eye_left~eye_right\", \"a~b:0.25\"), moved by px (\"chin@0,20\") or by heads (\"waist@-0.4h,0\", sizes that stay right at any scale), or [name, pressure].")
     putJsonObject("items") { putJsonArray("anyOf") { addJsonObject { put("type", "array") }; addJsonObject { put("type", "string") } } }
 }
 private fun pointsSchema(d: String) = buildJsonObject { put("type", "array"); put("description", d); putJsonObject("items") { put("type", "array"); putJsonObject("items") { put("type", "number") } } }
@@ -390,7 +390,7 @@ private fun DrawingProject.length(v: JsonElement?, what: String): Float {
 
 /** A named point on this drawing (see [namedPoint]), or a failure that lists the names there are. */
 private fun DrawingProject.point(name: String, what: String): Pair<Float, Float> =
-    namedPoint(name.take(120), width, height, landmarks) ?: fail("$what: no point '$name'. Use \"x%,y%\", a canvas anchor (${canvasAnchors(1, 1).keys.joinToString()})" +
+    namedPoint(name.take(120), width, height, landmarks) { pre -> heads[pre]?.let { it[2] * HEAD_RADII } } ?: fail("$what: no point '$name'. Use \"x%,y%\", a canvas anchor (${canvasAnchors(1, 1).keys.joinToString()})" +
         (if (landmarks.isEmpty()) ", or make landmarks with drawing_construct." else ", or a landmark: ${landmarks.keys.take(60).joinToString()}."))
 
 /** An optional named point argument [k] on [p]. */
@@ -1277,7 +1277,7 @@ internal fun Muse.buildTools(): List<Tool> = listOf(
         muse.commit(this, "drawing_shade", p, p.withLayer(l.copy(strokes = l.strokes + s)))
         buildJsonObject { put("strokeId", s.id); put("selectionId", area.id) }
     },
-    Tool("drawing_construct", "Lay down a construction drawing to draw over, sized and placed for you (no coordinates needed): a mannequin in a pose (head with jaw plane and neck, spine, rib cage and pelvis as turnable boxes, limbs as tubes with cross-contours, joints, hands, wedge feet on one ground line) or, with framing head, a Loomis head with centre, brow and eye lines turned to the view. It goes on its own faint layer (hide or delete it after inking) and names its points as landmarks (crown, eye_left, nose, mouth, chin, ear_right, jaw_left, neck, shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, toe_right, ground, ...; left = the viewer's left). Then draw by name: points [\"jaw_left\", \"chin\", \"jaw_right\"], at \"eye_left\", \"eye_left~eye_right\", \"chin@0,30\".", false,
+    Tool("drawing_construct", "Lay down a construction drawing to draw over, sized and placed for you (no coordinates needed): a mannequin in a pose (head with jaw plane and neck, spine, rib cage and pelvis as turnable boxes, limbs as tubes with cross-contours, joints, hands as palm, knuckles, fingers and thumb, wedge feet on one ground line) or, with framing head, a Loomis head with centre, brow and eye lines turned to the view. It goes on its own faint layer (hide or delete it after inking) and names its points as landmarks (crown, eye_left, nose, mouth, chin, ear_right, jaw_left, neck, shoulder_left, elbow_right, wrist_left, hand_right, knuckles_left, fingertips_right, thumb_left, chest, waist, pelvis, hip_left, knee_right, ankle_left, toe_right, ground, ...; left = the viewer's left). Then draw by name: points [\"jaw_left\", \"chin\", \"jaw_right\"], at \"eye_left\", \"eye_left~eye_right\", \"chin@0,30\".", false,
         objectSchema(projectId,
             "framing" to sEnum("How much of the figure fills the box: full (default), knees, waist, bust, or head (a big head only).", *FRAMINGS.toTypedArray()),
             "pose" to sEnum("Body pose, default stand.", *POSES.keys.toTypedArray()),

@@ -25,6 +25,7 @@ Open these pictures (Read the PNG files next to this skill) before drawing. They
 | `images/hair-clumps.png` | hair |
 | `images/shadow-colours.png` | picking shadow and light colours |
 | `images/webtoon-panels.png` | laying out an episode |
+| `images/example-anime-woman.png`, `example-anime-woman-construction.png` | a whole figure drawn in Muse by name, with its construction; replay it from `examples/anime-woman-standing.jsonl` |
 | `images/bridgman/*.jpg` | construction: gesture, body masses, head blocks, eyes, nose/mouth, hands (public-domain plates, 1920) |
 
 Deeper notes, read when the task needs them: `references/gesture.md` (first), `references/fundamentals.md` (forms, torso, limbs, perspective, clothing, and how to judge a drawing), `references/light-and-form.md`, `references/anatomy.md`,
@@ -52,9 +53,9 @@ Deeper notes, read when the task needs them: `references/gesture.md` (first), `r
    Without a line of action, one `drawing_construct` call (pose, view, framing, heads) lays a mannequin or a turned Loomis head on its own faint
    layer, fitted to the canvas, and names its points (it builds forms, not sticks: a ball and jaw plane for the head, boxes for the rib cage and pelvis, tubes with
    cross-contours for the limbs, wedge feet on one ground line) (crown, eye_left, nose, mouth, chin, jaw_left, ear_right,
-   shoulder_left, elbow_right, wrist_left, hand_right, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
+   shoulder_left, elbow_right, wrist_left, hand_right, knuckles_left, fingertips_right, thumb_left, chest, waist, pelvis, hip_left, knee_right, ankle_left, ground).
    From now on **draw by name, not by guessing pixels**: `"points": ["ear_left", "jaw_left", "chin", "jaw_right",
-   "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway; with a prefix name both ends: `"a.hip_left~a.knee_left:0.4"`), `"chin@0,40"` (moved by px), `"40%,30%"`.
+   "ear_right"]`, `"at": "eye_left"`, `"eye_left~eye_right"` (halfway; with a prefix name both ends: `"a.hip_left~a.knee_left:0.4"`), `"chin@0,40"` (moved by px) or `"waist@-0.4h,0.1h"` (moved by heads: use these, they fit any size), `"40%,30%"`.
    **Draw every line yourself with the pen**, like a hand: `drawing_draw_stroke` with
    `"pen": {"from": "ear_left", "moves": [{"dir": "down", "len": "0.25h", "bend": -0.1}, {"to": "chin", "bend": -0.15, "pressure": 0.6}]}`.
    A move goes `to` a named point, or `dir` (right, down_left, … or degrees) / `turn` (degrees from where the pen

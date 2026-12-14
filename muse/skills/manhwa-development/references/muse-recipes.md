@@ -48,13 +48,14 @@ the guide's hand point if needed), and the body's line stops behind it and start
 ```json
 {"tool": "drawing_construct", "args": {"projectId": "P", "pose": "contrapposto", "build": "female", "prefix": "a", "shoulderTilt": -7, "hipTilt": 10,
   "chestTurn": -12, "hipTurn": 8, "lineOfAction": {"from": "50%,6%", "moves": [{"to": "53%,47%", "bend": 0.08}, {"to": "47%,95%", "bend": -0.07}]}}}
-{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5, "points": ["a.shoulder_left~a.chest:0.25@2,45", "a.chest@-86,62", "a.waist@-74,-4"]}}
-{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5.5, "points": ["a.waist@-78,-14", "a.hip_left@-30,-26", "a.hip_left@-36,40", "a.hip_left~a.knee_left:0.45@-30,0", "a.knee_left@-26,-10"]}}
-{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5.5, "points": ["a.shoulder_right~a.elbow_right:0.25@-22,12", "a.chest@90,40", "a.waist@70,10", "a.hip_right@6,-70"]}}
-{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 4.5, "points": ["a.pelvis@-3,86", "a.pelvis~a.knee_left:0.45@6,0", "a.knee_left@20,-4"]}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5, "points": ["a.shoulder_left~a.chest:0.25@0.01h,0.25h", "a.chest@-0.47h,0.34h", "a.waist@-0.41h,-0.02h"]}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5.5, "points": ["a.waist@-0.43h,-0.08h", "a.hip_left@-0.16h,-0.14h", "a.hip_left@-0.20h,0.22h", "a.hip_left~a.knee_left:0.45@-0.16h,0", "a.knee_left@-0.14h,-0.05h"]}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 5.5, "points": ["a.shoulder_right~a.elbow_right:0.25@-0.12h,0.07h", "a.chest@0.49h,0.22h", "a.waist@0.38h,0.05h", "a.hip_right@0.03h,-0.38h"]}}
+{"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "smooth": true, "autoWeight": true, "size": 4.5, "points": ["a.pelvis@-0.02h,0.47h", "a.pelvis~a.knee_left:0.45@0.03h,0", "a.knee_left@0.11h,-0.02h"]}}
 ```
 Outer calf bulges higher than the inner one; a thin cross-contour across each thigh and the belly shows the turn.
-The offsets in px suit a head of about 180 px: scale them with `proportions.headPx`.
+Offsets are in heads (`h`), so the same calls fit any size. The whole drawing, call by call, is in
+`examples/anime-woman-standing.jsonl` (replace PROJECT, LINES and CONSTRUCTION with your ids).
 The pen, one stroke at a time, no coordinates. A jaw from the left ear to the chin, then a lock of hair:
 ```json
 {"tool": "drawing_draw_stroke", "args": {"layerId": "LN", "size": 5, "autoWeight": true, "pen": {"from": "ear_left",

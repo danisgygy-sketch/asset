@@ -124,7 +124,8 @@ private fun faceOutline(h: HeadPose): List<List<Float>> {
 }
 
 /** Every name a construction gives a point. */
-val CONSTRUCTION_NAMES: Set<String> by lazy { FACE.keys + STAND.keys + setOf("head", "ground", "neck_left", "neck_right") }
+val CONSTRUCTION_NAMES: Set<String> by lazy { FACE.keys + STAND.keys + setOf("head", "ground", "neck_left", "neck_right") +
+    listOf("left", "right").flatMap { listOf("knuckles_$it", "fingertips_$it", "thumb_$it") } }
 
 /** A figure's joints for a standing pose, in head heights: x across (viewer's left is minus), y down from the chin. */
 private val STAND = linkedMapOf(
@@ -306,13 +307,28 @@ fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, 
             lines += (0..12).flatMap { i -> val t = PI.toFloat() * i / 12; listOf(mx + nx * rm * cos(t) + ux * rm * 0.3f * sin(t), my + ny * rm * cos(t) + uy * rm * 0.3f * sin(t)) }
         }
         val arm = if (female) 0.86f else 1f
+        /** A hand: palm block from the wrist, knuckles on an arc, four fingers (middle longest), the thumb on the side toward the body's middle. */
+        fun hand(side: String) {
+            val (ax, ay) = at("wrist_$side"); val (tx, ty) = at("hand_$side")
+            val d = hypot(tx - ax, ty - ay).coerceAtLeast(1f); val (ux, uy) = (tx - ax) / d to (ty - ay) / d; val (nx, ny) = -uy to ux
+            val len = 0.75f * k * hp * arm; val half = 0.2f * len // whole hand about a face long; palm about half of it
+            fun p(a: Float, b: Float) = listOf(ax + ux * a + nx * b, ay + uy * a + ny * b)
+            lines += p(0f, -half * 0.8f) + p(0.5f * len, -half) + p(0.5f * len, half) + p(0f, half * 0.8f) + p(0f, -half * 0.8f)
+            val knuckle = (0..3).map { i -> val b = -half + i * 2 * half / 3; 0.5f * len + 0.04f * len * (1 - abs(b) / half) to b }
+            lines += knuckle.flatMap { (a, b) -> p(a, b) }
+            for ((i, kn) in knuckle.withIndex()) { val f = listOf(0.42f, 0.5f, 0.47f, 0.37f)[i] * len; lines += p(kn.first, kn.second) + p(kn.first + f, kn.second * 1.05f) }
+            val toward = if ((side == "left") != (s < 0)) -1f else 1f // the thumb faces the body's middle
+            lines += p(0.08f * len, toward * half) + p(0.25f * len, toward * (half + 0.06f * len)) + p(0.42f * len, toward * (half + 0.02f * len))
+            marks["knuckles_$side"] = p(knuckle[1].first, 0f).let { it[0] to it[1] }
+            marks["fingertips_$side"] = p(len, 0f).let { it[0] to it[1] }
+            marks["thumb_$side"] = p(0.42f * len, toward * (half + 0.02f * len)).let { it[0] to it[1] }
+        }
         for (side in listOf("left", "right")) {
             line("shoulder_$side", "elbow_$side", "wrist_$side"); line("hip_$side", "knee_$side", "ankle_$side")
             tube("shoulder_$side", "elbow_$side", 0.17f * arm * u, 0.12f * arm * u); tube("elbow_$side", "wrist_$side", 0.13f * arm * u, 0.08f * arm * u)
             tube("hip_$side", "knee_$side", 0.27f * u, 0.15f * u); tube("knee_$side", "ankle_$side", 0.16f * u, 0.08f * u)
             for ((n, rj) in listOf("elbow_" to 0.12f * arm, "wrist_" to 0.08f * arm, "knee_" to 0.15f, "ankle_" to 0.08f)) at(n + side).let { (x, y) -> oval(x, y, rj * u, rj * u) }
-            val (ax, ay) = at("wrist_$side"); val (tx, ty) = at("hand_$side")
-            oval((ax + tx) / 2, (ay + ty) / 2, hypot(tx - ax, ty - ay) / 2, 0.12f * hp * kx, atan2(ty - ay, tx - ax))
+            hand(side)
             // the foot as a wedge: heel behind the ankle and the toe on the ground, up to the ankle
             val (fx, fy) = at("ankle_$side"); val (ox, oy) = at("toe_$side"); val heel = fx - (ox - fx) * 0.3f to oy
             lines += listOf(heel.first, heel.second, ox, oy, fx, fy - 0.04f * u, heel.first, heel.second)
@@ -324,7 +340,7 @@ fun figureGuide(pose: String, framing: String, bx: Float, by: Float, bw: Float, 
 }
 
 private val PERCENT = Regex("""^\s*(-?\d+(?:\.\d+)?)%\s*,\s*(-?\d+(?:\.\d+)?)%\s*$""")
-private val OFFSET = Regex("""^(.+?)@\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$""")
+private val OFFSET = Regex("""^(.+?)@\s*(-?\d+(?:\.\d+)?)(h?)\s*,\s*(-?\d+(?:\.\d+)?)(h?)$""")
 private val BETWEEN = Regex("""^(.+?)~(.+?)(?::(\d*(?:\.\d+)?))?$""")
 
 /** The canvas's own named points: its centre, edges and corners. */
@@ -333,15 +349,21 @@ fun canvasAnchors(w: Int, h: Int) = mapOf("center" to (w / 2f to h / 2f), "top" 
 
 /**
  * A point given by name: "40%,25%" (share of the canvas), a landmark or canvas anchor ("chin", "center"),
- * "a~b" (halfway; "a~b:0.25" a quarter of the way from a to b), any of these "@dx,dy" (moved by px). Null if unknown.
+ * "a~b" (halfway; "a~b:0.25" a quarter of the way from a to b), any of these "@dx,dy" (moved by px, or by heads with
+ * "@-0.4h,0.1h": [headPx] gives a head's height for a landmark prefix, "" without one). Null if unknown.
  */
-fun namedPoint(s: String, w: Int, h: Int, marks: Map<String, List<Float>>): Pair<Float, Float>? {
+fun namedPoint(s: String, w: Int, h: Int, marks: Map<String, List<Float>>, headPx: (String) -> Float? = { null }): Pair<Float, Float>? {
     val t = s.trim()
     PERCENT.matchEntire(t)?.let { m -> return m.groupValues[1].toFloat() / 100 * w to m.groupValues[2].toFloat() / 100 * h }
-    OFFSET.matchEntire(t)?.let { m -> return namedPoint(m.groupValues[1], w, h, marks)?.let { (x, y) -> x + m.groupValues[2].toFloat() to y + m.groupValues[3].toFloat() } }
+    OFFSET.matchEntire(t)?.let { m ->
+        val base = m.groupValues[1]
+        val unit = if (m.groupValues[3].isEmpty() && m.groupValues[5].isEmpty()) 1f else headPx(base.substringBefore('.', "").takeIf { '.' in base } ?: "") ?: return null
+        fun d(i: Int) = m.groupValues[i].toFloat() * (if (m.groupValues[i + 1] == "h") unit else 1f)
+        return namedPoint(base, w, h, marks, headPx)?.let { (x, y) -> x + d(2) to y + d(4) }
+    }
     BETWEEN.matchEntire(t)?.let { m ->
-        val a = namedPoint(m.groupValues[1], w, h, marks) ?: return null
-        val b = namedPoint(m.groupValues[2], w, h, marks) ?: return null
+        val a = namedPoint(m.groupValues[1], w, h, marks, headPx) ?: return null
+        val b = namedPoint(m.groupValues[2], w, h, marks, headPx) ?: return null
         val f = m.groupValues[3].toFloatOrNull() ?: 0.5f
         return a.first + (b.first - a.first) * f to a.second + (b.second - a.second) * f
     }

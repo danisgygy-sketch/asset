@@ -100,6 +100,28 @@ Do not teach everything at once: follow the levels — 1 foundation (forms, line
 gesture, LOA) → 2 head construction → 3 body proportions → 4 anatomy (skeleton, muscle groups, surface, joints,
 rotation, weight) → 5 perspective and dynamic poses → 6 anime stylisation → 7 rendering.
 
+## 12. Mistakes found in our own drawings (check for each before you say you are done)
+Each came up when a figure drawn in Muse was compared with the user's reference sheets.
+- **Flat construction**: ovals and sticks instead of boxes and tubes. The figure can only face front. Build the
+  rib cage and pelvis as boxes (`chestTurn` / `hipTurn`) and limbs as tubes with a cross-contour.
+- **Both sides of the body wobbly**: one side is squashed (bumps, overlaps), the other stretched (one long calm
+  line). Two equally bumpy sides read stiff.
+- **Every contour closed and continuous**: draw overlaps. The hip line starts inside the waist line, the thigh
+  line runs into the hip, a body line stops behind a hand and starts again under it.
+- **The guide's point taken over the anatomy**: a hand on the hip landed inside the body because the guide put it
+  there. Move it to the hip's contour; the guide is a scaffold, not the answer.
+- **Feet off the ground** or on different levels in a standing pose: both feet on one ground line.
+- **The pelvis too big**: about as wide as the shoulders on a woman, widest at the top of the thighs.
+- **Inner thighs drawn as an X**: they meet at the crotch and the gap opens toward the knees.
+- **The neck muscle drawn from the cheek**: it starts under the jaw, behind the ear, and runs to the pit of the
+  neck; a line from the cheek reads as a crack in the face.
+- **Bangs as a zigzag or a row of identical V's**: separate pointed clumps of different lengths that lean away
+  from the parting, tips at the brows, never over the eyes; the hair mass sits outside the skull.
+- **Closed-looking eyes**: a thick upper lid that flicks at the outer corner, an iris that hangs under it, and
+  only the outer part of the lower lid.
+- **A thumb sticking out like a fin**: on a relaxed hand it lies along the front of the palm.
+- **Offsets in px**: they only fit one size. Give offsets in heads (`"waist@-0.4h,0"`).
+
 Closing principle: anatomy is the foundation, gesture gives life, perspective gives space, proportion gives
 consistency, stylisation gives identity. The goal is a character that stays consistent when the head turns, the
 body moves, the hands change and the camera moves.
