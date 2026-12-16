@@ -177,8 +177,8 @@ BAND_TOP = [(0.0, 0.36)] + [(u, v + (0.035 + 0.05 * u) * min(1.0, u / 0.15)) for
 BAND_BOT = UP[:-1] + [(1.0, 0.37), (1.06, 0.415), (1.13, 0.45)]                                     # lid line + wing
 # iris ellipse fitted to the ref contour (cv2.fitEllipse): cx .459 cy .332 rx .232 ry .281, top hidden under the lid.
 # ry reduced for EYE_VSTRETCH so the on-face oval stays ~1.3 tall:wide; top (0.57) still tucked under the lid (0.555)
-IRIS = (0.459, 0.31, 0.232, 0.256)
-PUPIL = (0.465, 0.30, 0.060, 0.105)    # portrait: pupil small, upper half of the iris
+IRIS = (0.44, 0.29, 0.31, 0.30)     # portrait: iris = 62% of opening width, lid-to-lid tall
+PUPIL = (0.45, 0.31, 0.075, 0.13)    # portrait: pupil small, upper half of the iris
 TEX_SCALE, TEX_VC = 1.25, 0.32            # texture spans 1.25 eye widths; texture centre = eye v 0.32
 EYE_VC = 0.29                             # centre of the open eye (between lids) in eye v
 EYE_VSTRETCH = 1.25                       # portrait eyes are rounder than the detail panel
@@ -239,8 +239,8 @@ def eye_texture(size=512):
     rgb = over(rgb, C_PUPIL, pupil * iris)
     rgb *= (1 - 0.35 * _ss(0.07, 0.0, up - v) * iris)[..., None]          # lid shadow on iris top
     # highlights: big round top-left, small top dot, dot on pupil, two short side dashes at mid height
-    for hx, hy, hrx, hry in ((0.335, 0.43, 0.055, 0.055), (0.46, 0.50, 0.016, 0.016), (0.465, 0.40, 0.012, 0.012),
-                             (0.245, 0.22, 0.034, 0.016), (0.675, 0.22, 0.034, 0.016)):
+    for hx, hy, hrx, hry in ((0.30, 0.43, 0.065, 0.065), (0.45, 0.50, 0.018, 0.018), (0.45, 0.415, 0.013, 0.013),
+                             (0.155, 0.20, 0.04, 0.017), (0.725, 0.20, 0.04, 0.017)):
         hm = _ss(1.0 + aa * 4 / hry, 1.0 - aa * 4 / hry, np.hypot((u - hx) / hrx, (v - hy) / hry)) * iris
         rgb = over(rgb, (1, 1, 1), hm)
     alpha = inside.copy()
