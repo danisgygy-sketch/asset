@@ -29,16 +29,27 @@ You can't "model" a Genshin character and skip layers 2–4. Most of the anime f
 ## 4. Toon shader (Genshin-style)
 - **Base:** compare the light with the normal (N·L), then threshold it with a step or smoothstep into 2 tones. The light/shadow transition should be slightly soft, with an extra thin shadow band in a different colour (a second offset N·L). [src]
 - **Shadow ramp:** shadow colour comes from a ramp texture, often split by material ID (skin, cloth, metal, hair). [src: HoyoToon]
-- **Lightmap (ILM):** the G channel works as AO / shadow bias, the A channel picks the material ID, and vertex colour R also acts as AO. The remaining channels hold specular data (the full mapping isn't confirmed). [src: HoyoToon wiki, partial]
-- **Face shadow map (SDF):** [src]
-  - Paint about 9 masks of the shadow boundary for light angles 0–180° (one side only), then merge them with an SDF generator into one gradient texture.
-  - Shader steps: project the light, face forward and face right vectors onto the XZ plane, then compute `FdotL` and `RdotL`.
-    `angle = acos(RdotL)/PI*2`; if `RdotL>0`, sample the mirrored UV and use `1-angle`, otherwise use `angle-1`;
-    `lit = smoothstep(a-ε, a+ε, tex.r)`; if `FdotL<0`, the whole face is in shadow.
-  - Face forward and right must come from the **Head bone**, not from the whole character.
+- **Lightmap (Genshin, HoyoToon), verified in source code** (`Shaders/Genshin Impact/Includes/HoyoToonGenshin-program.hlsl` and `-common.hlsl`, clone of github.com/Hoyotoon/HoyoToon, GPL-3.0: take the concepts, don't copy the code into a commercial project):
+  - **R** = metal/specular area. `lightmap.x > 0.90` = metal (specular switched off there), `0.5 < x < 0.85` = specular path.
+  - **G** = shadow/AO input for the shadow function. `lightmap.y > 0.95` = eye-glow mask (when `_ToggleEyeGlow` is on).
+  - **B** = specular area. On the face it can act as AO via `_UseFaceBlueAsAO`.
+  - **A** = material ID via `materialID(lightmap.w)`: picks the region and its colour/ramp settings.
+  - Don't confuse this with ZZZ, which uses two packed textures with a different channel layout (for example R = material ID, G = metallic, B = specular mask). [source: user, not checked yet]
+- **Face shadow (Genshin), verified in source** `shadow_area_face()`:
+  - `head_forward` and `head_right` come from the head, then `rdotl = dot(head_right.xz, light.xz)` and `fdotl = dot(head_forward.xz, light.xz)`.
+  - UV: if `rdotl > 0` use the normal UV, otherwise mirror it horizontally (`uv*(-1,1)+(1,0)`).
+  - Threshold: `step = 1 - (fdotl*0.5+0.5)`, then remapped by a rotation offset (`_FaceMapRotateOffset`).
+  - `lit = smoothstep(step - soft, step + soft, FaceMap.A)` (the face map's **alpha** channel), optionally multiplied by LightMap.B as AO.
+  - In the vertex stage, outline thickness on the face is scaled by **FaceMap.B** (`_UseFaceMapNew`).
+  - So the threshold comes from **fdotl** (light from the front). The Godot version (acos of rdotl) is a different variant.
+- **Authoring the face map:** how Genshin itself makes it isn't documented. "About 9 painted masks merged by an SDF generator" is the **Anime Shading Plus** tool's workflow, **not** Genshin's. It's only one way to author a similar texture.
+- **Genshin's face isn't custom normals:** per Ben Ayers' analysis the face uses a directional face light map. Custom normals in Blender are an alternative that gives similar shading, not a reproduction of the original mechanism. [source: user, from Ben Ayers' article]
 - **Rim light, specular matcap, and fake SSS** are standard features of community Genshin shaders. [src: Ben Ayers EEVEE shader]
 - **Hair:** a "Hair Map (HM)" texture controls the strand shadow and the ring of light (angel ring). [src: Weytant]
 - **Blender 5.3** adds new EEVEE nodes: *Light Evaluation, Light Accumulation, Light Info, Shadow Raycast*, plus an Attribute node in "Light" mode. They allow per-light toon control inside a material (SouthernShotty tutorial). The exact wiring isn't documented in writing yet. [src]
+
+- **Outlines in Blender (Ben Ayers):** Solidify with negative thickness, flip normals, and an outline material with backface culling. [source: user]
+- **Glowing outline / "rim" in Genshin** isn't always a physical rim light. It can be reproduced in the compositor: blur the alpha, mask it, then Color Dodge. [source: user, Ben Ayers]
 
 ## 5. Outlines (Guilty Gear Xrd standard, used across the industry) [src]
 - **Inverted hull:** duplicate the mesh, push it out along the normals, render back faces only in a solid colour. In Blender: *Solidify* modifier (flip normals, material offset) plus a black backface-culled material.
