@@ -1,0 +1,72 @@
+# Anime 3D (Genshin / Wuthering Waves style): how the community does it
+
+Working notes for this session. Each point is marked **[src]** (read in a source listed at the bottom) or
+**[practice]** (common practice I know, not verified this session).
+
+## 1. The look comes from 4 layers, not from the mesh alone
+1. **Mesh and proportions:** clean, simple forms with little surface detail. [practice]
+2. **Hand-controlled normals** so cel shadows fall in clean shapes. [src]
+3. **Toon shader:** a ramp with 2–3 tones, texture-controlled shadows, rim light, and stylised specular. [src]
+4. **Outlines:** an inverted hull whose thickness is controlled per vertex. [src]
+
+You can't "model" a Genshin character and skip layers 2–4. Most of the anime feel lives there.
+
+## 2. Modeling and proportions [practice]
+- Body is about 6.5–7.5 heads tall. Legs are long, hands and feet small, neck thin.
+- Face: large eyes at roughly the middle of the head's height, a very simple nose (a small edge or a point), a small mouth, and a sharp side profile at the chin.
+- Topology: edge loops around the eyes and mouth so blendshapes work (blink, A/I/U/E/O, smile). The face is made of large planes because there is little sculpted detail.
+- Eyes are **flat or concave with textures** (iris, highlight, eyelash as a separate mesh or texture), not real eyeballs.
+- Hair is built as **separate strands/clumps (mesh cards or strips)**, with one UV island per strand, all pointing the same direction. [src: WuWa HM hair]
+- Hair, skirts and accessories get **many extra bones** for physics. A WuWa model is known for a very high bone count. [src]
+
+## 3. Normals (the key to a clean face)
+- Problem: the real normals of a face produce blotchy shadows around the nose, eyes and lips.
+- Community fix: **transfer normals from a proxy sphere/ellipsoid** with the *Data Transfer* modifier (Custom Normals), or "sphereize" the normals with the Abnormal add-on. Position the sphere so the nose normals point straight forward. [src]
+- Keep the head and body **as separate meshes** (or separate normal regions) when doing this. [src]
+- Catch: Blender can't apply Data Transfer on a mesh that has shape keys. Do the normal transfer **before** adding shape keys, or keep the modifier live. [src: vendor claim]
+- Genshin itself doesn't rely on custom normals for the face. It uses a **face shadow map (SDF)**, see §4. Custom normals are the close approximation. [src]
+
+## 4. Toon shader (Genshin-style)
+- **Base:** compare the light with the normal (N·L), then threshold it with a step or smoothstep into 2 tones. The light/shadow transition should be slightly soft, with an extra thin shadow band in a different colour (a second offset N·L). [src]
+- **Shadow ramp:** shadow colour comes from a ramp texture, often split by material ID (skin, cloth, metal, hair). [src: HoyoToon]
+- **Lightmap (ILM):** the G channel works as AO / shadow bias, the A channel picks the material ID, and vertex colour R also acts as AO. The remaining channels hold specular data (the full mapping isn't confirmed). [src: HoyoToon wiki, partial]
+- **Face shadow map (SDF):** [src]
+  - Paint about 9 masks of the shadow boundary for light angles 0–180° (one side only), then merge them with an SDF generator into one gradient texture.
+  - Shader steps: project the light, face forward and face right vectors onto the XZ plane, then compute `FdotL` and `RdotL`.
+    `angle = acos(RdotL)/PI*2`; if `RdotL>0`, sample the mirrored UV and use `1-angle`, otherwise use `angle-1`;
+    `lit = smoothstep(a-ε, a+ε, tex.r)`; if `FdotL<0`, the whole face is in shadow.
+  - Face forward and right must come from the **Head bone**, not from the whole character.
+- **Rim light, specular matcap, and fake SSS** are standard features of community Genshin shaders. [src: Ben Ayers EEVEE shader]
+- **Hair:** a "Hair Map (HM)" texture controls the strand shadow and the ring of light (angel ring). [src: Weytant]
+- **Blender 5.3** adds new EEVEE nodes: *Light Evaluation, Light Accumulation, Light Info, Shadow Raycast*, plus an Attribute node in "Light" mode. They allow per-light toon control inside a material (SouthernShotty tutorial). The exact wiring isn't documented in writing yet. [src]
+
+## 5. Outlines (Guilty Gear Xrd standard, used across the industry) [src]
+- **Inverted hull:** duplicate the mesh, push it out along the normals, render back faces only in a solid colour. In Blender: *Solidify* modifier (flip normals, material offset) plus a black backface-culled material.
+- **Vertex colour A = thickness:** 0 = no line, 0.5 = standard, 1.0 = 2× standard. Set 0 on eyelids and lashes, thin on hair, thick on large volumes.
+- **Vertex colour B = Z-offset:** pushes the hull back from the camera so only the outer silhouette stays (removes inner lines on hair).
+- Lines float in concave areas (wrinkles, nose bridge), so lower the alpha to about 0.1 there.
+- Thickness should scale with **camera distance × tan(FOV/2)** so it looks constant on screen.
+- A **second normal set** for the hull (separate from the edited shading normals), because edited normals or hard edges break the hull. Arc System Works stores it in tangents.
+- Blender geometry-nodes alternative: offset in screen space, driven by focal length and resolution.
+
+## 6. Plan for applying this in Blender 5.3 (headless, this session)
+1. Base mesh: body, head and hair strands from parameterised primitives, at anime proportions.
+2. Face normals: an ellipsoid proxy plus Data Transfer (custom normals) before shape keys.
+3. Toon material: Shader to RGB, then a Color Ramp with 2–3 stops, plus rim and the second shadow band. Export-friendly version: base colour texture plus a ramp/lightmap for the engine.
+4. Outline: Solidify (offset outward, flip normals, outline material, thickness from a vertex group).
+5. Face SDF: generate the masks in Blender (render the face shadow boundary for each light angle), then merge with a simple distance transform in Python.
+6. Rig: humanoid plus hair and skirt bones, blendshapes for blink and vowels.
+7. Validate: renders from several angles and light directions, check for blotchy shadows and floating lines.
+
+## Sources
+- Guilty Gear Toon Line Control Techniques (ASW): https://docswell.com/s/ASW_Academy/5LVY67-GG-Toonline-Eng
+- Geometry-node screen-space outlines: https://19829984.github.io/tech_art/2023/03/02/GeonodeOutline.html
+- Face shadow map workflow (Anime Shading Plus): https://erichu33.github.io/ASPDocs/en/articles/face-shadow-map-creation-and-baking-workflow.html
+- Anime face shader (Godot): https://godotshaders.com/?p=12040
+- Normal sphering (BNPR): https://bnpr.gitbook.io/bnpr/shaders/toon-shading-nbpr-abnormal-normal-sphering
+- HoyoToon wiki: https://github.com/Melioli/HoyoToon/wiki/Using-the-Genshin-Shader
+- Genshin shader for EEVEE (Ben Ayers): https://80.lv/articles/genshin-impact-character-shader-for-eevee
+- Blender 5.3 lighting nodes toon shader: https://80.lv/articles/how-to-build-an-anime-toon-shader-with-blender-5-3-s-lighting-nodes
+- WuWa-style hair (HM map): https://80.lv/articles/how-to-create-dynamic-wuthering-waves-style-hair-in-blender
+- WuWa bone count: https://80.lv/articles/chisa-s-wuthering-waves-3d-model-has-mind-blowing-number-of-bones
+- Custom normals threads/tools: https://forums.unrealengine.com/t/normal-editing-and-3d-modeling-discussion/150158 , https://superhivemarket.com/products/shadefix
