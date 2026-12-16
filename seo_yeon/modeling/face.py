@@ -13,12 +13,12 @@ from mathutils import Vector
 
 from .. import common as C
 
-CHIN = 1.40          # chin z (character height 1.62 to crown)
-HEAD_H = 0.22
+CHIN = 1.415         # chin z: crown stays at 1.62 m with HEAD_H 0.205
+HEAD_H = 0.205       # user: cranium was rising too high vs the ref; dome lowered + widened
 # Landmarks measured on the reference front portrait (sheet crop 28,300; 1 px = 0.00257 m from eye-to-chin 37 px):
 EYE_H = 0.095        # eye-opening centre above chin (ref y87 vs chin y124)
-EYE_X = 0.0525       # eye centre from midline; inner-corner gap = 1.3 eye widths (ref 24 px / 18.5 px)
-EYE_W = 0.051        # eye opening width, inner to outer corner (lash wing extends beyond)
+EYE_X = 0.0545       # eye centre from midline; inner-corner gap = 1.3 eye widths (ref 24 px / 18.5 px)
+EYE_W = 0.054        # eye opening width, inner to outer corner (lash wing extends beyond)
 EYE_YAW = 0.30       # eye plane turned outward (rad)
 EYE_RECESS = 0.0012
 NOSE_H = 0.059       # ref nose dot y101
@@ -26,16 +26,27 @@ MOUTH_H = 0.036      # ref mouth y110
 COLL = "CHARACTER_FACE"
 
 # profiles over h (metres above chin): half-width, front depth (-Y), back depth (+Y)
+# user note: upper jaw and upper face a little wider than the trace.
 # W below h=0.07 is the traced jaw: narrow rounded tip, V up to h~0.026, then near-straight slightly slanted sides.
-W = [(0.0, 0.003), (0.004, 0.011), (0.010, 0.022), (0.017, 0.036), (0.026, 0.049), (0.036, 0.055), (0.046, 0.059),
-     (0.06, 0.064), (0.075, 0.070), (0.09, 0.076), (0.11, 0.079), (0.13, 0.080), (0.16, 0.079), (0.185, 0.071),
-     (0.20, 0.059), (0.212, 0.040), (0.2185, 0.018), (0.22, 0.0)]
+W = [(0.0, 0.003), (0.004, 0.011), (0.010, 0.023), (0.017, 0.038), (0.026, 0.052), (0.036, 0.060), (0.046, 0.065),
+     (0.06, 0.071), (0.075, 0.077), (0.09, 0.082), (0.11, 0.085), (0.13, 0.087), (0.16, 0.086), (0.185, 0.077),
+     (0.20, 0.062), (0.212, 0.043), (0.2185, 0.020), (0.22, 0.0)]
 F = [(0.0, 0.050), (0.015, 0.062), (0.035, 0.071), (0.06, 0.076), (0.09, 0.079), (0.12, 0.080), (0.15, 0.078),
      (0.175, 0.071), (0.195, 0.058), (0.21, 0.040), (0.2185, 0.018), (0.22, 0.0)]
 B = [(0.0, -0.036), (0.015, 0.000), (0.03, 0.040), (0.05, 0.068), (0.08, 0.087), (0.11, 0.095), (0.14, 0.097),
      (0.17, 0.091), (0.195, 0.073), (0.21, 0.048), (0.2185, 0.022), (0.22, 0.0)]
 HS = [0.0, 0.003, 0.007, 0.012, 0.018, 0.026, 0.036, 0.046, 0.060, 0.072, 0.084, 0.094, 0.104, 0.114, 0.126, 0.14,
       0.155, 0.17, 0.183, 0.195, 0.204, 0.211, 0.2165, 0.22]
+
+
+def _squash(table, h0=0.11):
+    """Tables are authored for a 0.22 head; compress everything above h0 (forehead/dome) to HEAD_H."""
+    k = (HEAD_H - h0) / (0.22 - h0)
+    return [((h0 + (h - h0) * k) if h > h0 else h, *rest) for h, *rest in table]
+
+
+W, F, B = _squash(W), _squash(F), _squash(B)
+HS = [h for (h,) in _squash([(h,) for h in HS])]
 SEG = 32
 
 
@@ -109,8 +120,8 @@ def face_normals(head):
     """Transfer custom normals from a smooth ellipsoid proxy (community method; Genshin itself uses a face SDF map)."""
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=1.0)
-    bmesh.ops.scale(bm, vec=Vector((0.080, 0.082, 0.118)), verts=bm.verts)
-    bmesh.ops.translate(bm, vec=Vector((0, 0.010, CHIN + 0.105)), verts=bm.verts)
+    bmesh.ops.scale(bm, vec=Vector((0.088, 0.082, 0.110)), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=Vector((0, 0.010, CHIN + 0.098)), verts=bm.verts)
     me = bpy.data.meshes.new("PROXY_FaceNormals")
     bm.to_mesh(me); bm.free()
     proxy = bpy.data.objects.new("PROXY_FaceNormals", me)
@@ -155,28 +166,34 @@ def _ss(e0, e1, x):
 
 # Eye curves traced from the reference eye-detail panel (sheet crop 1345,60-1515,200), in eye units:
 # u = 0 inner corner .. 1 outer corner, v = same scale as u (square), measured upward from the eye box bottom.
-UP = [(0.0, 0.40), (0.04, 0.42), (0.15, 0.483), (0.22, 0.512), (0.33, 0.525), (0.48, 0.53), (0.62, 0.527),
-      (0.70, 0.52), (0.78, 0.49), (0.815, 0.478), (0.89, 0.44), (0.96, 0.385), (1.0, 0.35)]          # upper lid edge
-LO = [(0.0, 0.40), (0.04, 0.34), (0.12, 0.20), (0.22, 0.085), (0.35, 0.055), (0.55, 0.055), (0.70, 0.07),
-      (0.78, 0.12), (0.85, 0.22), (0.91, 0.30), (0.96, 0.36), (1.0, 0.35)]                            # lower lid edge
-BAND_TOP = [(-0.02, 0.40), (0.06, 0.52), (0.15, 0.596), (0.22, 0.61), (0.33, 0.58), (0.48, 0.572), (0.60, 0.575),
-            (0.70, 0.62), (0.80, 0.60), (0.89, 0.56), (0.96, 0.51), (1.04, 0.47), (1.09, 0.455)]      # lash band top
-BAND_BOT = UP[:-1] + [(1.0, 0.39), (1.04, 0.43), (1.09, 0.452)]                                     # lid line + wing
-IRIS = (0.458, 0.33, 0.227, 0.275)        # cx, cy, rx, ry (bottom touches the lower lid at v~0.055)
-PUPIL = (0.465, 0.28, 0.07, 0.125)
+UP = [(0.0, 0.36), (0.03, 0.44), (0.10, 0.50), (0.22, 0.54), (0.40, 0.555), (0.60, 0.55), (0.75, 0.52),
+      (0.86, 0.47), (0.94, 0.41), (1.0, 0.36)]                                                       # upper lid edge
+LO = [(0.0, 0.33), (0.03, 0.26), (0.10, 0.16), (0.20, 0.08), (0.35, 0.05), (0.60, 0.05), (0.75, 0.08),
+      (0.85, 0.15), (0.93, 0.25), (1.0, 0.33)]                                                       # lower lid edge
+# lash band = lid line + thickness growing toward the outer corner (portrait: solid dark arc, heaviest outside)
+BAND_TOP = [(0.0, 0.36)] + [(u, v + (0.035 + 0.05 * u) * min(1.0, u / 0.15)) for u, v in UP[1:-1]] + \
+    [(1.0, 0.45), (1.06, 0.46), (1.13, 0.45)]          # tapers to nothing at the inner end and the wing tip
+BAND_BOT = UP[:-1] + [(1.0, 0.37), (1.06, 0.415), (1.13, 0.45)]                                     # lid line + wing
+IRIS = (0.46, 0.29, 0.25, 0.235)        # cx, cy, rx, ry (bottom touches the lower lid at v~0.055)
+PUPIL = (0.465, 0.30, 0.058, 0.088)    # portrait: pupil small, upper half of the iris
 TEX_SCALE, TEX_VC = 1.25, 0.32            # texture spans 1.25 eye widths; texture centre = eye v 0.32
 EYE_VC = 0.29                             # centre of the open eye (between lids) in eye v
-EYE_VSTRETCH = 1.15                       # portrait eyes are rounder than the detail panel
+EYE_VSTRETCH = 1.34                       # portrait eyes are rounder than the detail panel
 # colours sampled from the reference panel
 C_LASH, C_LASH_IN, C_SHEEN = (0.11, 0.05, 0.07), (0.36, 0.19, 0.25), (0.62, 0.40, 0.55)
-C_IRIS_TOP, C_IRIS_MID, C_IRIS_LOW = (0.40, 0.20, 0.18), (0.86, 0.56, 0.32), (0.99, 0.84, 0.60)
+C_IRIS_TOP, C_IRIS_MID, C_IRIS_LOW = (0.33, 0.16, 0.12), (0.90, 0.62, 0.30), (1.0, 0.86, 0.55)   # portrait: golden amber
 C_PUPIL, C_RIM = (0.25, 0.11, 0.11), (0.33, 0.15, 0.12)
-C_SCLERA, C_SCLERA_SH = (0.99, 0.98, 0.98), (0.84, 0.76, 0.88)
+C_SCLERA, C_SCLERA_SH = (0.99, 0.98, 0.98), (0.88, 0.83, 0.92)
 C_LOWLASH, C_CREASE = (0.42, 0.22, 0.25), (0.86, 0.56, 0.58)
 
 
 def _c(table, u):
-    return np.interp(u, *zip(*table))
+    """Smooth curve through the traced points (linear interp would leave facets/corners on the lids)."""
+    xs = np.linspace(table[0][0], table[-1][0], 400)
+    ys = np.interp(xs, *zip(*table))
+    k = np.hanning(41); k /= k.sum()
+    ys = np.convolve(np.pad(ys, 20, mode="edge"), k, mode="valid")
+    return np.interp(u, xs, ys)
 
 
 def _seg(u, v, p0, p1, w0, aa):
@@ -205,47 +222,45 @@ def eye_texture(size=512):
     cx, cy, rx, ry = IRIS
     dx, dy = (u - cx) / rx, (v - cy) / ry
     r = np.hypot(dx, dy)
-    iris = _ss(1.0 + aa * 6 / rx, 1.0 - aa * 6 / rx, r)
+    iris = _ss(1.0 + aa * 2 / rx, 1.0 - aa * 2 / rx, r)
     t = np.clip((v - (cy - ry)) / (2 * ry), 0, 1)                     # 0 bottom .. 1 top
-    ic = np.where((t < 0.45)[..., None],
-                  np.array(C_IRIS_LOW) + (np.array(C_IRIS_MID) - C_IRIS_LOW) * _ss(0.05, 0.45, t)[..., None],
-                  np.array(C_IRIS_MID) + (np.array(C_IRIS_TOP) - C_IRIS_MID) * _ss(0.45, 0.68, t)[..., None])
-    ang = np.arctan2(dy, dx)
-    ic = ic * (0.96 + 0.04 * np.sin(ang * 26))[..., None]
+    ic = np.where((t < 0.40)[..., None],
+                  np.array(C_IRIS_LOW) + (np.array(C_IRIS_MID) - C_IRIS_LOW) * _ss(0.05, 0.40, t)[..., None],
+                  np.array(C_IRIS_MID) + (np.array(C_IRIS_TOP) - C_IRIS_MID) * _ss(0.40, 0.58, t)[..., None])
     cres = _ss(0.06, 0.0, np.abs(r - 0.62)) * _ss(0.05, -0.15, dy)            # lighter band in the lower half
     ic = ic + (np.array([1.0, 0.92, 0.70]) - ic) * (cres * 0.35)[..., None]
     ic = over(ic, C_RIM, _ss(0.86, 0.98, r))
     rgb = over(rgb, ic, iris)
     pcx, pcy, prx, pry = PUPIL
-    pupil = _ss(1.0 + aa * 6 / prx, 1.0 - aa * 6 / prx, np.hypot((u - pcx) / prx, (v - pcy) / pry))
+    pupil = _ss(1.0 + aa * 2 / prx, 1.0 - aa * 2 / prx, np.hypot((u - pcx) / prx, (v - pcy) / pry))
     rgb = over(rgb, C_PUPIL, pupil * iris)
     rgb *= (1 - 0.35 * _ss(0.07, 0.0, up - v) * iris)[..., None]          # lid shadow on iris top
     # highlights: big round top-left, small top dot, dot on pupil, two short side dashes at mid height
-    for hx, hy, hrx, hry in ((0.337, 0.435, 0.052, 0.052), (0.448, 0.505, 0.016, 0.016), (0.452, 0.41, 0.011, 0.011),
-                             (0.252, 0.24, 0.028, 0.011), (0.664, 0.242, 0.028, 0.011)):
+    for hx, hy, hrx, hry in ((0.335, 0.43, 0.055, 0.055), (0.46, 0.50, 0.016, 0.016), (0.465, 0.40, 0.012, 0.012),
+                             (0.235, 0.22, 0.036, 0.016), (0.685, 0.22, 0.036, 0.016)):
         hm = _ss(1.0 + aa * 4 / hry, 1.0 - aa * 4 / hry, np.hypot((u - hx) / hrx, (v - hy) / hry)) * iris
         rgb = over(rgb, (1, 1, 1), hm)
     alpha = inside.copy()
     # upper lash band (with outer wing) + pinkish sheen + individual spikes
     bt, bb = _c(BAND_TOP, u), _c(BAND_BOT, u)
-    band = _ss(-aa, aa, v - (bb - 0.012)) * _ss(-aa, aa, bt + 0.022 - v) * _ss(-0.03, 0.0, u + 0.02) * _ss(1.10, 1.08, u)
+    band = _ss(-aa, aa, v - (bb - 0.012)) * _ss(-aa, aa, bt + 0.022 - v) * _ss(-0.01, 0.0, u) * _ss(1.13, 1.12, u)
     spikes = np.zeros_like(u)
     for p0, p1, w0 in (((0.42, 0.56), (0.45, 0.71), 0.022), ((0.47, 0.56), (0.53, 0.66), 0.016),
                        ((0.10, 0.57), (0.10, 0.62), 0.014), ((0.86, 0.57), (0.93, 0.66), 0.018),
                        ((0.80, 0.59), (0.86, 0.65), 0.014), ((0.96, 0.49), (1.08, 0.52), 0.016),
                        ((0.02, 0.44), (-0.02, 0.34), 0.016), ((0.06, 0.47), (0.00, 0.36), 0.014),
-                       ((0.95, 0.40), (0.88, 0.26), 0.016)):                       # last: outer corner flick down
+                       ((0.95, 0.40), (0.88, 0.26), 0.016),
+                       ((0.90, 0.53), (1.08, 0.62), 0.016), ((0.97, 0.47), (1.13, 0.50), 0.014)):                       # last: outer corner flick down
         spikes = np.maximum(spikes, _seg(u, v, p0, p1, w0, aa))
-    outer = inside * _ss(0.86, 0.94, u)                       # ref: outer tip of the opening is dark lash
-    lash = np.maximum(np.maximum(band, spikes), outer)
+    lash = np.maximum(band, spikes)
     lc = np.array(C_LASH) + (np.array(C_LASH_IN) - C_LASH) * _ss(0.25, 0.0, u)[..., None]
     rgb = over(rgb, lc, lash)
     sheen = band * _ss(0.012, 0.0, np.abs(v - (bt - 0.018))) * _ss(0.12, 0.25, u) * _ss(0.75, 0.6, u)
-    rgb = over(rgb, C_SHEEN, sheen * 0.7)
+    rgb = over(rgb, C_SHEEN, sheen * 0.25)
     alpha = np.maximum(alpha, lash)
     # lower lash line: thin, thicker at the outer third, with small downward spikes
-    lw = 0.006 + 0.012 * _ss(0.55, 0.9, u)
-    llash = _ss(-aa, aa, v - (lo - lw)) * _ss(-aa, aa, lo + 0.002 - v) * _ss(0.18, 0.3, u) * _ss(1.0, 0.95, u)
+    lw = 0.006 + 0.016 * _ss(0.55, 0.95, u)
+    llash = _ss(-aa, aa, v - (lo - lw)) * _ss(-aa, aa, lo + 0.002 - v) * _ss(0.18, 0.3, u) * _ss(1.02, 0.98, u)
     for x in (0.28, 0.36, 0.45, 0.54, 0.63):
         llash = np.maximum(llash, _seg(u, v, (x, _c(LO, x) - 0.004), (x - 0.01, _c(LO, x) - 0.03), 0.008, aa))
     rgb = over(rgb, C_LOWLASH, llash)
@@ -323,11 +338,11 @@ def brow(head, sx):
     n = 10
     for k in range(n + 1):
         t = k / n
-        x = sx * (0.028 + 0.042 * t)
-        z = CHIN + 0.128 + 0.006 * math.sin(math.pi * (0.2 + 0.8 * t)) - 0.005 * t
+        x = sx * (0.024 + 0.052 * t)
+        z = CHIN + 0.131 + 0.009 * math.sin(math.pi * t) - 0.006 * t     # curved arch
         hit = tree.ray_cast(Vector((x, -0.3, z)), Vector((0, 1, 0)))
         p = hit[0] + Vector((0, -0.0007, 0))
-        th = 0.0005 + 0.0006 * math.sin(math.pi * min(t * 1.2, 1.0))   # thin, as in the ref
+        th = 0.0009 * math.sin(math.pi * t) ** 0.7                       # thin, both ends taper to a sharp point
         verts += [p + Vector((0, 0, th)), p - Vector((0, 0, th))]
     for k in range(n):
         a = 2 * k
