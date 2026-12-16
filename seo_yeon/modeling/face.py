@@ -168,22 +168,37 @@ def _ss(e0, e1, x):
 # Eye curves traced from the reference eye-detail panel (sheet crop 1345,60-1515,200), in eye units:
 # u = 0 inner corner .. 1 outer corner, v = same scale as u (square), measured upward from the eye box bottom.
 UP = [(0.0, 0.36), (0.03, 0.44), (0.10, 0.50), (0.22, 0.54), (0.40, 0.555), (0.60, 0.55), (0.75, 0.52),
-      (0.86, 0.47), (0.94, 0.41), (1.0, 0.36)]                                                       # upper lid edge
+      (0.86, 0.515), (0.905, 0.50), (1.0, 0.50)]   # upper lid edge; ref: stays high, sclera corner at (0.905, 0.50)
 LO = [(0.0, 0.33), (0.03, 0.26), (0.10, 0.16), (0.20, 0.08), (0.35, 0.05), (0.60, 0.05), (0.75, 0.08),
-      (0.85, 0.15), (0.93, 0.25), (1.0, 0.33)]                                                       # lower lid edge
-# lash band = lid line + thickness growing toward the outer corner (portrait: solid dark arc, heaviest outside)
-BAND_TOP = [(0.0, 0.36)] + [(u, v + (0.035 + 0.05 * u) * min(1.0, u / 0.15)) for u, v in UP[1:-1]] + \
-    [(1.0, 0.45), (1.06, 0.46), (1.13, 0.45)]          # tapers to nothing at the inner end and the wing tip
-BAND_BOT = UP[:-1] + [(1.0, 0.37), (1.06, 0.415), (1.13, 0.45)]                                     # lid line + wing
-# iris ellipse fitted to the ref contour (cv2.fitEllipse): cx .459 cy .332 rx .232 ry .281, top hidden under the lid.
-# ry reduced for EYE_VSTRETCH so the on-face oval stays ~1.3 tall:wide; top (0.57) still tucked under the lid (0.555)
-IRIS = (0.44, 0.29, 0.31, 0.30)     # portrait: iris = 62% of opening width, lid-to-lid tall
-PUPIL = (0.45, 0.31, 0.075, 0.13)    # portrait: pupil small, upper half of the iris
+      (0.78, 0.13), (0.85, 0.25), (0.90, 0.36), (1.0, 0.45)]                                     # lower lid edge
+# lash band = lid line + _band_w thickness (portrait: solid dark arc, heaviest in the outer half, tapering into the wing)
+
+
+def _band_w(u):
+    """Lash-band thickness: grows from the inner corner, peaks mid/outer, then thins steadily into the wing
+    (a constant-growth band ended at full width at the corner and read as a black triangle)."""
+    grow = (0.035 + 0.05 * min(u, 0.75)) * min(1.0, u / 0.15)
+    return grow * (1.0 - 0.25 * min(1.0, max(0.0, u - 0.75) / 0.21))
+
+
+BAND_TOP = [(0.0, 0.36)] + [(u, v + _band_w(u)) for u, v in UP[1:-1]] + \
+    [(1.0, 0.508), (1.05, 0.487), (1.083, 0.469)]   # wider wing base (user)          # wing top: thins onto the wing bottom at the tip
+BAND_BOT = UP[:-1] + [(0.95, 0.465), (1.0, 0.455), (1.05, 0.462), (1.083, 0.468)]   # ref: wing sweeps OUT to (1.083, .468)
+# Outer-corner wedge under the wing, traced from the ref close-up: reddish-brown, wide under the wing, tapering
+# down to a point at (0.78, 0.13) where it joins the lower lash line (measured on the aligned ref panel). (v, u):
+WEDGE_IN = [(0.13, 0.78), (0.277, 0.84), (0.463, 0.89), (0.52, 0.90), (1.0, 0.90)]
+WEDGE_OUT = [(0.13, 0.79), (0.277, 0.88), (0.463, 0.946), (0.50, 0.97)]
+C_WEDGE, C_WEDGE_LO = (0.37, 0.16, 0.20), (0.27, 0.16, 0.18)
+# iris/pupil from the ref panel (cv2 fit): iris centre (.459,.332), tall:wide 1.21; pupil centred (.456,.329), 1.42.
+# ry is in texture v, which is stretched by EYE_VSTRETCH on the face, so ry = rx * ratio / EYE_VSTRETCH.
+# rx 0.29 makes the on-face iris span lid to lid (bottom on the lower lid, top under the lash band).
+IRIS = (0.459, 0.332, 0.29, 0.281)
+PUPIL = (0.456, 0.332, 0.095, 0.108)
 TEX_SCALE, TEX_VC = 1.25, 0.32            # texture spans 1.25 eye widths; texture centre = eye v 0.32
 EYE_VC = 0.29                             # centre of the open eye (between lids) in eye v
 EYE_VSTRETCH = 1.25                       # portrait eyes are rounder than the detail panel
 # colours sampled from the reference panel
-C_LASH, C_LASH_IN, C_SHEEN = (0.11, 0.05, 0.07), (0.36, 0.19, 0.25), (0.62, 0.40, 0.55)
+C_LASH, C_LASH_IN, C_SHEEN = (0.15, 0.06, 0.11), (0.36, 0.19, 0.25), (0.62, 0.40, 0.55)
 C_IRIS_TOP, C_IRIS_MID, C_IRIS_LOW = (0.33, 0.16, 0.12), (0.90, 0.62, 0.30), (1.0, 0.86, 0.55)   # portrait: golden amber
 C_PUPIL, C_RIM = (0.25, 0.11, 0.11), (0.33, 0.15, 0.12)
 C_SCLERA, C_SCLERA_SH = (0.99, 0.98, 0.98), (0.88, 0.83, 0.92)
@@ -216,12 +231,13 @@ def eye_texture(size=512, flip_hl=False):
     v = TEX_VC + (tv - 0.5) * TEX_SCALE
     aa = 1.5 * TEX_SCALE / size
     up, lo = _c(UP, u), _c(LO, u)
-    inside = _ss(-aa, aa, up - v) * _ss(-aa, aa, v - lo) * _ss(-aa, aa, u) * _ss(-aa, aa, 1 - u)
+    edge_u = np.interp(v, *zip(*WEDGE_IN))                          # outer boundary of the opening at height v
+    inside = _ss(-aa, aa, up - v) * _ss(-aa, aa, v - lo) * _ss(-aa, aa, u) * _ss(-aa, aa, edge_u - u)
     def over(rgb, col, a):
         return rgb * (1 - a[..., None]) + np.asarray(col) * a[..., None]
     # sclera: white, lavender shade under the upper lid and toward the inner corner
     rgb = np.ones((size, size, 3), np.float32) * np.array(C_SCLERA)
-    rgb = over(rgb, C_SCLERA_SH, np.clip(_ss(0.20, 0.0, up - v) * 0.9 + _ss(0.25, 0.0, u) * 0.4, 0, 1))
+    rgb = over(rgb, C_SCLERA_SH, np.clip(_ss(0.225, 0.215, up - v) + _ss(0.25, 0.0, u) * 0.3, 0, 1))   # ref: hard-edged lavender block
     # iris: dark brown top -> amber -> pale gold bottom, light crescent, dark rim, faint radial streaks
     cx, cy, rx, ry = IRIS
     dx, dy = (u - cx) / rx, (v - cy) / ry
@@ -233,48 +249,54 @@ def eye_texture(size=512, flip_hl=False):
                   np.array(C_IRIS_MID) + (np.array(C_IRIS_TOP) - C_IRIS_MID) * _ss(0.40, 0.58, t)[..., None])
     cres = _ss(0.06, 0.0, np.abs(r - 0.62)) * _ss(0.05, -0.15, dy)            # lighter band in the lower half
     ic = ic + (np.array([1.0, 0.92, 0.70]) - ic) * (cres * 0.35)[..., None]
-    ic = over(ic, C_RIM, _ss(0.86, 0.98, r))
+    ic = over(ic, C_RIM, _ss(0.83, 0.95, r))   # ref: clear dark iris rim
     rgb = over(rgb, ic, iris)
     pcx, pcy, prx, pry = PUPIL
     pupil = _ss(1.0 + aa * 2 / prx, 1.0 - aa * 2 / prx, np.hypot((u - pcx) / prx, (v - pcy) / pry))
     rgb = over(rgb, C_PUPIL, pupil * iris)
     rgb *= (1 - 0.35 * _ss(0.07, 0.0, up - v) * iris)[..., None]          # lid shadow on iris top
     # highlights: big round top-left, small top dot, dot on pupil, two short side dashes at mid height
-    for hx, hy, hrx, hry in ((0.30, 0.43, 0.065, 0.065), (0.45, 0.50, 0.018, 0.018), (0.45, 0.415, 0.013, 0.013),
-                             (0.155, 0.20, 0.04, 0.017), (0.725, 0.20, 0.04, 0.017)):
+    for hx, hy, hrx, hry in ((0.335, 0.435, 0.058, 0.058), (0.459, 0.505, 0.016, 0.016), (0.456, 0.42, 0.012, 0.012),
+                             (0.185, 0.24, 0.036, 0.016), (0.733, 0.24, 0.036, 0.016)):
         hx = 2 * cx - hx if flip_hl else hx
         hm = _ss(1.0 + aa * 4 / hry, 1.0 - aa * 4 / hry, np.hypot((u - hx) / hrx, (v - hy) / hry)) * iris
         rgb = over(rgb, (1, 1, 1), hm)
     alpha = inside.copy()
     # upper lash band (with outer wing) + pinkish sheen + individual spikes
     bt, bb = _c(BAND_TOP, u), _c(BAND_BOT, u)
-    band = _ss(-aa, aa, v - (bb - 0.012)) * _ss(-aa, aa, bt + 0.022 - v) * _ss(-0.01, 0.0, u) * _ss(1.13, 1.12, u)
+    tip = np.clip((1.10 - u) / 0.14, 0, 1)                    # extra band weight fades out toward the wing tip
+    band = _ss(-aa, aa, v - (bb - 0.012 * tip)) * _ss(-aa, aa, bt + 0.022 * tip - v) * _ss(-0.01, 0.0, u) * _ss(1.11, 1.10, u)   # tip stays inside the texture (u <= 1.125)
     spikes = np.zeros_like(u)
     for p0, p1, w0 in (((0.42, 0.56), (0.45, 0.71), 0.022), ((0.47, 0.56), (0.53, 0.66), 0.016),
-                       ((0.10, 0.57), (0.10, 0.62), 0.014), ((0.86, 0.57), (0.93, 0.66), 0.018),
-                       ((0.80, 0.59), (0.86, 0.65), 0.014), ((0.96, 0.49), (1.08, 0.52), 0.016),
-                       ((0.02, 0.44), (-0.02, 0.34), 0.016), ((0.06, 0.47), (0.00, 0.36), 0.014),
-                       ((0.95, 0.40), (0.88, 0.26), 0.016),
-                       ((0.90, 0.53), (1.08, 0.62), 0.016), ((0.97, 0.47), (1.13, 0.50), 0.014)):                       # last: outer corner flick down
+                       ((0.86, 0.57), (0.93, 0.66), 0.018),
+                       ((0.80, 0.59), (0.86, 0.65), 0.014), ((0.96, 0.45), (1.06, 0.49), 0.008),
+                       ((0.04, 0.44), (-0.08, 0.30), 0.016), ((0.08, 0.49), (-0.05, 0.41), 0.014),
+                       ((0.12, 0.52), (-0.02, 0.48), 0.012),
+                       ((0.95, 0.47), (1.09, 0.50), 0.007),
+                       ((0.84, 0.59), (0.93, 0.70), 0.014), ((0.88, 0.555), (1.0, 0.55), 0.010), ((0.99, 0.43), (1.09, 0.46), 0.006)):                       # last: outer corner flick down
         spikes = np.maximum(spikes, _seg(u, v, p0, p1, w0, aa))
+    wedge = _ss(-aa, aa, u - np.interp(v, *zip(*WEDGE_IN))) * _ss(-aa, aa, np.interp(v, *zip(*WEDGE_OUT)) - u) \
+        * _ss(-aa, aa, v - 0.13) * _ss(-aa, aa, bb + 0.01 - v)
+    rgb = over(rgb, np.array(C_WEDGE_LO) + (np.array(C_WEDGE) - C_WEDGE_LO) * _ss(0.15, 0.40, v)[..., None], wedge)
+    alpha = np.maximum(alpha, wedge)
     lash = np.maximum(band, spikes)
     lc = np.array(C_LASH) + (np.array(C_LASH_IN) - C_LASH) * _ss(0.25, 0.0, u)[..., None]
     rgb = over(rgb, lc, lash)
     sheen = band * _ss(0.012, 0.0, np.abs(v - (bt - 0.018))) * _ss(0.12, 0.25, u) * _ss(0.75, 0.6, u)
-    rgb = over(rgb, C_SHEEN, sheen * 0.25)
+    rgb = over(rgb, C_SHEEN, sheen * 0.55)   # ref: pink-purple sheen along the band
     alpha = np.maximum(alpha, lash)
     # lower lash line: thin, thicker at the outer third, with small downward spikes
     lw = 0.006 + 0.016 * _ss(0.55, 0.95, u)
-    llash = _ss(-aa, aa, v - (lo - lw)) * _ss(-aa, aa, lo + 0.002 - v) * _ss(0.18, 0.3, u) * _ss(1.02, 0.98, u)
+    llash = _ss(-aa, aa, v - (lo - lw)) * _ss(-aa, aa, lo + 0.002 - v) * _ss(0.18, 0.3, u) * _ss(0.80, 0.78, u)
     for x in (0.28, 0.36, 0.45, 0.54, 0.63):
         llash = np.maximum(llash, _seg(u, v, (x, _c(LO, x) - 0.004), (x - 0.01, _c(LO, x) - 0.03), 0.008, aa))
     rgb = over(rgb, C_LOWLASH, llash)
     alpha = np.maximum(alpha, llash * 0.95)
     # pink lid crease above the band
-    cr = _c(BAND_TOP, u) + 0.075
-    crease = _ss(0.008, 0.0, np.abs(v - cr)) * _ss(0.08, 0.25, u) * _ss(0.95, 0.80, u)
+    cr = _c(BAND_TOP, np.clip(u, 0.0, 1.0)) + 0.07 - 0.04 * np.clip(-u, 0, 1) / 0.1
+    crease = _ss(0.016, 0.006, np.abs(v - cr)) * _ss(-0.10, 0.05, u) * _ss(0.97, 0.82, u)   # ref: soft pink arc
     rgb = over(rgb, C_CREASE, crease)
-    alpha = np.maximum(alpha, crease * 0.75)
+    alpha = np.maximum(alpha, crease * 0.6)
     return np.concatenate([rgb, alpha[..., None]], -1)
 
 
@@ -339,8 +361,8 @@ def _eye_to_world(sx, ex, ez, u, v):
 
 # brow centre line in front view (x from midline, z above CHIN + 0.128), per ref + user notes:
 # thin, nearly flat arch; both the inner and the outer end turn DOWN and taper to a blade point
-BROW = [(0.017, -0.004), (0.020, 0.001), (0.026, 0.0045), (0.036, 0.0065), (0.047, 0.0075), (0.058, 0.007),
-        (0.066, 0.0045), (0.071, -0.001), (0.074, -0.008)]   # ref: near-flat line, BOTH ends bend down and taper
+BROW = [(0.012, -0.0030), (0.015, -0.0012), (0.019, 0.0010), (0.023, 0.0028), (0.027, 0.0046), (0.036, 0.0065), (0.047, 0.0075), (0.058, 0.007),
+        (0.066, 0.0052), (0.071, 0.0025), (0.074, -0.0025)]   # ref: near-flat line, BOTH ends bend down and taper
 
 
 def brow(head, sx):
@@ -357,7 +379,9 @@ def brow(head, sx):
         org = Vector((sx * (x + 0.3 * math.sin(a)), -0.3 * math.cos(a), z))
         hit = tree.ray_cast(org, Vector((-sx * math.sin(a), math.cos(a), 0)))
         p = hit[0] + hit[1] * 0.0007
-        th = 0.0008 * math.sin(math.pi * t) ** 0.6 * (1 - 0.3 * t)   # blade: sharp at both ends   # thin; blade taper toward the hooked tail
+        ti = math.sin(0.5 * math.pi * min(1.0, t / 0.30)) ** 1.3       # inner: long, progressive brushstroke taper
+        to = math.sin(0.5 * math.pi * min(1.0, (1 - t) / 0.18)) ** 0.8  # outer: short taper (unchanged look)
+        th = 0.0008 * ti * to * (1 - 0.3 * t)   # thin; blade taper toward the hooked tail
         up = hit[1].cross(Vector((0, 0, 1))).cross(hit[1]).normalized()
         verts += [p + up * th, p - up * th]
     for k in range(n):
@@ -400,8 +424,8 @@ def build():
     parts = {"head": head}
     parts["proxy"] = face_normals(head)
     parts["ears"] = ears(head)
-    parts["eye_img"] = make_image("T_SeoYeon_Eye", eye_texture())
-    parts["eye_img_r"] = make_image("T_SeoYeon_Eye_R", eye_texture(flip_hl=True))
+    parts["eye_img"] = make_image("T_SeoYeon_Eye", eye_texture(1024))
+    parts["eye_img_r"] = make_image("T_SeoYeon_Eye_R", eye_texture(1024, flip_hl=True))
     parts["blush_img"] = make_image("T_SeoYeon_Blush", blush_texture())
     ez = CHIN + EYE_H
     d = EYE_W * TEX_SCALE
