@@ -338,9 +338,9 @@ def _eye_to_world(sx, ex, ez, u, v):
 
 
 # brow centre line in front view (x from midline, z above CHIN + 0.128), per ref + user notes:
-# thin arch, and the outer end does not stop - it turns DOWN and tapers to a blade point
-BROW = [(0.022, 0.003), (0.034, 0.006), (0.047, 0.008), (0.058, 0.0075), (0.066, 0.0045), (0.071, -0.001),
-        (0.074, -0.008)]
+# thin, nearly flat arch; both the inner and the outer end turn DOWN and taper to a blade point
+BROW = [(0.017, -0.004), (0.020, 0.001), (0.026, 0.0045), (0.036, 0.0065), (0.047, 0.0075), (0.058, 0.007),
+        (0.066, 0.0045), (0.071, -0.001), (0.074, -0.008)]   # ref: near-flat line, BOTH ends bend down and taper
 
 
 def brow(head, sx):
@@ -357,7 +357,7 @@ def brow(head, sx):
         org = Vector((sx * (x + 0.3 * math.sin(a)), -0.3 * math.cos(a), z))
         hit = tree.ray_cast(org, Vector((-sx * math.sin(a), math.cos(a), 0)))
         p = hit[0] + hit[1] * 0.0007
-        th = 0.0008 * (1 - t) ** 0.7 * min(1.0, t / 0.08) ** 0.5   # thin; blade taper toward the hooked tail
+        th = 0.0008 * math.sin(math.pi * t) ** 0.6 * (1 - 0.3 * t)   # blade: sharp at both ends   # thin; blade taper toward the hooked tail
         up = hit[1].cross(Vector((0, 0, 1))).cross(hit[1]).normalized()
         verts += [p + up * th, p - up * th]
     for k in range(n):
