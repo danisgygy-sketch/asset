@@ -5,7 +5,7 @@ SKIN = (0.93, 0.74, 0.64)          # linear-ish fair skin
 
 
 def skin():
-    return toon("M_SeoYeon_Skin", SKIN, shade=(0.93, 0.70, 0.72), band=(0.95, 0.62, 0.58), threshold=0.40, soft=0.035,
+    return toon("M_SeoYeon_Skin", SKIN, shade=(0.93, 0.70, 0.72), band=(0.95, 0.62, 0.58), threshold=0.22, soft=0.035,
                 rim=(1.0, 0.9, 0.85), rim_strength=0.15)
 
 

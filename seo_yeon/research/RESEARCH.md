@@ -81,3 +81,10 @@ You can't "model" a Genshin character and skip layers 2–4. Most of the anime f
 - WuWa-style hair (HM map): https://80.lv/articles/how-to-create-dynamic-wuthering-waves-style-hair-in-blender
 - WuWa bone count: https://80.lv/articles/chisa-s-wuthering-waves-3d-model-has-mind-blowing-number-of-bones
 - Custom normals threads/tools: https://forums.unrealengine.com/t/normal-editing-and-3d-modeling-discussion/150158 , https://superhivemarket.com/products/shadefix
+
+## Anime eye / face construction (web guides, read for the face checkpoint)
+- [src] "Fake eyeball" layout common in VRoid/toon models: sclera painted in a near-flat socket, iris/pupil on a semi-concave almost flat mesh or texture; round eyeballs bulge and clip in side views (CG Paws "customizing 3d eyes for VRM"; Blender Artists "3d anime eye design insights").
+- [src] Flat eyes read best from the side for strict anime proportions; side-view fixes use inverted-normal/backface-culled extra shells (80.lv: MAO side-eye trick, Mr Zingy).
+- [src] Anime Shading Plus eye guide: flat lighting on eyes (Lambert "too three-dimensional"), eyes must not cast shadows; highlight as top layer shapes.
+- [practice, applied here] eye area flattened onto a plane turned ~17 deg outward and set back 1.2 mm; eye decal projected along that plane's normal; faces landing on grazing surfaces culled -> no stretched streaks in 3/4/side.
+- [src] Anime chin reads sharp from every angle and looks odd if modelled literally; check jaw corner vs ear in side view (Blender Artists anime head thread; Blender Studio stylized character workflow).

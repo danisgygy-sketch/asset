@@ -40,10 +40,15 @@ def materials_face(parts):
         ob.data.materials.append(eye)
     for ob in parts["blush"]:
         ob.data.materials.append(blush)
-    lash = toon_skin.flat("M_SeoYeon_Lash", (0.06, 0.025, 0.02))
+    lash = toon_skin.flat("M_SeoYeon_Lash", (0.03, 0.008, 0.013))   # ref plum-brown, linear
     for ob in parts["lashes"] + parts["brows"]:
         ob.data.materials.append(lash)
-    parts["mouth"].data.materials.append(toon_skin.flat("M_SeoYeon_Mouth", (0.45, 0.16, 0.14)))
+    parts["mouth"].data.materials.append(toon_skin.flat("M_SeoYeon_Mouth", (0.38, 0.13, 0.12)))
+    soft = toon_skin.flat("M_SeoYeon_SoftMark", (0.80, 0.42, 0.38))      # nose tip + lower-lip hint
+    for ob in (parts["nose"], parts["lip"]):
+        ob.data.materials.append(soft)
+    for ob in parts["eyes"] + parts["blush"] + parts["brows"] + [parts["mouth"], parts["lip"], parts["nose"]]:
+        ob.visible_shadow = False               # face decals must not cast shadows onto the face
     parts["head"].visible_shadow = False        # self-shadow on the head shows as blotches with edited normals
     outline.add(parts["head"], 0.0010)
     for ob in parts["ears"]:
