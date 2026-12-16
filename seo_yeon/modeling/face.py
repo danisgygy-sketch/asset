@@ -208,8 +208,9 @@ def _seg(u, v, p0, p1, w0, aa):
     return _ss(aa, -aa, dist - w0 * (1 - t) * 0.5)
 
 
-def eye_texture(size=512):
-    """RGBA eye for the character's LEFT eye (+X side; outer corner at u = 1). Mirror UVs for the right eye."""
+def eye_texture(size=512, flip_hl=False):
+    """RGBA eye for the character's LEFT eye (+X side; outer corner at u = 1). Mirror UVs for the right eye.
+    flip_hl: mirror the highlights about the iris centre so both eyes show them on the same screen side (ref)."""
     tv, tu = np.mgrid[0:size, 0:size].astype(np.float32) / (size - 1)   # Blender pixel order: row 0 = bottom
     u = 0.5 + (tu - 0.5) * TEX_SCALE
     v = TEX_VC + (tv - 0.5) * TEX_SCALE
@@ -241,6 +242,7 @@ def eye_texture(size=512):
     # highlights: big round top-left, small top dot, dot on pupil, two short side dashes at mid height
     for hx, hy, hrx, hry in ((0.30, 0.43, 0.065, 0.065), (0.45, 0.50, 0.018, 0.018), (0.45, 0.415, 0.013, 0.013),
                              (0.155, 0.20, 0.04, 0.017), (0.725, 0.20, 0.04, 0.017)):
+        hx = 2 * cx - hx if flip_hl else hx
         hm = _ss(1.0 + aa * 4 / hry, 1.0 - aa * 4 / hry, np.hypot((u - hx) / hrx, (v - hy) / hry)) * iris
         rgb = over(rgb, (1, 1, 1), hm)
     alpha = inside.copy()
@@ -335,23 +337,33 @@ def _eye_to_world(sx, ex, ez, u, v):
     return ex + sx * (u - 0.5) * EYE_W, ez + (v - EYE_VC) * EYE_W * EYE_VSTRETCH
 
 
+# brow centre line in front view (x from midline, z above CHIN + 0.128), per ref + user notes:
+# thin arch, and the outer end does not stop - it turns DOWN and tapers to a blade point
+BROW = [(0.022, 0.003), (0.034, 0.006), (0.047, 0.008), (0.058, 0.0075), (0.066, 0.0045), (0.071, -0.001),
+        (0.074, -0.008)]
+
+
 def brow(head, sx):
     tree = C.bvh([head])
+    pts = np.array(BROW)
+    seg = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+    n = 28
     verts, faces = [], []
-    n = 20
     for k in range(n + 1):
         t = k / n
-        x = sx * (0.022 + 0.054 * t)
-        z = CHIN + 0.132 + 0.007 * math.sin(math.pi * t ** 1.2) - 0.004 * t     # gentle arch, peak ~55%, tail drops
-        hit = tree.ray_cast(Vector((x, -0.3, z)), Vector((0, 1, 0)))
-        p = hit[0] + Vector((0, -0.0007, 0))
-        th = 0.0009 * (1 - t) ** 0.8 * min(1.0, t / 0.05) ** 0.35       # brow head blunt/thick, tail tapers sharp
-        verts += [p + Vector((0, 0, th)), p - Vector((0, 0, th))]
+        x = float(np.interp(t * seg[-1], seg, pts[:, 0]))
+        z = CHIN + 0.128 + float(np.interp(t * seg[-1], seg, pts[:, 1]))
+        a = 0.25 * max(0.0, (x - 0.055) / 0.02)          # cast obliquely where the forehead turns to the side
+        org = Vector((sx * (x + 0.3 * math.sin(a)), -0.3 * math.cos(a), z))
+        hit = tree.ray_cast(org, Vector((-sx * math.sin(a), math.cos(a), 0)))
+        p = hit[0] + hit[1] * 0.0007
+        th = 0.0008 * (1 - t) ** 0.7 * min(1.0, t / 0.08) ** 0.5   # thin; blade taper toward the hooked tail
+        up = hit[1].cross(Vector((0, 0, 1))).cross(hit[1]).normalized()
+        verts += [p + up * th, p - up * th]
     for k in range(n):
-        a = 2 * k
-        faces.append((a, a + 2, a + 3, a + 1))
+        faces.append((2 * k, 2 * k + 2, 2 * k + 3, 2 * k + 1))
     ob = C.mesh_obj(C.PREFIX + ("Brow_L" if sx > 0 else "Brow_R"), verts, faces, COLL)
-    C.add_mod(ob, "SOLIDIFY", thickness=0.0005, offset=0)
+    C.add_mod(ob, "SOLIDIFY", thickness=0.0004, offset=0)
     return ob
 
 
@@ -389,6 +401,7 @@ def build():
     parts["proxy"] = face_normals(head)
     parts["ears"] = ears(head)
     parts["eye_img"] = make_image("T_SeoYeon_Eye", eye_texture())
+    parts["eye_img_r"] = make_image("T_SeoYeon_Eye_R", eye_texture(flip_hl=True))
     parts["blush_img"] = make_image("T_SeoYeon_Blush", blush_texture())
     ez = CHIN + EYE_H
     d = EYE_W * TEX_SCALE

@@ -35,9 +35,10 @@ def materials_face(parts):
     for ob in [parts["head"]] + parts["ears"]:
         ob.data.materials.append(skin)
     eye = toon_skin.face_decal("M_SeoYeon_Eye", parts["eye_img"])
+    eye_r = toon_skin.face_decal("M_SeoYeon_Eye_R", parts["eye_img_r"])
     blush = toon_skin.face_decal("M_SeoYeon_Blush", parts["blush_img"])
     for ob in parts["eyes"]:
-        ob.data.materials.append(eye)
+        ob.data.materials.append(eye if ob.name.endswith("_L") else eye_r)
     for ob in parts["blush"]:
         ob.data.materials.append(blush)
     lash = toon_skin.flat("M_SeoYeon_Lash", (0.03, 0.008, 0.013))   # ref plum-brown, linear
