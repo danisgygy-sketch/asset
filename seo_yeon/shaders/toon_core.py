@@ -44,8 +44,9 @@ def _mix(nt, fac, a, b, loc, blend="MIX"):
 
 
 def toon(name, base, shade=(0.72, 0.62, 0.78), image=None, alpha=False, threshold=0.42, soft=0.025,
-         band=(0.80, 0.55, 0.62), rim=(1.0, 0.95, 0.95), rim_strength=0.25, spec=None, metal=False):
-    """base/shade/band/rim are linear RGB tuples. image: bpy image for base colour (uses its alpha when alpha=True)."""
+         band=(0.80, 0.55, 0.62), rim=(1.0, 0.95, 0.95), rim_strength=0.25, spec=None, metal=False, vcol=None):
+    """base/shade/band/rim are linear RGB tuples. image: bpy image for base colour (uses its alpha when alpha=True).
+    vcol: colour-attribute name used as base colour instead (painted gradients on small meshes)."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -57,6 +58,10 @@ def toon(name, base, shade=(0.72, 0.62, 0.78), image=None, alpha=False, threshol
         tex.image = image
         tex.interpolation = "Linear"
         base_s, alpha_s = tex.outputs["Color"], tex.outputs["Alpha"]
+    elif vcol:
+        vc = _n(nt, "ShaderNodeVertexColor", (-600, 300))
+        vc.layer_name = vcol
+        base_s, alpha_s = vc.outputs["Color"], None
     else:
         rgb = _n(nt, "ShaderNodeRGB", (-600, 300))
         rgb.outputs[0].default_value = tuple(base) + (1.0,)
