@@ -145,15 +145,16 @@ def ears(head):
         bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.0)
         for v in bm.verts:
             x, y, z = v.co
-            v.co = Vector((sx * (0.004 + 0.003 * x * sx), 0.012 * y, 0.018 * z))
+            # ref side view: small, flat to the head, a little wider at the top (teardrop)
+            v.co = Vector((sx * (0.0022 + 0.0018 * x * sx), 0.010 * y * (1 + 0.22 * z), 0.016 * z))
         ob = bpy.data.objects.new(C.PREFIX + "Ear_" + tag, bpy.data.meshes.new(C.PREFIX + "Ear_" + tag))
         bm.to_mesh(ob.data); bm.free()
         C.col(COLL).objects.link(ob)
         for p in ob.data.polygons:
             p.use_smooth = True
-        ob.data.transform(__import__("mathutils").Matrix.Rotation(sx * 0.25, 4, "Z"))
-        hit = C.bvh([head]).ray_cast(Vector((sx * 0.2, 0.010, CHIN + 0.078)), Vector((-sx, 0, 0)))
-        ob.location = hit[0] + Vector((-sx * 0.001, 0.0, 0.0))
+        ob.data.transform(__import__("mathutils").Matrix.Rotation(sx * 0.12, 4, "Z"))
+        hit = C.bvh([head]).ray_cast(Vector((sx * 0.2, 0.016, CHIN + EYE_H - 0.004)), Vector((-sx, 0, 0)))   # ref: ear at eye level
+        ob.location = hit[0] + Vector((-sx * 0.0012, 0.0, 0.0))
         out.append(ob)
     return out
 
@@ -174,11 +175,13 @@ LO = [(0.0, 0.33), (0.03, 0.26), (0.10, 0.16), (0.20, 0.08), (0.35, 0.05), (0.60
 BAND_TOP = [(0.0, 0.36)] + [(u, v + (0.035 + 0.05 * u) * min(1.0, u / 0.15)) for u, v in UP[1:-1]] + \
     [(1.0, 0.45), (1.06, 0.46), (1.13, 0.45)]          # tapers to nothing at the inner end and the wing tip
 BAND_BOT = UP[:-1] + [(1.0, 0.37), (1.06, 0.415), (1.13, 0.45)]                                     # lid line + wing
-IRIS = (0.46, 0.29, 0.25, 0.235)        # cx, cy, rx, ry (bottom touches the lower lid at v~0.055)
-PUPIL = (0.465, 0.30, 0.058, 0.088)    # portrait: pupil small, upper half of the iris
+# iris ellipse fitted to the ref contour (cv2.fitEllipse): cx .459 cy .332 rx .232 ry .281, top hidden under the lid.
+# ry reduced for EYE_VSTRETCH so the on-face oval stays ~1.3 tall:wide; top (0.57) still tucked under the lid (0.555)
+IRIS = (0.459, 0.31, 0.232, 0.256)
+PUPIL = (0.465, 0.30, 0.060, 0.105)    # portrait: pupil small, upper half of the iris
 TEX_SCALE, TEX_VC = 1.25, 0.32            # texture spans 1.25 eye widths; texture centre = eye v 0.32
 EYE_VC = 0.29                             # centre of the open eye (between lids) in eye v
-EYE_VSTRETCH = 1.34                       # portrait eyes are rounder than the detail panel
+EYE_VSTRETCH = 1.25                       # portrait eyes are rounder than the detail panel
 # colours sampled from the reference panel
 C_LASH, C_LASH_IN, C_SHEEN = (0.11, 0.05, 0.07), (0.36, 0.19, 0.25), (0.62, 0.40, 0.55)
 C_IRIS_TOP, C_IRIS_MID, C_IRIS_LOW = (0.33, 0.16, 0.12), (0.90, 0.62, 0.30), (1.0, 0.86, 0.55)   # portrait: golden amber
@@ -237,7 +240,7 @@ def eye_texture(size=512):
     rgb *= (1 - 0.35 * _ss(0.07, 0.0, up - v) * iris)[..., None]          # lid shadow on iris top
     # highlights: big round top-left, small top dot, dot on pupil, two short side dashes at mid height
     for hx, hy, hrx, hry in ((0.335, 0.43, 0.055, 0.055), (0.46, 0.50, 0.016, 0.016), (0.465, 0.40, 0.012, 0.012),
-                             (0.235, 0.22, 0.036, 0.016), (0.685, 0.22, 0.036, 0.016)):
+                             (0.245, 0.22, 0.034, 0.016), (0.675, 0.22, 0.034, 0.016)):
         hm = _ss(1.0 + aa * 4 / hry, 1.0 - aa * 4 / hry, np.hypot((u - hx) / hrx, (v - hy) / hry)) * iris
         rgb = over(rgb, (1, 1, 1), hm)
     alpha = inside.copy()
@@ -335,14 +338,14 @@ def _eye_to_world(sx, ex, ez, u, v):
 def brow(head, sx):
     tree = C.bvh([head])
     verts, faces = [], []
-    n = 10
+    n = 20
     for k in range(n + 1):
         t = k / n
-        x = sx * (0.024 + 0.052 * t)
-        z = CHIN + 0.131 + 0.009 * math.sin(math.pi * t) - 0.006 * t     # curved arch
+        x = sx * (0.022 + 0.054 * t)
+        z = CHIN + 0.132 + 0.007 * math.sin(math.pi * t ** 1.2) - 0.004 * t     # gentle arch, peak ~55%, tail drops
         hit = tree.ray_cast(Vector((x, -0.3, z)), Vector((0, 1, 0)))
         p = hit[0] + Vector((0, -0.0007, 0))
-        th = 0.0009 * math.sin(math.pi * t) ** 0.7                       # thin, both ends taper to a sharp point
+        th = 0.0009 * (1 - t) ** 0.8 * min(1.0, t / 0.05) ** 0.35       # brow head blunt/thick, tail tapers sharp
         verts += [p + Vector((0, 0, th)), p - Vector((0, 0, th))]
     for k in range(n):
         a = 2 * k
