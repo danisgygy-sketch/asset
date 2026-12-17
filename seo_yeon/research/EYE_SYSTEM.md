@@ -30,3 +30,26 @@ The available keys are Blink_L/R/Both, Squint_L/R, Wide_L/R, Happy_Eyes, Sad_Eye
 - **Under the wing:** a second knife-shaped lash attached at the corner, plus the reddish-brown wedge.
 - **Texture:** avoid hard uniform edges and regular stripes. Use curved strokes, feathered top edges, faint irregular strands and a soft sheen.
 - **Blender 5.3:** `shape_key_add` creates keys with value 1.0, so every key has to be set to 0.
+
+## Study: an official anime game MMD head (technique only)
+
+Studied with `research/tools/pmx_view.py` (minimal PMX reader + head/eye renders) and
+`research/tools/pmx_analyze.py` (per-part topology, offset from skin, UV box, wireframes).
+The model files stay outside the repo: their licence forbids redistribution and reusing parts.
+Numbers are fractions of the face-shell height H.
+
+| part | tris (both eyes) | islands | offset from skin | notes |
+|---|---|---|---|---|
+| upper lash | 556 | 42 | median +0.7 % H, spikes up to +4 % | 2-row band strip, spikes are separate small cards laid over it |
+| double-lid crease | 64 | 4 | +0.6 % H | thin strip above the lash |
+| brow | 44 | 2 | +0.7 % H | one thin strip floating in front of the skin |
+| eye white | 156 | 2 | recessed, median −1.8 % H | sits inside the socket |
+| iris | 192 | 6 | — | fan disc (~24 segments) + separate highlight discs |
+
+Lessons applied to Seo-yeon:
+- The lash texture is only a colour ramp (near-black core, brown edge, warm red-brown at the wing).
+  Shape comes from the mesh. That matches our geometry-plus-ramp approach.
+- The outer-corner "knife" is the lash band itself, bending down the outer side of the eye white and
+  tapering. It is lash-coloured, not skin or mauve. Our `wedge` now uses the colour of the rendered
+  band (dark where it joins, warmer brown lower) so it reads as one piece with the wing.
+- Lower lashes are a few small separate spikes; the brow is a thin single strip. Both match our setup.

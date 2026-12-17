@@ -95,7 +95,7 @@ def seo_yeon_spec():
         FEATHER=dict(u0=0.16, u1=0.88, n=16, len=(0.018, 0.055), w=0.007),
         # second, knife-shaped lash UNDER the wing (user): wide root at the corner, curving out and down
         BLADES=[],   # the knife under the wing is the WEDGE (attached, runs down the opening edge), not a separate flick
-        WEDGE=dict(u0=0.74, u_top=1.10, colors=((0.38, 0.15, 0.19), (0.12, 0.03, 0.05)),   # linear; dark under the wing -> mauve low
+        WEDGE=dict(u0=0.74, u_top=1.07, colors=((0.155, 0.021, 0.026), (0.07, 0.011, 0.019)),   # linear; matches the rendered lash band at the join, warmer brown low
                    line=0.014, line_col=(0.06, 0.015, 0.03)),
         LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.23, 0.30, 0.37, 0.415, 0.52, 0.585, 0.635, 0.74, 0.80)),   # ref: clearly dark, spiky
         CREASE=dict(lift=0.07, u0=-0.10, u1=0.97),
