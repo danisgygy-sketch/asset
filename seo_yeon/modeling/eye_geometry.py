@@ -92,11 +92,11 @@ def seo_yeon_spec():
                 ((0.04, 0.44), (-0.08, 0.30), 0.016, -0.12), ((0.08, 0.49), (-0.05, 0.41), 0.014, -0.10),
                 ((0.12, 0.52), (-0.02, 0.48), 0.012, -0.08)],
         # short fine strands feathering the band's top edge (a smooth hard edge read as stiff)
-        FEATHER=dict(u0=0.18, u1=0.86, n=14, len=(0.025, 0.05), w=0.007),
+        FEATHER=dict(u0=0.16, u1=0.88, n=16, len=(0.018, 0.055), w=0.007),
         # second, knife-shaped lash UNDER the wing (user): wide root at the corner, curving out and down
-        BLADES=[((0.915, 0.47), (1.10, 0.372), 0.065, -0.10)],
-        WEDGE=dict(u0=0.80, width=0.055, colors=((0.27, 0.16, 0.18), (0.40, 0.17, 0.21))),
-        LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.24, 0.31, 0.38, 0.45, 0.52, 0.59, 0.66, 0.73, 0.79)),   # ref: clearly dark, spiky
+        BLADES=[((0.85, 0.545), (1.10, 0.372), 0.075, -0.12)],   # root buried inside the wing, swells out of its underside
+        WEDGE=dict(u0=0.84, width=0.035, colors=((0.62, 0.38, 0.38), (0.48, 0.22, 0.26))),   # short soft shade, not a bar
+        LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.23, 0.30, 0.37, 0.415, 0.52, 0.585, 0.635, 0.74, 0.80)),   # ref: clearly dark, spiky
         CREASE=dict(lift=0.07, u0=-0.10, u1=0.97),
         HIGHLIGHTS=[(0.335, 0.435, 0.058, 0.058), (0.459, 0.505, 0.016, 0.016), (0.456, 0.42, 0.012, 0.012),
                     (0.185, 0.24, 0.036, 0.016), (0.733, 0.24, 0.036, 0.016)],
@@ -313,9 +313,11 @@ def _strip(fr, name, cols_uv, lift, uvf=_lash_uv, back=None):
 
 
 def _curve_strip(fr, pts_w, lift_tip=0.0008, k=10, name=None):
-    """Tapered curved strip(s): list of (p0, p1, w0, bend, power). Returns verts, faces, uvs (merged)."""
+    """Tapered curved strip(s): list of (p0, p1, w0, bend, power[, swell]). swell > 0: the root starts thin and
+    widens over that fraction of the length (no blunt cut end). Returns verts, faces, uvs (merged)."""
     verts, faces, uvs = [], [], []
-    for p0, p1, w0, bend, pw in pts_w:
+    for p0, p1, w0, bend, pw, *rest in pts_w:
+        swell = rest[0] if rest else 0.0
         base = len(verts)
         ts = np.linspace(0, 1, k + 1)
         ps = [bez(p0, p1, bend, t) for t in ts]
@@ -323,7 +325,7 @@ def _curve_strip(fr, pts_w, lift_tip=0.0008, k=10, name=None):
             a = ps[max(0, i - 1)]; b = ps[min(k, i + 1)]
             d = np.array([b[0] - a[0], (b[1] - a[1]) * fr.vs]); d /= np.linalg.norm(d) + 1e-9
             nrm = np.array([-d[1], d[0] / fr.vs])
-            w = w0 * 0.5 * (1 - t) ** pw
+            w = w0 * 0.5 * (1 - t) ** pw * (math.sin(0.5 * math.pi * min(1.0, t / swell)) ** 0.7 if swell else 1.0)
             for s in (-1, 1):
                 u, v = ps[i] + nrm * w * s
                 verts.append(fr.lash(u, v, LASH_LIFT * 1.2 + lift_tip * t)); uvs.append(_lash_uv(u, v))
@@ -487,8 +489,10 @@ def cut_socket(head, fr, spec):
     rings.append(ring(inner, deep))
     for vt in rings[3] + rings[4] + rings[5]:
         vt[rim] = 1
-    for vt in rings[2]:
+    for vt in rings[0] + rings[1] + rings[2]:   # no outline shell over the rebuilt socket skin: it finned out at the corner
         vt[rim] = 2
+    for vt in B:                                # hole boundary: half, so the outline fades in
+        vt[rim] = 3
     new = []
     P = rings[0]
     for i in range(m):
@@ -518,7 +522,7 @@ def outline_weights(head):
     if at:
         at.data.foreach_get("value", vals)
     for i, r in enumerate(vals):
-        vg.add([i], {0: 1.0, 1: 0.0, 2: 0.35}[r], "REPLACE")
+        vg.add([i], {0: 1.0, 1: 0.0, 2: 0.0, 3: 0.5}[r], "REPLACE")
     return vg
 
 
@@ -610,13 +614,17 @@ def upper_lash(fr, spec, tag):
     fe = spec.get("FEATHER")
     feather = []
     if fe:
-        for k, u in enumerate(np.linspace(fe["u0"], fe["u1"], fe["n"])):
+        # irregular, like drawn lashes: uneven spacing (small clumps), length, lean, curl and width; fixed seed
+        rng = np.random.default_rng(11)
+        us = np.sort(fe["u0"] + (fe["u1"] - fe["u0"]) * rng.random(fe["n"]))
+        for u in us:
             top = float(cv(spec["BAND_TOP"], u))
-            ln = fe["len"][k % 2] * (0.8 + 0.4 * ((k * 7) % 5) / 4)
-            lean = -0.3 + 0.9 * (u - fe["u0"]) / (fe["u1"] - fe["u0"])      # inner strands lean in, outer lean out
-            feather.append(((u, top - 0.01), (u + lean * ln, top + ln), fe["w"], -0.1, 1.0))
+            ln = rng.uniform(*fe["len"]) * rng.choice((0.6, 1.0, 1.0, 1.4))
+            lean = -0.3 + 0.9 * (u - fe["u0"]) / (fe["u1"] - fe["u0"]) + rng.normal(0, 0.18)
+            feather.append(((u, top - 0.01), (u + lean * ln, top + ln), fe["w"] * rng.uniform(0.6, 1.4),
+                            rng.uniform(-0.22, 0.05), rng.uniform(0.8, 1.3)))
     strokes = feather + [(p0, p1, w, b, 0.8) for p0, p1, w, b in spec["SPIKES"]] + \
-              [(p0, p1, w, b, 1.25) for p0, p1, w, b in spec["BLADES"]]
+              [(p0, p1, w, b, 1.25, 0.35) for p0, p1, w, b in spec["BLADES"]]
     v2, f2, uv2 = _curve_strip(fr, strokes)
     me = band.data
     bm = bmesh.new(); bm.from_mesh(me)
@@ -643,7 +651,7 @@ def wedge(fr, spec, tag):
     cols, colors = [], []
     for u in us:
         lo = float(cv(spec["LO"], min(u, spec["CORNER"])))
-        width = w["width"] * float(ss(w["u0"], spec["CORNER"], u)) ** 1.3
+        width = w["width"] * float(ss(w["u0"], spec["CORNER"], u)) ** 1.3 * float(ss(spec["CORNER"] + 0.02, spec["CORNER"] - 0.05, u))   # lens: both ends taper
         # offset along the outward normal of the lower lid (down/outward), in on-face units
         d = float(cv(spec["LO"], min(u + 0.01, spec["CORNER"]))) - float(cv(spec["LO"], max(u - 0.01, 0)))
         nrm = np.array([d * fr.vs, -0.02]); nrm /= np.linalg.norm(nrm)
@@ -672,7 +680,7 @@ def lower_lash(fr, spec, tag):
         cols.append([(u, lo + 0.003 - lw - 0.002 * ramp), (u, lo + 0.003)])
     ob = _strip(fr, f"Lash_Lower_{tag}", cols, LASH_LIFT * 0.9)
     v2, f2, uv2 = _curve_strip(fr, [((x, float(cv(spec["LO"], x)) - 0.004),
-                                     (x - 0.012 + 0.03 * (x - 0.5), float(cv(spec["LO"], x)) - (0.03 + 0.02 * (i % 2))),
+                                     (x - 0.012 + 0.03 * (x - 0.5), float(cv(spec["LO"], x)) - (0.024 + 0.012 * ((i * 5) % 3))),
                                      0.009, 0.1, 1.0) for i, x in enumerate(L["spikes"])], lift_tip=0.0002, k=4)
     bm = bmesh.new(); bm.from_mesh(ob.data)
     vs = [bm.verts.new(p) for p in v2]
