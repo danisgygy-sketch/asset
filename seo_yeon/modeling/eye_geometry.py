@@ -95,7 +95,8 @@ def seo_yeon_spec():
         FEATHER=dict(u0=0.16, u1=0.88, n=16, len=(0.018, 0.055), w=0.007),
         # second, knife-shaped lash UNDER the wing (user): wide root at the corner, curving out and down
         BLADES=[],   # the knife under the wing is the WEDGE (attached, runs down the opening edge), not a separate flick
-        WEDGE=dict(u0=0.70, width=0.075, colors=((0.38, 0.15, 0.19), (0.12, 0.03, 0.05))),   # linear; ref sRGB ~(.45,.2,.25) under the wing -> mauve low
+        WEDGE=dict(u0=0.74, u_top=1.10, colors=((0.38, 0.15, 0.19), (0.12, 0.03, 0.05)),   # linear; dark under the wing -> mauve low
+                   line=0.014, line_col=(0.06, 0.015, 0.03)),
         LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.23, 0.30, 0.37, 0.415, 0.52, 0.585, 0.635, 0.74, 0.80)),   # ref: clearly dark, spiky
         CREASE=dict(lift=0.07, u0=-0.10, u1=0.97),
         HIGHLIGHTS=[(0.335, 0.435, 0.058, 0.058), (0.459, 0.505, 0.016, 0.016), (0.456, 0.42, 0.012, 0.012),
@@ -643,34 +644,36 @@ def upper_lash(fr, spec, tag):
 
 
 def wedge(fr, spec, tag):
-    """Ref: reddish-brown blade that hangs DIRECTLY from the wing's underside and runs down the outer edge of the
-    eye opening, wide at the top, tapering to a point where the lower lash begins -- one continuous line wing ->
-    lower lid. Its top columns climb under the band so wing and blade read as one shape."""
+    """Ref + user: the knife is PART OF THE WING -- a reddish-brown triangle filling the space under the wing, from
+    the opening's outer edge out to the wing's underside toward its tip, closing to a point on the lower lid.
+    Wing + knife read as one shape. A thin dark EYE LINE starts near the wing and runs down the knife's outer
+    edge into the lower lash. (Lash hairs stay separate strokes.)"""
     w = spec["WEDGE"]
     if not w:
         return None
     uc = spec["CORNER"]
-    cols = []
-    for u in np.linspace(w["u0"], uc, 28):
-        lo = float(cv(spec["LO"], u))
-        width = w["width"] * ((u - w["u0"]) / (uc - w["u0"])) ** 1.4   # straight-sided knife, widest under the wing
-        d = float(cv(spec["LO"], min(u + 0.01, uc))) - float(cv(spec["LO"], max(u - 0.01, 0)))
-        nrm = np.array([d * fr.vs, -0.02]); nrm /= np.linalg.norm(nrm)
-        nrm[1] /= fr.vs
-        cols.append([(u + nrm[0] * width * f - 0.003, lo + nrm[1] * width * f + 0.004) for f in (0.0, 0.5, 1.0)])
-    # climb into the wing: inner edge up the corner to the lid line, outer edge up to the wing's underside
-    (ui, vi), _, (uo, vo) = cols[-1]
-    for t in (0.5, 1.0):
-        vin = vi + (float(cv(spec["UP"], uc)) + 0.012 - vi) * t
-        vout = vo + (float(cv(spec["BAND_BOT"], uo)) + 0.012 - vo) * t
-        cols.append([(ui, vin), ((ui + uo) / 2, (vin + vout) / 2), (uo, vout)])
+    top = np.array((w["u_top"], float(cv(spec["BAND_BOT"], w["u_top"])) + 0.006))   # on the wing's underside
+    bot = np.array((w["u0"], float(cv(spec["LO"], w["u0"]))))                      # point on the lower lid
+    cols = [[(uc - 0.004, float(cv(spec["UP"], uc)) + 0.012), None, (top[0], top[1] + 0.012)]]   # tucked under the band
+    for t in np.linspace(0, 1, 26):
+        ui = uc - (uc - w["u0"]) * t
+        cols.append([(ui - 0.004, float(cv(spec["LO"], ui)) + 0.004), None, tuple(top + (bot - top) * t)])
+    for c in cols:
+        c[1] = ((c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2)
     verts, colors, faces = [], [], _grid(len(cols), 3)
     for r in range(3):
         for c in cols:
             u, v = c[r]
             verts.append(fr.lash(u, v, LASH_LIFT * 0.8))
-            k = float(ss(0.15, 0.38, v))
+            k = float(ss(0.15, 0.40, v))
             colors.append(tuple(a + (b - a) * k for a, b in zip(*w["colors"])))
+    # eye line along the knife's outer edge, wing -> lower lash (in front of the knife)
+    lv, lf, _ = _curve_strip(fr, [(tuple(top + (bot - top) * 0.02), tuple(bot + (bot - top) * 0.06), w["line"], 0.03, 0.6)],
+                             lift_tip=0.0, k=14)
+    base = len(verts)
+    verts += lv
+    faces += [tuple(i + base for i in f) for f in lf]
+    colors += [w["line_col"]] * len(lv)
     ob = _obj(f"Lash_Wedge_{tag}", verts, faces, cols=colors)
     _face_toward(ob, -fr.n)
     return ob
