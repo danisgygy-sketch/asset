@@ -94,8 +94,8 @@ def seo_yeon_spec():
         # short fine strands feathering the band's top edge (a smooth hard edge read as stiff)
         FEATHER=dict(u0=0.16, u1=0.88, n=16, len=(0.018, 0.055), w=0.007),
         # second, knife-shaped lash UNDER the wing (user): wide root at the corner, curving out and down
-        BLADES=[((0.85, 0.545), (1.10, 0.372), 0.075, -0.12)],   # root buried inside the wing, swells out of its underside
-        WEDGE=dict(u0=0.84, width=0.035, colors=((0.62, 0.38, 0.38), (0.48, 0.22, 0.26))),   # short soft shade, not a bar
+        BLADES=[],   # the knife under the wing is the WEDGE (attached, runs down the opening edge), not a separate flick
+        WEDGE=dict(u0=0.70, width=0.075, colors=((0.38, 0.15, 0.19), (0.12, 0.03, 0.05))),   # linear; ref sRGB ~(.45,.2,.25) under the wing -> mauve low
         LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.23, 0.30, 0.37, 0.415, 0.52, 0.585, 0.635, 0.74, 0.80)),   # ref: clearly dark, spiky
         CREASE=dict(lift=0.07, u0=-0.10, u1=0.97),
         HIGHLIGHTS=[(0.335, 0.435, 0.058, 0.058), (0.459, 0.505, 0.016, 0.016), (0.456, 0.42, 0.012, 0.012),
@@ -643,26 +643,33 @@ def upper_lash(fr, spec, tag):
 
 
 def wedge(fr, spec, tag):
-    """Reddish-brown crescent outside the outer lower lid, widest under the wing, tapering to the lower lash."""
+    """Ref: reddish-brown blade that hangs DIRECTLY from the wing's underside and runs down the outer edge of the
+    eye opening, wide at the top, tapering to a point where the lower lash begins -- one continuous line wing ->
+    lower lid. Its top columns climb under the band so wing and blade read as one shape."""
     w = spec["WEDGE"]
     if not w:
         return None
-    us = np.linspace(w["u0"], spec["CORNER"] + 0.02, 30)
-    cols, colors = [], []
-    for u in us:
-        lo = float(cv(spec["LO"], min(u, spec["CORNER"])))
-        width = w["width"] * float(ss(w["u0"], spec["CORNER"], u)) ** 1.3 * float(ss(spec["CORNER"] + 0.02, spec["CORNER"] - 0.05, u))   # lens: both ends taper
-        # offset along the outward normal of the lower lid (down/outward), in on-face units
-        d = float(cv(spec["LO"], min(u + 0.01, spec["CORNER"]))) - float(cv(spec["LO"], max(u - 0.01, 0)))
+    uc = spec["CORNER"]
+    cols = []
+    for u in np.linspace(w["u0"], uc, 28):
+        lo = float(cv(spec["LO"], u))
+        width = w["width"] * ((u - w["u0"]) / (uc - w["u0"])) ** 1.4   # straight-sided knife, widest under the wing
+        d = float(cv(spec["LO"], min(u + 0.01, uc))) - float(cv(spec["LO"], max(u - 0.01, 0)))
         nrm = np.array([d * fr.vs, -0.02]); nrm /= np.linalg.norm(nrm)
         nrm[1] /= fr.vs
-        cols.append([(u + nrm[0] * width * f, lo + nrm[1] * width * f + 0.004) for f in (0.0, 0.5, 1.0)])
-    verts, faces = [], _grid(len(cols), 3)
+        cols.append([(u + nrm[0] * width * f - 0.003, lo + nrm[1] * width * f + 0.004) for f in (0.0, 0.5, 1.0)])
+    # climb into the wing: inner edge up the corner to the lid line, outer edge up to the wing's underside
+    (ui, vi), _, (uo, vo) = cols[-1]
+    for t in (0.5, 1.0):
+        vin = vi + (float(cv(spec["UP"], uc)) + 0.012 - vi) * t
+        vout = vo + (float(cv(spec["BAND_BOT"], uo)) + 0.012 - vo) * t
+        cols.append([(ui, vin), ((ui + uo) / 2, (vin + vout) / 2), (uo, vout)])
+    verts, colors, faces = [], [], _grid(len(cols), 3)
     for r in range(3):
         for c in cols:
             u, v = c[r]
             verts.append(fr.lash(u, v, LASH_LIFT * 0.8))
-            k = float(ss(0.15, 0.45, v))
+            k = float(ss(0.15, 0.38, v))
             colors.append(tuple(a + (b - a) * k for a, b in zip(*w["colors"])))
     ob = _obj(f"Lash_Wedge_{tag}", verts, faces, cols=colors)
     _face_toward(ob, -fr.n)
