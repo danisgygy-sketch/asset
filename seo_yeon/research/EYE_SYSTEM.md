@@ -53,3 +53,25 @@ Lessons applied to Seo-yeon:
   tapering. It is lash-coloured, not skin or mauve. Our `wedge` now uses the colour of the rendered
   band (dark where it joins, warmer brown lower) so it reads as one piece with the wing.
 - Lower lashes are a few small separate spikes; the brow is a thin single strip. Both match our setup.
+
+### Upper lash rebuilt to the study's measured proportions
+
+Measured on flat-ID front renders (lash red, white green, iris blue) with
+`research/tools`-style scripts. All values are in widths of the visible eye opening (W):
+
+| measure | study | Seo-yeon now |
+|---|---|---|
+| band thickness at mid | 0.146 | 0.14 |
+| outermost lash point | 1.247 | 1.235 |
+| tallest spike (S1) tip | (0.835, 0.272) | (0.836, ~0.28) |
+| S2 tip | (1.101, 0.185) | (1.097, 0.18) |
+
+Construction copied from the study:
+- one crescent band, even thickness, thickening into the wing base;
+- three wide-rooted spike cards (S1 nearly upright, S2 outward, S3 = flat flick and outermost point);
+- a wide-rooted knife card joining the band end and running down the outer edge of the white, in the
+  warm red-brown part of the colour ramp;
+- the outer third of the upper lid drops;
+- no fuzz strands, and the lower lashes are only a few spike cards.
+
+Mapping used: u = -0.117 + 0.909·X, v = 0.489 + 0.727·Y (X, Y in W), fitted on two measured spike tips.

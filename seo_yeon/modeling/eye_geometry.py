@@ -69,39 +69,42 @@ def _oval_lower(inner, outer, u_end, bottom, u_mid, n=40):
 def seo_yeon_spec():
     """Mode A: traced from the reference eye-detail panel + portrait (see RESEARCH.md) and the user's corrections."""
     up = [(0.0, 0.36), (0.03, 0.44), (0.10, 0.50), (0.22, 0.54), (0.40, 0.555), (0.60, 0.55), (0.75, 0.52),
-          (0.86, 0.515), (0.93, 0.495)]
+          (0.86, 0.465), (0.93, 0.425)]   # outer third drops like the studied lid (measured -0.08..-0.14 W)
     corner = 0.93
-    lo = _oval_lower(0.345, 0.47, corner, 0.05, 0.46)
+    lo = _oval_lower(0.345, 0.425, corner, 0.05, 0.46)
     # band thickness: grows from the inner corner, then a BIG wing base at the outer corner (user), tapering to the tip
+    # study model: one clean crescent, thickness rising evenly toward the wing (no bump -> no wave)
+    # thickness profile measured on the study lash (front ID render, in opening widths) and converted to our units:
+    # thin even crescent, thickening into the wing base just before the outer corner
+    BW = [(-0.01, 0.020), (0.065, 0.042), (0.25, 0.049), (0.47, 0.050), (0.66, 0.052), (0.72, 0.075), (0.80, 0.100)]
     def bw(u):
-        return (0.035 + 0.05 * min(u, 0.75)) * min(1.0, u / 0.15) + 0.03 * math.exp(-((u - 0.90) / 0.06) ** 2)
+        return float(np.interp(u, *zip(*BW)))
     # ref wing: a long tapered triangle -- big base at the corner, STRAIGHT edges to a sharp tip (no hook, no club)
-    tip, base_u = (1.13, 0.468), 0.90
+    tip, base_u = (0.98, 0.385), 0.80   # measured: the band ends just past the corner (no long wing)
     base_top = float(cv(up, base_u)) + bw(base_u)
-    band_top = [(0.0, 0.36)] + [(u, v + bw(u)) for u, v in up[1:-2]] + \
+    band_top = [(0.0, 0.36)] + [(float(u), float(cv(up, u)) + bw(u)) for u in np.arange(0.03, base_u - 0.01, 0.03)] + \
         [(u, base_top + (tip[1] - base_top) * (u - base_u) / (tip[0] - base_u)) for u in np.linspace(base_u, tip[0], 6)]
-    band_bot = up + [(u, 0.495 + (tip[1] - 0.495) * (u - 0.93) / (tip[0] - 0.93)) for u in np.linspace(0.96, tip[0], 5)]
+    band_bot = up + [(u, up[-1][1] + (tip[1] - up[-1][1]) * (u - corner) / (tip[0] - corner)) for u in np.linspace(corner + 0.01, tip[0], 5)]
     return dict(
         name="seo_yeon", UP=up, LO=lo, CORNER=corner, BAND_TOP=band_top, BAND_BOT=band_bot, BAND_END=tip[0],
         IRIS=(0.459, 0.332, 0.29, 0.281),          # cx, cy, rx, ry (ry already / vs): ref tall:wide 1.21
         PUPIL=(0.456, 0.332, 0.095, 0.108),        # ref 1.42
         # (p0, p1, root width, bend): curved spikes; top, outer flicks, inner-corner sweep
-        SPIKES=[((0.42, 0.56), (0.45, 0.71), 0.022, 0.10), ((0.47, 0.56), (0.53, 0.66), 0.016, 0.12),
-                ((0.80, 0.60), (0.86, 0.67), 0.014, -0.15), ((0.86, 0.60), (0.94, 0.68), 0.018, -0.18),
-                ((0.84, 0.62), (0.95, 0.72), 0.014, -0.15), ((0.95, 0.55), (1.08, 0.60), 0.012, -0.12),
-                ((0.04, 0.44), (-0.08, 0.30), 0.016, -0.12), ((0.08, 0.49), (-0.05, 0.41), 0.014, -0.10),
-                ((0.12, 0.52), (-0.02, 0.48), 0.012, -0.08)],
-        # short fine strands feathering the band's top edge (a smooth hard edge read as stiff)
-        FEATHER=dict(u0=0.16, u1=0.88, n=16, len=(0.018, 0.055), w=0.007),
-        # second, knife-shaped lash UNDER the wing (user): wide root at the corner, curving out and down
-        BLADES=[],   # the knife under the wing is the WEDGE (attached, runs down the opening edge), not a separate flick
-        WEDGE=dict(u0=0.74, u_top=1.07, colors=((0.155, 0.021, 0.026), (0.07, 0.011, 0.019)),   # linear; matches the rendered lash band at the join, warmer brown low
-                   line=0.014, line_col=(0.06, 0.015, 0.03)),
-        LOWLASH=dict(u0=0.15, u1=0.86, w0=0.010, w1=0.020, spikes=(0.23, 0.30, 0.37, 0.415, 0.52, 0.585, 0.635, 0.74, 0.80)),   # ref: clearly dark, spiky
+        # Upper lash built like the studied game lash (research/EYE_SYSTEM.md): band + three wide-rooted curved spike
+        # cards on the outer half (the last one is the flat wing flick) + a split inner tail.
+        SPIKES=[((0.592, 0.577), (0.642, 0.707), 0.080, -0.06),  # S1 (measured tip, nearly upright)
+                ((0.792, 0.56), (0.884, 0.65), 0.070, -0.08),    # S2
+                ((0.90, 0.465), (1.017, 0.462), 0.050, -0.05),   # S3 flick = outermost point
+                ((0.14, 0.57), (0.0, 0.48), 0.045, 0.03)],    # upper prong of the inner tail
+        FEATHER=None,
+        # the knife: a straight blade card hanging from under the wing, down the outer edge of the white
+        BLADES=[((0.87, 0.46), (0.76, 0.22), 0.16, 0.0)],   # root spans to the band end (measured ~0.18 W): band + knife read as one
+        WEDGE=None,
+        LOWLASH=dict(u0=0.15, u1=0.86, w0=0.0, w1=0.0, strip=False, spikes=(0.60, 0.70, 0.79), spike_w=0.026),
         CREASE=dict(lift=0.07, u0=-0.10, u1=0.97),
         HIGHLIGHTS=[(0.335, 0.435, 0.058, 0.058), (0.459, 0.505, 0.016, 0.016), (0.456, 0.42, 0.012, 0.012),
                     (0.185, 0.24, 0.036, 0.016), (0.733, 0.24, 0.036, 0.016)],
-        COL=dict(lash=(0.15, 0.06, 0.11), lash_in=(0.36, 0.19, 0.25), lash_tip=(0.30, 0.10, 0.15),
+        COL=dict(lash=(0.025, 0.008, 0.014), lash_in=(0.20, 0.07, 0.08), lash_tip=(0.32, 0.07, 0.06),   # ramp: dark core, brown edge, warm wing
                  sheen=(0.66, 0.42, 0.62), iris_top=(0.33, 0.16, 0.12), iris_mid=(0.90, 0.62, 0.30),
                  iris_low=(1.0, 0.86, 0.55), pupil=(0.25, 0.11, 0.11), rim=(0.30, 0.13, 0.11),
                  sclera=(0.99, 0.98, 0.98), sclera_sh=(0.88, 0.83, 0.92), lowlash=(0.24, 0.11, 0.14),
@@ -380,21 +383,20 @@ def sclera_texture(spec, size=256):
 
 
 def lash_texture(spec, size=512):
-    """Colour field for all lash geometry (shape comes from the mesh): plum-brown, warmer toward the inner corner and
-    the wing tip, darker along the lid line, soft pink sheen along the band, faint strand streaks (not flat)."""
+    """Colour ramp for all lash geometry (shape comes from the mesh), built like the studied game lash: near-black
+    core, brown along the lower edge and the inner tail, warm red-brown toward the wing tip. Clean, no streaks."""
     col = spec["COL"]
     v, u = np.mgrid[0:size, 0:size].astype(np.float32) / (size - 1)
     u = LASH_DOM[0] + u * LASH_DOM[2]
     v = LASH_DOM[1] + v * LASH_DOM[3]
-    lc = np.array(col["lash"]) + (np.array(col["lash_in"]) - col["lash"]) * ss(0.25, 0.0, u)[..., None]
-    lc = lc + (np.array(col["lash_tip"]) - lc) * ss(0.95, 1.12, u)[..., None]
+    core, edge, warm = (np.array(col[k], dtype=np.float32) for k in ("lash", "lash_in", "lash_tip"))
     bt, bb = cv(spec["BAND_TOP"], u), cv(spec["BAND_BOT"], u)
     across = np.clip((v - bb) / np.maximum(bt - bb, 1e-3), 0, 1)
-    lc = lc * (0.80 + 0.20 * ss(0.0, 0.5, across))[..., None]
-    # ref: broad purple-pink sheen over the top-middle of the band, brightest above the iris
-    sheen = np.exp(-((v - (bt - 0.03)) / 0.022) ** 2) * ss(0.10, 0.30, u) * ss(0.85, 0.60, u)
-    lc = lc + (np.array(col["sheen"]) - lc) * (sheen * 0.6)[..., None]
-    lc = lc * (1 + 0.025 * np.sin(u * 97 + 5 * np.sin(u * 13) + 4 * np.sin(v * 31)))[..., None]   # faint, irregular strands
+    e = np.maximum(ss(0.35, 0.0, across), ss(0.30, 0.0, u))          # lower edge + inner tail -> brown
+    lc = core + (edge - core) * (0.85 * e)[..., None]
+    lc = lc + (warm - lc) * (0.9 * ss(0.80, 0.97, u))[..., None]      # wing end glows warm
+    knife = ss(bb - 0.005, bb - 0.06, v) * ss(0.68, 0.76, u)            # knife below the wing: red-brown, like the study
+    lc = lc + (warm - lc) * (0.95 * knife)[..., None]
     return np.concatenate([np.clip(lc, 0, 1), np.ones_like(u)[..., None]], -1)
 
 
@@ -624,8 +626,9 @@ def upper_lash(fr, spec, tag):
             lean = -0.3 + 0.9 * (u - fe["u0"]) / (fe["u1"] - fe["u0"]) + rng.normal(0, 0.18)
             feather.append(((u, top - 0.01), (u + lean * ln, top + ln), fe["w"] * rng.uniform(0.6, 1.4),
                             rng.uniform(-0.22, 0.05), rng.uniform(0.8, 1.3)))
-    strokes = feather + [(p0, p1, w, b, 0.8) for p0, p1, w, b in spec["SPIKES"]] + \
-              [(p0, p1, w, b, 1.25, 0.35) for p0, p1, w, b in spec["BLADES"]]
+    # power 1.0 = straight taper: crisp, not wilting tips
+    strokes = feather + [(p0, p1, w, b, 1.0) for p0, p1, w, b in spec["SPIKES"]] + \
+              [(p0, p1, w, b, 1.0) for p0, p1, w, b in spec["BLADES"]]
     v2, f2, uv2 = _curve_strip(fr, strokes)
     me = band.data
     bm = bmesh.new(); bm.from_mesh(me)
@@ -688,10 +691,14 @@ def lower_lash(fr, spec, tag):
         ramp = float(ss(L["u0"], L["u0"] + 0.12, u) * ss(L["u1"], L["u1"] - 0.10, u))
         lw = (L["w0"] + (L["w1"] - L["w0"]) * float(ss(0.5, 0.85, u))) * ramp
         cols.append([(u, lo + 0.003 - lw - 0.002 * ramp), (u, lo + 0.003)])
-    ob = _strip(fr, f"Lash_Lower_{tag}", cols, LASH_LIFT * 0.9)
     v2, f2, uv2 = _curve_strip(fr, [((x, float(cv(spec["LO"], x)) - 0.004),
                                      (x - 0.012 + 0.03 * (x - 0.5), float(cv(spec["LO"], x)) - (0.024 + 0.012 * ((i * 5) % 3))),
-                                     0.009, 0.1, 1.0) for i, x in enumerate(L["spikes"])], lift_tip=0.0002, k=4)
+                                     L.get("spike_w", 0.009), 0.1, 1.0) for i, x in enumerate(L["spikes"])], lift_tip=0.0002, k=4)
+    if not L.get("strip", True):          # study lash: lower lashes are only a few separate spike cards
+        ob = _obj(f"Lash_Lower_{tag}", v2, f2)
+        _face_toward(ob, -fr.n)
+        return ob
+    ob = _strip(fr, f"Lash_Lower_{tag}", cols, LASH_LIFT * 0.9)
     bm = bmesh.new(); bm.from_mesh(ob.data)
     vs = [bm.verts.new(p) for p in v2]
     for f in f2:
